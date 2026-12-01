@@ -214,7 +214,7 @@ app.get('/api/boards', requireAuth, async (req, res) => {
 
 // POST /api/boards
 app.post('/api/boards', requireAuth, async (req, res) => {
-  const { title, prospectOrg, prospectColor, videoIds, demoPackage, recipientName, recipientEmail, recipientRole, personalizedIntro, resources } = req.body;
+  const { title, prospectOrg, prospectColor, videoIds, demoPackage, recipientName, recipientEmail, recipientRole, personalizedIntro, resources, introVideoUrl } = req.body;
   if (!title || !prospectOrg) return res.status(400).json({ error: 'title and prospectOrg required' });
 
   // Check subscription gate
@@ -225,8 +225,8 @@ app.post('/api/boards', requireAuth, async (req, res) => {
     const boardId = uuidv4();
     const resourcesJson = JSON.stringify(resources || []);
     const [board] = await sql`
-      INSERT INTO boards (id, org_id, created_by, title, demo_package, prospect_org, prospect_color, resources)
-      VALUES (${boardId}, ${req.user.orgId}, ${req.user.userId}, ${title}, ${demoPackage || ''}, ${prospectOrg}, ${prospectColor || '#6C63FF'}, ${resourcesJson}::jsonb)
+      INSERT INTO boards (id, org_id, created_by, title, demo_package, prospect_org, prospect_color, resources, intro_video_url)
+      VALUES (${boardId}, ${req.user.orgId}, ${req.user.userId}, ${title}, ${demoPackage || ''}, ${prospectOrg}, ${prospectColor || '#6C63FF'}, ${resourcesJson}::jsonb, ${introVideoUrl || null})
       RETURNING *
     `;
 
@@ -339,12 +339,14 @@ app.get('/api/share/:token', async (req, res) => {
   try {
     const [board] = await sql`
       SELECT b.id, b.title, b.prospect_org, b.prospect_color, b.share_token,
+             b.resources, b.intro_video_url,
              r.name as recipient_name, r.email as recipient_email, r.role as recipient_role
       FROM boards b
       LEFT JOIN recipients r ON r.board_id = b.id
       WHERE b.share_token = ${req.params.token}
       LIMIT 1
     `;
+    if (!board) return res.status(404).json({ error: 'Board not found' });
     // Get videos for this board
     const videos = await sql`
       SELECT v.id, v.title, v.url, v.thumbnail_url, v.duration
@@ -353,8 +355,7 @@ app.get('/api/share/:token', async (req, res) => {
       WHERE bv.board_id = ${board.id}
       ORDER BY bv.position
     `;
-    if (!board) return res.status(404).json({ error: 'Board not found' });
-    res.json({ ...board, videos, resources: board.resources || [] });
+    res.json({ ...board, videos, resources: board.resources || [], intro_video_url: board.intro_video_url || null });
   } catch (err) {
     res.status(500).json({ error: 'Failed to load board' });
   }
