@@ -163,52 +163,42 @@ function InterestPicker({board,recipient,onDone}){
 
 // ── VIDEO PLAYER ──
 function VideoPlayer({video,accent,recipientId,onProgress}){
-  const[playing,setPlaying]=useState(false);const[pct,setPct]=useState(0);const[completed,setCompleted]=useState(false);
-  const intervalRef=useRef(null);const sentRef=useRef(new Set());
+  const videoRef=useRef(null);const[pct,setPct]=useState(0);const[completed,setCompleted]=useState(false);
+  const sentRef=useRef(new Set());const dur=video.duration||0;
 
   const trackEvent=useCallback(async(type,curPct)=>{
     await api(`/share/${TOKEN}/event`,{method:'POST',body:JSON.stringify({recipientId,videoId:video.id,eventType:type,pctWatched:Math.round(curPct)})});
   },[recipientId,video.id]);
 
-  useEffect(()=>{
-    if(playing&&pct<100){
-      intervalRef.current=setInterval(()=>{
-        setPct(p=>{
-          const next=Math.min(100,p+100/video.dur);
-          [25,50,75,100].forEach(m=>{if(next>=m&&!sentRef.current.has(m)){sentRef.current.add(m);trackEvent(m===100?'complete':'pause',next).catch(()=>{});}});
-          onProgress(video.id,next);
-          if(next>=100){setCompleted(true);setPlaying(false);}
-          return next;
-        });
-      },1000);
-    } else clearInterval(intervalRef.current);
-    return()=>clearInterval(intervalRef.current);
-  },[playing,pct,video.dur,trackEvent,onProgress,video.id]);
-
-  const toggle=()=>{
-    if(!playing&&pct===0)trackEvent('play',0).catch(()=>{});
-    if(playing)trackEvent('pause',pct).catch(()=>{});
-    setPlaying(p=>!p);
+  const onTimeUpdate=()=>{
+    const v=videoRef.current;if(!v||!v.duration)return;
+    const p=Math.round(v.currentTime/v.duration*100);
+    setPct(p);onProgress(video.id,p);
+    [25,50,75,100].forEach(m=>{if(p>=m&&!sentRef.current.has(m)){sentRef.current.add(m);trackEvent(m===100?'complete':'progress',p).catch(()=>{});}});
+    if(p>=100)setCompleted(true);
   };
+  const onPlay=()=>trackEvent('play',pct).catch(()=>{});
+  const onPause=()=>trackEvent('pause',pct).catch(()=>{});
 
   return(
-    <div style={{background:C.card,border:`1.5px solid ${C.border}`,borderRadius:14,overflow:'hidden',marginBottom:11}}>
-      <div style={{position:'relative',paddingBottom:'42%',background:`linear-gradient(135deg, ${accent}18, ${C.bg})`,cursor:'pointer'}} onClick={toggle}>
-        <div style={{position:'absolute',inset:0,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',gap:10}}>
-          <div style={{fontSize:36}}>{video.icon}</div>
-          {!completed&&<div style={{width:52,height:52,borderRadius:'50%',background:`${accent}30`,border:`2px solid ${accent}60`,display:'flex',alignItems:'center',justifyContent:'center',fontSize:20}}>{playing?'⏸':'▶'}</div>}
-          {completed&&<div style={{fontSize:14,fontWeight:700,color:C.green}}>✓ Watched</div>}
-          {playing&&<div style={{fontSize:11,color:C.muted,animation:'pulse 1s ease infinite'}}>▶ Playing…</div>}
+    <div style={{background:C.card,border:`1.5px solid ${completed?C.green:C.border}`,borderRadius:14,overflow:'hidden',marginBottom:11}}>
+      {video.url?(
+        <video ref={videoRef} src={video.url} controls style={{width:'100%',display:'block',maxHeight:320,background:'#000'}}
+          onTimeUpdate={onTimeUpdate} onPlay={onPlay} onPause={onPause}
+          poster={video.thumbnail_url||undefined}/>
+      ):(
+        <div style={{paddingBottom:'42%',background:`linear-gradient(135deg,${accent}18,${C.bg})`,position:'relative',display:'flex',alignItems:'center',justifyContent:'center'}}>
+          <div style={{position:'absolute',inset:0,display:'flex',alignItems:'center',justifyContent:'center',fontSize:48}}>▶</div>
         </div>
-      </div>
-      <div style={{height:4,background:C.border}}><div style={{height:'100%',width:`${pct}%`,background:pct>=100?C.green:accent,transition:'width .5s linear'}}/></div>
+      )}
+      <div style={{height:4,background:C.border}}><div style={{height:'100%',width:`${pct}%`,background:pct>=100?C.green:accent,transition:'width .3s'}}/></div>
       <div style={{padding:'11px 14px',display:'flex',alignItems:'center',gap:11}}>
-        <button onClick={toggle} style={{width:34,height:34,borderRadius:'50%',border:'none',background:`${accent}20`,color:accent,cursor:'pointer',fontSize:14,display:'flex',alignItems:'center',justifyContent:'center'}}>{playing?'⏸':'▶'}</button>
         <div style={{flex:1}}>
           <div style={{fontSize:12,fontWeight:600,marginBottom:2}}>{video.title}</div>
-          <div style={{fontSize:10,color:C.muted}}>{fmt(Math.round(video.dur*pct/100))} / {fmt(video.dur)}</div>
+          <div style={{fontSize:10,color:C.muted}}>{dur>0?`${fmt(Math.round(dur*pct/100))} / ${fmt(dur)}`:'Video'}</div>
         </div>
-        <div style={{fontSize:11,fontWeight:700,color:pct>=80?C.green:pct>=50?accent:C.muted}}>{Math.round(pct)}%</div>
+        {completed&&<div style={{fontSize:11,fontWeight:700,color:C.green}}>✓ Watched</div>}
+        {!completed&&pct>0&&<div style={{fontSize:11,fontWeight:700,color:accent}}>{pct}%</div>}
       </div>
     </div>
   );
@@ -291,11 +281,7 @@ function BoardView({board,recipient,initialInterests}){
   const accent=board.prospect_color||C.accent;
   const handleProgress=useCallback((vid,pct)=>setProgress(p=>({...p,[vid]:Math.max(p[vid]||0,pct)})),[]);
 
-  const playlist=(board.video_ids||[]).map(id=>VIDEOS.find(v=>v.id===id)).filter(Boolean).sort((a,b)=>{
-    const as=a.topics.filter(t=>interests.includes(t)).length;
-    const bs=b.topics.filter(t=>interests.includes(t)).length;
-    return bs-as;
-  });
+  const playlist=(board.videos||[]);
 
   const watched=Object.values(progress).filter(p=>p>=50).length;
 
@@ -313,7 +299,7 @@ function BoardView({board,recipient,initialInterests}){
       </div>
       <div style={{maxWidth:720,margin:'0 auto',padding:'20px 16px',display:'grid',gridTemplateColumns:window.innerWidth>700?'1fr 280px':'1fr',gap:16}}>
         <div>
-          {interests.length>0&&<div style={{background:`${accent}10`,border:`1px solid ${accent}30`,borderRadius:11,padding:'9px 13px',marginBottom:14,fontSize:11,color:accent,fontWeight:600}}>✨ Curated for: {interests.map(t=>TOPICS.find(tp=>tp.id===t)?.label).join(' · ')}</div>}
+          {interests.length>0&&<div style={{background:`${accent}10`,border:`1px solid ${accent}30`,borderRadius:11,padding:'9px 13px',marginBottom:14,fontSize:11,color:accent,fontWeight:600}}>✨ Personalized demo playlist</div>}
           {playlist.map(v=><VideoPlayer key={v.id} video={v} accent={accent} recipientId={recipient.id} onProgress={handleProgress}/>)}
         </div>
         <div>
@@ -321,7 +307,7 @@ function BoardView({board,recipient,initialInterests}){
             <div style={{fontSize:11,fontWeight:600,marginBottom:9}}>📊 Your Progress</div>
             {playlist.map(v=>(
               <div key={v.id} style={{marginBottom:7}}>
-                <div style={{display:'flex',gap:7,alignItems:'center',marginBottom:3}}><span style={{fontSize:11}}>{v.icon}</span><span style={{fontSize:10,flex:1,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{v.title}</span><span style={{fontSize:10,color:progress[v.id]>=80?C.green:progress[v.id]>0?accent:C.muted}}>{progress[v.id]?Math.round(progress[v.id])+'%':'—'}</span></div>
+                <div style={{display:'flex',gap:7,alignItems:'center',marginBottom:3}}><span style={{fontSize:11}}>▶</span><span style={{fontSize:10,flex:1,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{v.title}</span><span style={{fontSize:10,color:progress[v.id]>=80?C.green:progress[v.id]>0?accent:C.muted}}>{progress[v.id]?Math.round(progress[v.id])+'%':'—'}</span></div>
                 <WBar pct={progress[v.id]||0} h={4} color={progress[v.id]>=80?C.green:accent}/>
               </div>
             ))}
