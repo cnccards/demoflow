@@ -19,6 +19,27 @@
  *   ALTER TABLE video_events ADD COLUMN IF NOT EXISTS position_data JSONB;
  *   ALTER TABLE video_events ADD COLUMN IF NOT EXISTS watch_duration INTEGER;
  *   ALTER TABLE video_events ADD COLUMN IF NOT EXISTS session_id TEXT;
+ *   ALTER TABLE organizations ADD COLUMN IF NOT EXISTS integrations JSONB DEFAULT '{}';
+ *   CREATE TABLE IF NOT EXISTS stakeholders (
+ *     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+ *     board_id UUID REFERENCES boards(id) ON DELETE CASCADE,
+ *     name TEXT NOT NULL,
+ *     title TEXT,
+ *     role TEXT DEFAULT 'influencer',
+ *     influence INTEGER DEFAULT 50,
+ *     notes TEXT,
+ *     linkedin_url TEXT,
+ *     created_at TIMESTAMPTZ DEFAULT NOW()
+ *   );
+ *   CREATE TABLE IF NOT EXISTS meeting_notes (
+ *     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+ *     board_id UUID REFERENCES boards(id) ON DELETE CASCADE,
+ *     title TEXT,
+ *     content TEXT,
+ *     ai_analysis JSONB,
+ *     source TEXT DEFAULT 'manual',
+ *     created_at TIMESTAMPTZ DEFAULT NOW()
+ *   );
  *   CREATE TABLE IF NOT EXISTS api_keys (
  *     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
  *     org_id UUID REFERENCES organizations(id) ON DELETE CASCADE,
@@ -503,7 +524,7 @@ app.get('/api/share/:token', async (req, res) => {
   try {
     const [board] = await sql`
       SELECT b.id, b.title, b.prospect_org, b.prospect_color, b.share_token,
-             b.resources, b.intro_video_url, b.prospect_logo_url,
+             b.resources, b.intro_video_url, b.prospect_logo_url, b.org_id,
              r.name as recipient_name, r.email as recipient_email, r.role as recipient_role
       FROM boards b
       LEFT JOIN recipients r ON r.board_id = b.id
@@ -519,7 +540,10 @@ app.get('/api/share/:token', async (req, res) => {
       WHERE bv.board_id = ${board.id}
       ORDER BY bv.position
     `;
-    res.json({ ...board, videos, resources: board.resources || [], intro_video_url: board.intro_video_url || null, prospect_logo_url: board.prospect_logo_url || null });
+    // Get org integrations (GTM only — don't expose secrets)
+    const [org] = await sql`SELECT integrations FROM organizations WHERE id = ${board.org_id}`.catch(() => [{}]);
+    const gtmId = org?.integrations?.gtmId || null;
+    res.json({ ...board, videos, resources: board.resources || [], intro_video_url: board.intro_video_url || null, prospect_logo_url: board.prospect_logo_url || null, gtmId });
   } catch (err) {
     res.status(500).json({ error: 'Failed to load board' });
   }
@@ -650,6 +674,57 @@ app.post('/api/share/:token/event', async (req, res) => {
       }
     }
 
+    // ── Fire integrations (non-blocking) ──
+    if (['play', 'complete', 'followup_request'].includes(eventType)) {
+      (async () => {
+        try {
+          const integrations = await getOrgIntegrations(board.org_id);
+          const appUrl = process.env.APP_URL || 'http://localhost:3000';
+          const boardUrl = `${appUrl}/`;
+          const [rec] = recipientId ? await sql`SELECT name, email FROM recipients WHERE id = ${recipientId}` : [null];
+          const [vid] = videoId ? await sql`SELECT title FROM videos WHERE id = ${videoId}` : [null];
+          const payload = {
+            event: eventType,
+            boardTitle: board.title,
+            prospectOrg: board.prospect_org,
+            recipientName: rec?.name || 'Anonymous',
+            recipientEmail: rec?.email || '',
+            videoTitle: vid?.title || '',
+            pctWatched: pctWatched || 0,
+            boardUrl,
+            timestamp: new Date().toISOString(),
+          };
+
+          // Slack
+          if (integrations.slackWebhookUrl && (eventType === 'complete' || eventType === 'followup_request')) {
+            await fireSlack(integrations.slackWebhookUrl, { ...payload, pct: pctWatched || 0 });
+          }
+          // Also notify on first play if Slack is wired
+          if (integrations.slackWebhookUrl && eventType === 'play' && integrations.slackOnPlay) {
+            await fireSlack(integrations.slackWebhookUrl, { ...payload, pct: pctWatched || 0 });
+          }
+
+          // Outbound webhooks (Zapier-compatible)
+          if (integrations.webhookUrls && integrations.webhookUrls.length) {
+            await fireWebhooks(integrations.webhookUrls, payload);
+          }
+
+          // HubSpot
+          if (integrations.hubspotApiKey && eventType === 'complete' && rec?.email) {
+            await logHubSpotEngagement(integrations.hubspotApiKey, {
+              recipientEmail: rec.email,
+              recipientName: rec.name,
+              boardTitle: board.title,
+              videoTitle: vid?.title || '',
+              prospectOrg: board.prospect_org,
+              pct: pctWatched || 0,
+              boardUrl,
+            });
+          }
+        } catch (e) { console.error('Integration fire error:', e.message); }
+      })();
+    }
+
     res.json({ ok: true });
   } catch (err) {
     res.status(500).json({ error: 'Failed to track event' });
@@ -684,7 +759,7 @@ app.post('/api/share/:token/share', async (req, res) => {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 // Core Claude caller — used by all AI endpoints
-async function callClaude({ system, userMessage, maxTokens = 400, model = 'claude-haiku-20240307' }) {
+async function callClaude({ system, userMessage, maxTokens = 400, model = 'claude-haiku-4-5' }) {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) return null; // graceful degradation
   const response = await fetch('https://api.anthropic.com/v1/messages', {
@@ -692,7 +767,11 @@ async function callClaude({ system, userMessage, maxTokens = 400, model = 'claud
     headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
     body: JSON.stringify({ model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: userMessage }] }),
   });
-  if (!response.ok) throw new Error(`Claude ${response.status}`);
+  if (!response.ok) {
+    const errText = await response.text().catch(() => '');
+    console.error(`Claude API error ${response.status}:`, errText);
+    throw new Error(`Claude ${response.status}`);
+  }
   const data = await response.json();
   return data.content?.[0]?.text || null;
 }
@@ -747,7 +826,7 @@ Requested follow-up: ${followupReq ? 'YES' : 'no'}
 
 Write: 1) A 2-sentence deal status. 2) Who to call and what to say (1 sentence). 3) Best next action (1 sentence). Be specific to ${board.prospect_org}.`;
 
-    const summary = await callClaude({ system, userMessage, maxTokens: 250, model: 'claude-haiku-20240307' });
+    const summary = await callClaude({ system, userMessage, maxTokens: 250, model: 'claude-haiku-4-5' });
     res.json({ summary: summary || null, aiEnabled: !!summary });
   } catch (err) {
     console.error('Deal summary error:', err);
@@ -768,7 +847,278 @@ app.post('/api/ai/suggest-intro', requireAuth, async (req, res) => {
   }
 });
 
+// ── STAKEHOLDERS (Org Chart) ──────────────────────────────────────────────────
+app.get('/api/boards/:id/stakeholders', requireAuth, async (req, res) => {
+  try {
+    const rows = await sql`SELECT * FROM stakeholders WHERE board_id = ${req.params.id} ORDER BY created_at`;
+    res.json(rows);
+  } catch { res.status(500).json({ error: 'Failed' }); }
+});
+
+app.post('/api/boards/:id/stakeholders', requireAuth, async (req, res) => {
+  const { name, title, role, influence, notes, linkedinUrl, reportsTo } = req.body;
+  try {
+    const [row] = await sql`
+      INSERT INTO stakeholders (board_id, name, title, role, influence, notes, linkedin_url)
+      VALUES (${req.params.id}, ${name}, ${title||null}, ${role||'influencer'}, ${influence||50}, ${notes||null}, ${linkedinUrl||null})
+      RETURNING *`;
+    res.json(row);
+  } catch (err) { res.status(500).json({ error: 'Failed to add stakeholder' }); }
+});
+
+app.patch('/api/boards/:id/stakeholders/:sid', requireAuth, async (req, res) => {
+  const { name, title, role, influence, notes, linkedinUrl } = req.body;
+  try {
+    const [row] = await sql`
+      UPDATE stakeholders SET
+        name=${name??sql`name`}, title=${title??sql`title`}, role=${role??sql`role`},
+        influence=${influence??sql`influence`}, notes=${notes??sql`notes`}, linkedin_url=${linkedinUrl??sql`linkedin_url`}
+      WHERE id=${req.params.sid} AND board_id=${req.params.id} RETURNING *`;
+    res.json(row);
+  } catch { res.status(500).json({ error: 'Failed' }); }
+});
+
+app.delete('/api/boards/:id/stakeholders/:sid', requireAuth, async (req, res) => {
+  try {
+    await sql`DELETE FROM stakeholders WHERE id=${req.params.sid} AND board_id=${req.params.id}`;
+    res.json({ ok: true });
+  } catch { res.status(500).json({ error: 'Failed' }); }
+});
+
+// ── MEETING NOTES ─────────────────────────────────────────────────────────────
+app.get('/api/boards/:id/meetings', requireAuth, async (req, res) => {
+  try {
+    const rows = await sql`SELECT * FROM meeting_notes WHERE board_id = ${req.params.id} ORDER BY created_at DESC`;
+    res.json(rows);
+  } catch { res.status(500).json({ error: 'Failed' }); }
+});
+
+app.post('/api/boards/:id/meetings', requireAuth, async (req, res) => {
+  const { title, content, source } = req.body;
+  if (!content) return res.status(400).json({ error: 'content required' });
+  try {
+    const [row] = await sql`
+      INSERT INTO meeting_notes (board_id, title, content, source)
+      VALUES (${req.params.id}, ${title||'Meeting Notes'}, ${content}, ${source||'manual'})
+      RETURNING *`;
+    // Kick off AI analysis async
+    analyseAndSaveMeeting(row.id, content).catch(() => {});
+    res.json(row);
+  } catch { res.status(500).json({ error: 'Failed to save meeting' }); }
+});
+
+app.delete('/api/boards/:id/meetings/:mid', requireAuth, async (req, res) => {
+  try {
+    await sql`DELETE FROM meeting_notes WHERE id=${req.params.mid} AND board_id=${req.params.id}`;
+    res.json({ ok: true });
+  } catch { res.status(500).json({ error: 'Failed' }); }
+});
+
+// POST /api/webhooks/meeting-notes — open webhook any tool can POST to (Granola, Fireflies, Otter, etc.)
+// Accepts: { boardToken: "share_token", title, content, source }
+// or query param: ?token=share_token
+app.post('/api/webhooks/meeting-notes', async (req, res) => {
+  const { boardToken, title, content, source, text, transcript, notes } = req.body;
+  const token = boardToken || req.query.token;
+  const rawContent = content || text || transcript || notes;
+  if (!token || !rawContent) return res.status(400).json({ error: 'boardToken and content required' });
+  try {
+    const [board] = await sql`SELECT id FROM boards WHERE share_token = ${token}`;
+    if (!board) return res.status(404).json({ error: 'Board not found' });
+    const [row] = await sql`
+      INSERT INTO meeting_notes (board_id, title, content, source)
+      VALUES (${board.id}, ${title||'Meeting (via webhook)'}, ${rawContent}, ${source||'webhook'})
+      RETURNING *`;
+    analyseAndSaveMeeting(row.id, rawContent).catch(() => {});
+    res.json({ ok: true, meetingId: row.id });
+  } catch (err) { res.status(500).json({ error: 'Failed' }); }
+});
+
+async function analyseAndSaveMeeting(meetingId, content) {
+  const system = `You are an expert B2B sales analyst. Analyse this meeting transcript/notes and extract structured insights. Return ONLY valid JSON with these exact keys:
+{
+  "sentiment": "positive|neutral|negative",
+  "sentimentNote": "one sentence",
+  "objections": ["array of specific objections raised"],
+  "nextSteps": ["array of agreed next steps"],
+  "risks": ["array of deal risks identified"],
+  "championStrength": "strong|moderate|weak|unknown",
+  "championNote": "one sentence about the champion's situation",
+  "keyQuotes": ["up to 3 short key quotes from the prospect"],
+  "dealStage": "discovery|evaluation|negotiation|closed_won|closed_lost|unknown"
+}`;
+  try {
+    const raw = await callClaude({ system, userMessage: content.slice(0, 4000), maxTokens: 600 });
+    if (!raw) return;
+    const json = JSON.parse(raw.replace(/```json\n?|\n?```/g, '').trim());
+    await sql`UPDATE meeting_notes SET ai_analysis = ${JSON.stringify(json)}::jsonb WHERE id = ${meetingId}`;
+  } catch (e) { console.error('Meeting AI error:', e.message); }
+}
+
+// ── DEAL COACH ────────────────────────────────────────────────────────────────
+app.post('/api/ai/deal-coach', requireAuth, async (req, res) => {
+  const { boardId } = req.body;
+  try {
+    // Gather full deal context
+    const [board] = await sql`SELECT b.*, u.name as rep_name FROM boards b JOIN users u ON u.id=b.created_by WHERE b.id=${boardId} AND b.org_id=${req.user.orgId}`;
+    if (!board) return res.status(404).json({ error: 'Board not found' });
+    const stakeholders = await sql`SELECT * FROM stakeholders WHERE board_id=${boardId}`;
+    const meetings = await sql`SELECT title, ai_analysis, created_at FROM meeting_notes WHERE board_id=${boardId} ORDER BY created_at DESC LIMIT 3`;
+    const events = await sql`SELECT event_type, created_at, pct_watched FROM video_events WHERE board_id=${boardId} ORDER BY created_at DESC LIMIT 50`;
+    const recipients = await sql`SELECT * FROM recipients WHERE board_id=${boardId}`;
+
+    const totalViews = events.filter(e => e.event_type === 'play').length;
+    const uniqueViewers = new Set(events.map(e => e.recipient_id).filter(Boolean)).size;
+    const lastSeen = events[0]?.created_at;
+    const daysSince = lastSeen ? Math.round((Date.now() - new Date(lastSeen)) / 86400000) : null;
+    const followup = events.some(e => e.event_type === 'followup_request');
+    const avgPct = events.filter(e => e.pct_watched > 0).reduce((s, e, _, a) => s + e.pct_watched / a.length, 0);
+
+    const stakeholderSummary = stakeholders.map(s => `${s.name} (${s.title||'?'}, ${s.role})`).join(', ') || 'None added yet';
+    const meetingSummary = meetings.map(m => {
+      const a = m.ai_analysis;
+      if (!a) return `Meeting: ${m.title}`;
+      return `Meeting "${m.title}": sentiment=${a.sentiment}, risks=[${(a.risks||[]).join(', ')}], next steps=[${(a.nextSteps||[]).join(', ')}]`;
+    }).join('\n') || 'No meetings logged yet';
+
+    const system = `You are Coach Casey, an expert B2B sales coach. Analyse this deal and give the rep 3 specific, actionable recommendations for what to do next. Be direct, concrete, and specific to the data. Return ONLY valid JSON:
+{
+  "dealScore": number 0-100,
+  "dealStage": "early|progressing|at_risk|hot|stalled",
+  "summary": "one honest sentence about where this deal stands",
+  "actions": [
+    {"priority": "high|medium", "action": "specific thing to do", "why": "reason based on data", "how": "exact how-to"},
+    {"priority": "high|medium", "action": "...", "why": "...", "how": "..."},
+    {"priority": "medium", "action": "...", "why": "...", "how": "..."}
+  ],
+  "risk": "main risk to this deal closing",
+  "momentum": "rising|flat|falling"
+}`;
+
+    const userMessage = `Deal: ${board.prospect_org} | Rep: ${board.rep_name}
+Views: ${totalViews} | Unique viewers: ${uniqueViewers} | Last seen: ${daysSince !== null ? daysSince+'d ago' : 'never'} | Avg watch: ${Math.round(avgPct)}% | Follow-up requested: ${followup}
+Stakeholders: ${stakeholderSummary}
+Meetings:\n${meetingSummary}`;
+
+    const raw = await callClaude({ system, userMessage, maxTokens: 700, model: 'claude-haiku-4-5' });
+    if (!raw) return res.json({ error: 'AI unavailable' });
+    const coaching = JSON.parse(raw.replace(/```json\n?|\n?```/g, '').trim());
+    res.json(coaching);
+  } catch (err) {
+    console.error('Deal coach error:', err);
+    res.status(500).json({ error: 'Failed to generate coaching' });
+  }
+});
+
+// ── DEAL MOMENTUM (weekly trend) ─────────────────────────────────────────────
+app.get('/api/boards/:id/momentum', requireAuth, async (req, res) => {
+  try {
+    const events = await sql`
+      SELECT date_trunc('week', created_at) as week, COUNT(*) as events,
+             COUNT(DISTINCT recipient_id) as viewers, AVG(NULLIF(pct_watched,0)) as avg_pct
+      FROM video_events WHERE board_id = ${req.params.id}
+      GROUP BY week ORDER BY week`;
+    res.json(events);
+  } catch { res.status(500).json({ error: 'Failed' }); }
+});
+
 // ═══════════════════════════════════════════════════════════════════════════════
+// ── INTEGRATIONS ─────────────────────────────────────────────────────────────
+
+// GET /api/integrations — load org integration settings
+app.get('/api/integrations', requireAuth, async (req, res) => {
+  try {
+    const [org] = await sql`SELECT integrations FROM organizations WHERE id = ${req.user.orgId}`;
+    res.json(org?.integrations || {});
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to load integrations' });
+  }
+});
+
+// PATCH /api/integrations — save integration config
+app.patch('/api/integrations', requireAuth, async (req, res) => {
+  try {
+    const current = await sql`SELECT integrations FROM organizations WHERE id = ${req.user.orgId}`;
+    const existing = current[0]?.integrations || {};
+    const merged = { ...existing, ...req.body };
+    await sql`UPDATE organizations SET integrations = ${JSON.stringify(merged)}::jsonb WHERE id = ${req.user.orgId}`;
+    res.json(merged);
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to save integrations' });
+  }
+});
+
+// ── INTEGRATION HELPERS ───────────────────────────────────────────────────────
+
+async function getOrgIntegrations(orgId) {
+  try {
+    const [org] = await sql`SELECT integrations FROM organizations WHERE id = ${orgId}`;
+    return org?.integrations || {};
+  } catch { return {}; }
+}
+
+async function fireSlack(webhookUrl, { boardTitle, prospectOrg, recipientName, videoTitle, eventType, pct, boardUrl }) {
+  const emoji = eventType === 'complete' ? '✅' : eventType === 'followup_request' ? '🔥' : '👀';
+  const action = eventType === 'complete' ? `finished watching *${videoTitle}*` :
+    eventType === 'followup_request' ? `requested follow-up after *${videoTitle}*` :
+    `started watching *${videoTitle}*`;
+  const text = `${emoji} *${recipientName || 'A prospect'}* at *${prospectOrg}* ${action} (${pct}%)\n<${boardUrl}|View Demolytics →>`;
+  try {
+    await fetch(webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+    });
+  } catch (e) { console.error('Slack webhook error:', e.message); }
+}
+
+async function fireWebhooks(webhooks, payload) {
+  if (!webhooks || !webhooks.length) return;
+  for (const url of webhooks) {
+    try {
+      await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+    } catch (e) { console.error('Webhook error:', url, e.message); }
+  }
+}
+
+async function logHubSpotEngagement(apiKey, { recipientEmail, recipientName, boardTitle, videoTitle, prospectOrg, pct, boardUrl }) {
+  if (!recipientEmail) return;
+  try {
+    // Search for or create contact
+    const searchRes = await fetch(`https://api.hubapi.com/crm/v3/objects/contacts/search`, {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filterGroups: [{ filters: [{ propertyName: 'email', operator: 'EQ', value: recipientEmail }] }] }),
+    });
+    const searchData = await searchRes.json();
+    let contactId = searchData.results?.[0]?.id;
+    if (!contactId) {
+      const createRes = await fetch(`https://api.hubapi.com/crm/v3/objects/contacts`, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ properties: { email: recipientEmail, firstname: recipientName?.split(' ')[0] || '', lastname: recipientName?.split(' ').slice(1).join(' ') || '', company: prospectOrg } }),
+      });
+      const createData = await createRes.json();
+      contactId = createData.id;
+    }
+    if (!contactId) return;
+    // Log note/engagement
+    await fetch(`https://api.hubapi.com/engagements/v1/engagements`, {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        engagement: { active: true, type: 'NOTE', timestamp: Date.now() },
+        associations: { contactIds: [contactId] },
+        metadata: { body: `🎬 DemoFlow: ${recipientName || recipientEmail} watched "${videoTitle}" in "${boardTitle}" — ${pct}% watched. <a href="${boardUrl}">View full Demolytics</a>` },
+      }),
+    });
+  } catch (e) { console.error('HubSpot error:', e.message); }
+}
+
 // OPEN API — v1 (API key auth for integrations)
 // ═══════════════════════════════════════════════════════════════════════════════
 
@@ -1356,6 +1706,248 @@ app.patch('/api/videos/:id', requireAuth, async (req, res) => {
     res.json(video);
   } catch (err) {
     res.status(500).json({ error: 'Failed to update video' });
+  }
+});
+
+// ── TEAM PERFORMANCE ANALYTICS ───────────────────────────────────────────────
+// GET /api/analytics/team — per-rep stats across all boards
+app.get('/api/analytics/team', requireAuth, async (req, res) => {
+  try {
+    const orgId = req.user.orgId;
+
+    // Get all boards for this org with creator info
+    const boards = await sql`
+      SELECT b.id, b.title, b.prospect_org, b.created_at, b.created_by,
+             u.name as creator_name, u.email as creator_email
+      FROM boards b
+      LEFT JOIN users u ON u.id = b.created_by
+      WHERE b.org_id = ${orgId}
+    `;
+
+    // Get view counts per board
+    const viewCounts = await sql`
+      SELECT ve.board_id, COUNT(*) as total_views,
+             COUNT(DISTINCT ve.recipient_id) as unique_viewers,
+             AVG(NULLIF(ve.pct_watched,0)) as avg_pct
+      FROM video_events ve
+      JOIN boards b ON b.id = ve.board_id
+      WHERE b.org_id = ${orgId}
+      GROUP BY ve.board_id
+    `;
+    const viewMap = {};
+    viewCounts.forEach(v => { viewMap[v.board_id] = v; });
+
+    // Aggregate by rep
+    const repMap = {};
+    boards.forEach(b => {
+      const repId = b.created_by || 'unknown';
+      if (!repMap[repId]) {
+        repMap[repId] = {
+          repId,
+          name: b.creator_name || b.creator_email || 'Unknown',
+          email: b.creator_email || '',
+          boardsSent: 0,
+          totalViews: 0,
+          uniqueViewers: 0,
+          totalAvgPct: 0,
+          boardCount: 0,
+          lastActivity: null,
+        };
+      }
+      const r = repMap[repId];
+      r.boardsSent++;
+      const vc = viewMap[b.id];
+      if (vc) {
+        r.totalViews += parseInt(vc.total_views) || 0;
+        r.uniqueViewers += parseInt(vc.unique_viewers) || 0;
+        r.totalAvgPct += parseFloat(vc.avg_pct) || 0;
+        r.boardCount++;
+      }
+      if (!r.lastActivity || b.created_at > r.lastActivity) r.lastActivity = b.created_at;
+    });
+
+    const reps = Object.values(repMap).map(r => ({
+      ...r,
+      avgEngagement: r.boardCount > 0 ? Math.round(r.totalAvgPct / r.boardCount) : 0,
+    })).sort((a, b) => b.totalViews - a.totalViews);
+
+    res.json({ reps, totalBoards: boards.length });
+  } catch (err) {
+    console.error('team analytics error:', err);
+    res.status(500).json({ error: 'Failed to load team analytics' });
+  }
+});
+
+// ── DEMO PERFORMANCE ANALYTICS ───────────────────────────────────────────────
+// GET /api/analytics/demos — per-video stats across all boards
+app.get('/api/analytics/demos', requireAuth, async (req, res) => {
+  try {
+    const orgId = req.user.orgId;
+
+    const videos = await sql`SELECT * FROM videos WHERE org_id = ${orgId} ORDER BY created_at DESC`;
+
+    const stats = await sql`
+      SELECT ve.video_id,
+             COUNT(*) as total_plays,
+             COUNT(DISTINCT ve.recipient_id) as unique_viewers,
+             AVG(NULLIF(ve.pct_watched,0)) as avg_pct,
+             COUNT(CASE WHEN ve.event_type='complete' THEN 1 END) as completions,
+             COUNT(DISTINCT ve.board_id) as boards_used
+      FROM video_events ve
+      JOIN boards b ON b.id = ve.board_id
+      WHERE b.org_id = ${orgId}
+      GROUP BY ve.video_id
+    `;
+    const statsMap = {};
+    stats.forEach(s => { statsMap[s.video_id] = s; });
+
+    const demoStats = videos.map(v => {
+      const s = statsMap[v.id] || {};
+      const totalPlays = parseInt(s.total_plays) || 0;
+      const completions = parseInt(s.completions) || 0;
+      return {
+        videoId: v.id,
+        title: v.title,
+        duration: v.duration,
+        totalPlays,
+        uniqueViewers: parseInt(s.unique_viewers) || 0,
+        avgPct: s.avg_pct ? Math.round(parseFloat(s.avg_pct)) : 0,
+        completionRate: totalPlays > 0 ? Math.round((completions / totalPlays) * 100) : 0,
+        boardsUsed: parseInt(s.boards_used) || 0,
+      };
+    }).filter(v => v.totalPlays > 0).sort((a, b) => b.totalPlays - a.totalPlays);
+
+    res.json({ demoStats });
+  } catch (err) {
+    console.error('demo analytics error:', err);
+    res.status(500).json({ error: 'Failed to load demo analytics' });
+  }
+});
+
+// ── BUYER GROUP + ORGANIC STAKEHOLDERS ───────────────────────────────────────
+// GET /api/analytics/buyer-group — all stakeholders per board with engagement
+app.get('/api/analytics/buyer-group', requireAuth, async (req, res) => {
+  try {
+    const orgId = req.user.orgId;
+
+    const boards = await sql`
+      SELECT b.id, b.title, b.prospect_org, b.prospect_color, b.share_token, b.created_at
+      FROM boards b WHERE b.org_id = ${orgId} ORDER BY b.created_at DESC
+    `;
+
+    const recipients = await sql`
+      SELECT r.* FROM recipients r
+      JOIN boards b ON b.id = r.board_id
+      WHERE b.org_id = ${orgId}
+    `;
+
+    const events = await sql`
+      SELECT ve.recipient_id, ve.board_id, ve.video_id,
+             MAX(ve.pct_watched) as max_pct,
+             COUNT(*) as event_count,
+             MIN(ve.created_at) as first_seen
+      FROM video_events ve
+      JOIN boards b ON b.id = ve.board_id
+      WHERE b.org_id = ${orgId}
+      GROUP BY ve.recipient_id, ve.board_id, ve.video_id
+    `;
+
+    const eventsByBoard = {};
+    events.forEach(e => {
+      if (!eventsByBoard[e.board_id]) eventsByBoard[e.board_id] = [];
+      eventsByBoard[e.board_id].push(e);
+    });
+
+    const recipientsByBoard = {};
+    recipients.forEach(r => {
+      if (!recipientsByBoard[r.board_id]) recipientsByBoard[r.board_id] = [];
+      recipientsByBoard[r.board_id].push(r);
+    });
+
+    const buyerGroups = boards.map(board => {
+      const boardRecipients = recipientsByBoard[board.id] || [];
+      const boardEvents = eventsByBoard[board.id] || [];
+
+      // Find organic viewers (viewed but not in recipients list)
+      const knownRecipientIds = new Set(boardRecipients.map(r => r.id));
+      const viewerIds = new Set(boardEvents.map(e => e.recipient_id).filter(Boolean));
+      const organicIds = [...viewerIds].filter(id => !knownRecipientIds.has(id));
+
+      const stakeholders = boardRecipients.map(r => {
+        const rEvents = boardEvents.filter(e => e.recipient_id === r.id);
+        const videosWatched = [...new Set(rEvents.map(e => e.video_id))].length;
+        const avgPct = rEvents.length > 0
+          ? Math.round(rEvents.reduce((s, e) => s + parseFloat(e.max_pct || 0), 0) / rEvents.length)
+          : 0;
+        const firstSeen = rEvents.length > 0
+          ? rEvents.reduce((min, e) => (!min || e.first_seen < min) ? e.first_seen : min, null)
+          : null;
+        return {
+          id: r.id,
+          name: r.name,
+          email: r.email,
+          isOrganic: false,
+          videosWatched,
+          avgPct,
+          engagementScore: Math.round((videosWatched * 20 + avgPct) / 2),
+          firstSeen,
+        };
+      }).filter(s => s.videosWatched > 0);
+
+      // Add organic stakeholders
+      organicIds.forEach(id => {
+        const oEvents = boardEvents.filter(e => e.recipient_id === id);
+        const videosWatched = [...new Set(oEvents.map(e => e.video_id))].length;
+        const avgPct = oEvents.length > 0
+          ? Math.round(oEvents.reduce((s, e) => s + parseFloat(e.max_pct || 0), 0) / oEvents.length)
+          : 0;
+        stakeholders.push({
+          id,
+          name: 'Organic Viewer',
+          email: '',
+          isOrganic: true,
+          videosWatched,
+          avgPct,
+          engagementScore: Math.round((videosWatched * 20 + avgPct) / 2),
+          firstSeen: oEvents.length > 0
+            ? oEvents.reduce((min, e) => (!min || e.first_seen < min) ? e.first_seen : min, null)
+            : null,
+        });
+      });
+
+      stakeholders.sort((a, b) => b.engagementScore - a.engagementScore);
+
+      const totalEngagement = stakeholders.length > 0
+        ? Math.round(stakeholders.reduce((s, x) => s + x.engagementScore, 0) / stakeholders.length)
+        : 0;
+
+      return {
+        boardId: board.id,
+        boardTitle: board.title,
+        prospectOrg: board.prospect_org,
+        prospectColor: board.prospect_color,
+        shareToken: board.share_token,
+        createdAt: board.created_at,
+        stakeholders,
+        totalStakeholders: stakeholders.length,
+        organicCount: organicIds.length,
+        groupEngagement: totalEngagement,
+        discoveryRate: boardRecipients.length > 0
+          ? Math.round((organicIds.length / boardRecipients.length) * 100)
+          : 0,
+      };
+    }).filter(bg => bg.totalStakeholders > 0);
+
+    const totalOrganic = buyerGroups.reduce((s, bg) => s + bg.organicCount, 0);
+    const totalStakeholders = buyerGroups.reduce((s, bg) => s + bg.totalStakeholders, 0);
+    const avgDiscoveryRate = buyerGroups.length > 0
+      ? Math.round(buyerGroups.reduce((s, bg) => s + bg.discoveryRate, 0) / buyerGroups.length)
+      : 0;
+
+    res.json({ buyerGroups, summary: { totalOrganic, totalStakeholders, avgDiscoveryRate } });
+  } catch (err) {
+    console.error('buyer group error:', err);
+    res.status(500).json({ error: 'Failed to load buyer groups' });
   }
 });
 
