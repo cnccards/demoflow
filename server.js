@@ -793,6 +793,44 @@ app.get('/share/:token', (req, res) => {
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════
+// DEMO REQUEST (embed widget — public endpoint)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+app.post('/api/demo-request', async (req, res) => {
+  const { name, email, company, role, source } = req.body;
+  if (!name || !email || !company) return res.status(400).json({ error: 'name, email, company required' });
+
+  try {
+    // Store lead
+    await sql`
+      INSERT INTO demo_requests (name, email, company, role, source)
+      VALUES (${name}, ${email}, ${company}, ${role||''}, ${source||''})
+      ON CONFLICT (email) DO UPDATE SET company=${company}, role=${role||''}, updated_at=NOW()
+    `;
+
+    // Notify owner via email
+    await sendEmail({
+      to: process.env.OWNER_EMAIL || 'matt@cclosed.com',
+      subject: `New Demo Request: ${name} from ${company}`,
+      html: `<div style="font-family:sans-serif;padding:24px;max-width:480px">
+        <h2 style="margin:0 0 16px">New demo request 🎉</h2>
+        <p><strong>Name:</strong> ${name}</p>
+        <p><strong>Email:</strong> ${email}</p>
+        <p><strong>Company:</strong> ${company}</p>
+        <p><strong>Role:</strong> ${role||'—'}</p>
+        <p><strong>Source:</strong> ${source||'—'}</p>
+        <a href="${process.env.APP_URL||'https://demoflow.onrender.com'}" style="display:inline-block;margin-top:16px;background:#2563EB;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:700">Open DemoFlow to send their demo →</a>
+      </div>`
+    });
+
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('demo-request error:', err);
+    res.status(500).json({ error: 'Failed to save request' });
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
 // VIDEO LIBRARY ROUTES
 // ═══════════════════════════════════════════════════════════════════════════════
 
