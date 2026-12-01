@@ -344,6 +344,96 @@ app.get('/api/boards/:id', requireAuth, async (req, res) => {
   }
 });
 
+// GET /api/boards/:id/demolytics — rich heatmap + engagement analytics
+app.get('/api/boards/:id/demolytics', requireAuth, async (req, res) => {
+  try {
+    const [board] = await sql`SELECT b.*, u.full_name as rep_name FROM boards b JOIN users u ON u.id = b.created_by WHERE b.id = ${req.params.id} AND b.org_id = ${req.user.orgId}`;
+    if (!board) return res.status(404).json({ error: 'Board not found' });
+
+    const recipients = await sql`SELECT * FROM recipients WHERE board_id = ${req.params.id} ORDER BY created_at`;
+    const videos = await sql`
+      SELECT v.id, v.title, v.duration, v.url, v.thumbnail_url
+      FROM videos v JOIN board_videos bv ON bv.video_id = v.id
+      WHERE bv.board_id = ${req.params.id} ORDER BY bv.position`;
+    const events = await sql`SELECT * FROM video_events WHERE board_id = ${req.params.id} ORDER BY created_at`;
+
+    // Per-video heatmap: 20 buckets (0–5%, 5–10%, ..., 95–100%)
+    const BUCKETS = 20;
+    const videoAnalytics = videos.map(v => {
+      const vEvents = events.filter(e => e.video_id === v.id);
+      const playEvents = vEvents.filter(e => e.event_type === 'play');
+      const totalPlays = playEvents.length;
+      const uniqueViewers = new Set(vEvents.map(e => e.recipient_id).filter(Boolean)).size;
+
+      // Build heatmap from position_data arrays
+      const buckets = Array(BUCKETS).fill(0);
+      let posDataCount = 0;
+      vEvents.forEach(e => {
+        if (e.position_data && Array.isArray(e.position_data)) {
+          posDataCount++;
+          e.position_data.forEach(pct => {
+            const idx = Math.min(Math.floor((pct / 100) * BUCKETS), BUCKETS - 1);
+            buckets[idx]++;
+          });
+        }
+      });
+      // Fallback: use pct_watched milestones if no position data
+      if (posDataCount === 0) {
+        vEvents.forEach(e => {
+          if (e.pct_watched > 0) {
+            const fillTo = Math.min(Math.floor((e.pct_watched / 100) * BUCKETS), BUCKETS - 1);
+            for (let i = 0; i <= fillTo; i++) buckets[i]++;
+          }
+        });
+      }
+
+      const maxBucket = Math.max(...buckets, 1);
+      const heatmap = buckets.map((v, i) => ({ bucket: i, pct: (i * 100 / BUCKETS), count: v, intensity: v / maxBucket }));
+
+      // Rewatch detection: sessions where same recipient played same video >1 time
+      const sessionPlays = {};
+      vEvents.filter(e => e.event_type === 'play').forEach(e => {
+        const k = `${e.recipient_id}_${e.session_id || 'x'}`;
+        sessionPlays[k] = (sessionPlays[k] || 0) + 1;
+      });
+      const rewatches = Object.values(sessionPlays).filter(c => c > 1).length;
+
+      // Avg watch pct
+      const completionPcts = vEvents.filter(e => e.event_type === 'progress' || e.event_type === 'complete').map(e => e.pct_watched || 0);
+      const avgPct = completionPcts.length ? Math.round(completionPcts.reduce((a,b) => a+b, 0) / completionPcts.length) : 0;
+
+      // Per-recipient engagement
+      const recipientStats = recipients.map(r => {
+        const rEvents = vEvents.filter(e => e.recipient_id === r.id);
+        const rPlays = rEvents.filter(e => e.event_type === 'play').length;
+        const rMax = Math.max(0, ...rEvents.map(e => e.pct_watched || 0));
+        return { recipientId: r.id, name: r.name || r.email, plays: rPlays, maxPct: rMax };
+      });
+
+      return { videoId: v.id, title: v.title, duration: v.duration, thumbnail: v.thumbnail_url,
+               totalPlays, uniqueViewers, rewatches, avgPct, heatmap, recipientStats };
+    });
+
+    // Activity timeline
+    const timeline = events.slice(0, 30).map(e => ({
+      type: e.event_type, pct: e.pct_watched, time: e.created_at,
+      recipientName: recipients.find(r => r.id === e.recipient_id)?.name || 'Anonymous',
+      videoTitle: videos.find(v => v.id === e.video_id)?.title || 'Video'
+    }));
+
+    // Summary stats
+    const totalViews = events.filter(e => e.event_type === 'play').length;
+    const uniqueViewers = new Set(events.map(e => e.recipient_id).filter(Boolean)).size;
+    const lastSeen = [...events].sort((a,b) => new Date(b.created_at)-new Date(a.created_at))[0]?.created_at || null;
+    const followupRequested = events.some(e => e.event_type === 'followup_request');
+
+    res.json({ board, recipients, videoAnalytics, timeline, summary: { totalViews, uniqueViewers, lastSeen, followupRequested } });
+  } catch (err) {
+    console.error('demolytics error:', err);
+    res.status(500).json({ error: 'Failed to load demolytics' });
+  }
+});
+
 // ═══════════════════════════════════════════════════════════════════════════════
 // PUBLIC SHARE ROUTES (no auth — prospect-facing)
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -439,22 +529,28 @@ app.post('/api/share/:token/interests', async (req, res) => {
 
 // POST /api/share/:token/event — track video event
 app.post('/api/share/:token/event', async (req, res) => {
-  const { recipientId, videoId, eventType, pctWatched } = req.body;
+  const { recipientId, videoId, eventType, pctWatched, positionData, watchDuration, sessionId } = req.body;
 
   try {
     const [board] = await sql`
       SELECT b.id, b.title, b.prospect_org, b.share_token,
-             u.email as rep_email, u.name as rep_name
+             u.email as rep_email, u.full_name as rep_name
       FROM boards b
       JOIN users u ON u.id = b.created_by
       WHERE b.share_token = ${req.params.token}`;
     if (!board) return res.status(404).json({ error: 'Board not found' });
 
     if (videoId) {
+      const posJson = positionData ? JSON.stringify(positionData) : null;
       await sql`
-        INSERT INTO video_events (board_id, recipient_id, video_id, event_type, pct_watched)
-        VALUES (${board.id}, ${recipientId || null}, ${videoId}, ${eventType}, ${pctWatched || 0})
-      `;
+        INSERT INTO video_events (board_id, recipient_id, video_id, event_type, pct_watched, position_data, watch_duration, session_id)
+        VALUES (${board.id}, ${recipientId || null}, ${videoId}, ${eventType}, ${pctWatched || 0},
+                ${posJson ? sql`${posJson}::jsonb` : null}, ${watchDuration || null}, ${sessionId || null})
+      `.catch(async () => {
+        // Fallback if new columns not yet added
+        await sql`INSERT INTO video_events (board_id, recipient_id, video_id, event_type, pct_watched)
+          VALUES (${board.id}, ${recipientId || null}, ${videoId}, ${eventType}, ${pctWatched || 0})`;
+      });
     }
     await sql`UPDATE boards SET last_activity_at = NOW() WHERE id = ${board.id}`;
     if (recipientId) await sql`UPDATE recipients SET last_seen_at = NOW() WHERE id = ${recipientId}`;
