@@ -23,6 +23,7 @@ const { v4: uuidv4 } = require('uuid');
 const { neon } = require('@neondatabase/serverless');
 const Stripe = require('stripe');
 const path = require('path');
+const crypto = require('crypto');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -789,6 +790,85 @@ function roomEmailHtml({ championName, prospectOrg, roomUrl }) {
 
 app.get('/share/:token', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'share', 'index.html'));
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// VIDEO LIBRARY ROUTES
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// GET /api/videos — list org videos
+app.get('/api/videos', requireAuth, async (req, res) => {
+  try {
+    const videos = await sql`
+      SELECT * FROM videos WHERE org_id = ${req.user.orgId} ORDER BY created_at DESC
+    `;
+    res.json(videos);
+  } catch (err) {
+    console.error('list videos error:', err);
+    res.status(500).json({ error: 'Failed to list videos' });
+  }
+});
+
+// POST /api/videos/sign — get Cloudinary signed upload params
+app.post('/api/videos/sign', requireAuth, async (req, res) => {
+  const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+  const apiKey = process.env.CLOUDINARY_API_KEY;
+  const apiSecret = process.env.CLOUDINARY_API_SECRET;
+
+  if (!cloudName || !apiKey || !apiSecret) {
+    return res.status(500).json({ error: 'Cloudinary not configured' });
+  }
+
+  const timestamp = Math.round(Date.now() / 1000);
+  const folder = `demoflow/${req.user.orgId}`;
+  const paramsToSign = `folder=${folder}&timestamp=${timestamp}`;
+  const signature = crypto.createHash('sha1')
+    .update(paramsToSign + apiSecret)
+    .digest('hex');
+
+  res.json({ timestamp, signature, apiKey, cloudName, folder });
+});
+
+// POST /api/videos — save video metadata after Cloudinary upload
+app.post('/api/videos', requireAuth, async (req, res) => {
+  const { title, cloudinaryId, url, thumbnailUrl, duration, size } = req.body;
+  if (!title || !cloudinaryId || !url) return res.status(400).json({ error: 'title, cloudinaryId, url required' });
+
+  try {
+    const id = uuidv4();
+    const [video] = await sql`
+      INSERT INTO videos (id, org_id, user_id, title, cloudinary_id, url, thumbnail_url, duration, size)
+      VALUES (${id}, ${req.user.orgId}, ${req.user.userId}, ${title}, ${cloudinaryId}, ${url}, ${thumbnailUrl || null}, ${duration || 0}, ${size || 0})
+      RETURNING *
+    `;
+    res.json(video);
+  } catch (err) {
+    console.error('save video error:', err);
+    res.status(500).json({ error: 'Failed to save video' });
+  }
+});
+
+// DELETE /api/videos/:id
+app.delete('/api/videos/:id', requireAuth, async (req, res) => {
+  try {
+    await sql`DELETE FROM videos WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to delete video' });
+  }
+});
+
+// PATCH /api/videos/:id — rename/update
+app.patch('/api/videos/:id', requireAuth, async (req, res) => {
+  const { title } = req.body;
+  try {
+    const [video] = await sql`
+      UPDATE videos SET title = ${title} WHERE id = ${req.params.id} AND org_id = ${req.user.orgId} RETURNING *
+    `;
+    res.json(video);
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to update video' });
+  }
 });
 
 app.get('/room/:token', (req, res) => {
