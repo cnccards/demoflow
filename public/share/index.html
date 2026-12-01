@@ -312,10 +312,25 @@ function VideoPlayer({video,accent,recipientId,onProgress,onEnded,autoPlay,isAct
   const videoRef=useRef(null);const[pct,setPct]=useState(0);const[completed,setCompleted]=useState(false);
   const[countdown,setCountdown]=useState(null);const countRef=useRef(null);
   const sentRef=useRef(new Set());const dur=video.duration||0;
+  // Heatmap position tracking — record watched % every 2s while playing
+  const posRef=useRef([]);const posTimerRef=useRef(null);
+  const sessionId=useRef(Math.random().toString(36).slice(2));
+  const watchStartRef=useRef(null);
 
-  const trackEvent=useCallback(async(type,curPct)=>{
-    await api(`/share/${TOKEN}/event`,{method:'POST',body:JSON.stringify({recipientId,videoId:video.id,eventType:type,pctWatched:Math.round(curPct)})});
+  const trackEvent=useCallback(async(type,curPct,extra={})=>{
+    await api(`/share/${TOKEN}/event`,{method:'POST',body:JSON.stringify({
+      recipientId,videoId:video.id,eventType:type,pctWatched:Math.round(curPct),
+      sessionId:sessionId.current,...extra
+    })});
   },[recipientId,video.id]);
+
+  const flushPositions=useCallback((type,curPct)=>{
+    const positions=[...posRef.current];
+    posRef.current=[];
+    const watchDuration=watchStartRef.current?Math.round((Date.now()-watchStartRef.current)/1000):null;
+    watchStartRef.current=null;
+    trackEvent(type,curPct,{positionData:positions,watchDuration}).catch(()=>{});
+  },[trackEvent]);
 
   // autoplay when this video becomes active
   useEffect(()=>{
@@ -331,12 +346,26 @@ function VideoPlayer({video,accent,recipientId,onProgress,onEnded,autoPlay,isAct
     [25,50,75,100].forEach(m=>{if(p>=m&&!sentRef.current.has(m)){sentRef.current.add(m);trackEvent(m===100?'complete':'progress',p).catch(()=>{});}});
     if(p>=100)setCompleted(true);
   };
-  const handlePlay=()=>trackEvent('play',pct).catch(()=>{});
-  const handlePause=()=>{clearInterval(countRef.current);setCountdown(null);trackEvent('pause',pct).catch(()=>{});};
+  const handlePlay=()=>{
+    // Start position sampling every 2s
+    watchStartRef.current=Date.now();
+    clearInterval(posTimerRef.current);
+    posTimerRef.current=setInterval(()=>{
+      const v=videoRef.current;if(!v||!v.duration||v.paused)return;
+      posRef.current.push(Math.round(v.currentTime/v.duration*100));
+    },2000);
+    trackEvent('play',pct).catch(()=>{});
+  };
+  const handlePause=()=>{
+    clearInterval(posTimerRef.current);
+    clearInterval(countRef.current);setCountdown(null);
+    flushPositions('pause',pct);
+  };
 
   const handleEnded=()=>{
+    clearInterval(posTimerRef.current);
     setCompleted(true);
-    trackEvent('complete',100).catch(()=>{});
+    flushPositions('complete',100);
     if(onEnded){
       // 5-second countdown then advance
       let c=5;setCountdown(c);
@@ -351,7 +380,7 @@ function VideoPlayer({video,accent,recipientId,onProgress,onEnded,autoPlay,isAct
   const skipNow=()=>{clearInterval(countRef.current);setCountdown(null);onEnded&&onEnded();};
   const cancelAuto=()=>{clearInterval(countRef.current);setCountdown(null);};
 
-  useEffect(()=>()=>clearInterval(countRef.current),[]);
+  useEffect(()=>()=>{clearInterval(countRef.current);clearInterval(posTimerRef.current);},[]);
 
   return(
     <div style={{background:C.card,border:`1.5px solid ${completed?C.green:isActive?accent:C.border}`,borderRadius:14,overflow:'hidden',marginBottom:11,transition:'border-color .3s'}}>
