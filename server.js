@@ -424,13 +424,70 @@ app.get('/api/boards/:id/demolytics', requireAuth, async (req, res) => {
       videoTitle: videos.find(v => v.id === e.video_id)?.title || 'Video'
     }));
 
+    // Per-session breakdown: group all events by session_id
+    const sessionMap = {};
+    events.forEach(e => {
+      const sid = e.session_id || `nosession_${e.recipient_id}_${e.video_id}`;
+      if (!sessionMap[sid]) {
+        sessionMap[sid] = {
+          sessionId: sid,
+          recipientId: e.recipient_id,
+          recipientName: recipients.find(r => r.id === e.recipient_id)?.name || recipients.find(r => r.id === e.recipient_id)?.email || 'Anonymous',
+          startTime: e.created_at,
+          events: []
+        };
+      }
+      if (new Date(e.created_at) < new Date(sessionMap[sid].startTime)) sessionMap[sid].startTime = e.created_at;
+      sessionMap[sid].events.push(e);
+    });
+
+    const sessions = Object.values(sessionMap).map(s => {
+      // Per-video stats within this session
+      const videoSessions = videos.map(v => {
+        const vEvents = s.events.filter(e => e.video_id === v.id);
+        if (!vEvents.length) return null;
+        const maxPct = Math.max(0, ...vEvents.map(e => e.pct_watched || 0));
+        const watchDuration = Math.max(0, ...vEvents.map(e => e.watch_duration || 0));
+        const played = vEvents.some(e => e.event_type === 'play');
+        const completed = vEvents.some(e => e.event_type === 'complete');
+        // Build mini heatmap for this session
+        const buckets = Array(20).fill(0);
+        vEvents.forEach(e => {
+          if (e.position_data && Array.isArray(e.position_data)) {
+            e.position_data.forEach(pct => { buckets[Math.min(Math.floor((pct/100)*20),19)]++; });
+          }
+        });
+        const maxB = Math.max(...buckets, 1);
+        const heatmap = buckets.map((c,i) => ({ pct: i*5, count: c, intensity: c/maxB }));
+        return { videoId: v.id, title: v.title, duration: v.duration, maxPct, watchDuration, played, completed, heatmap };
+      }).filter(Boolean).filter(v => v.played);
+
+      return {
+        sessionId: s.sessionId,
+        recipientId: s.recipientId,
+        recipientName: s.recipientName,
+        startTime: s.startTime,
+        videoSessions,
+        totalVideosWatched: videoSessions.length,
+        avgPct: videoSessions.length ? Math.round(videoSessions.reduce((a,v) => a+v.maxPct, 0) / videoSessions.length) : 0
+      };
+    }).sort((a,b) => new Date(b.startTime) - new Date(a.startTime));
+
+    // Branch click paths
+    const branchClicks = events.filter(e => e.event_type === 'branch_click').map(e => ({
+      toVideoId: e.video_id,
+      toVideoTitle: videos.find(v => v.id === e.video_id)?.title || 'Unknown',
+      recipientName: recipients.find(r => r.id === e.recipient_id)?.name || 'Anonymous',
+      time: e.created_at
+    }));
+
     // Summary stats
     const totalViews = events.filter(e => e.event_type === 'play').length;
     const uniqueViewers = new Set(events.map(e => e.recipient_id).filter(Boolean)).size;
     const lastSeen = [...events].sort((a,b) => new Date(b.created_at)-new Date(a.created_at))[0]?.created_at || null;
     const followupRequested = events.some(e => e.event_type === 'followup_request');
 
-    res.json({ board, recipients, videoAnalytics, timeline, summary: { totalViews, uniqueViewers, lastSeen, followupRequested } });
+    res.json({ board, recipients, videoAnalytics, timeline, sessions, branchClicks, summary: { totalViews, uniqueViewers, lastSeen, followupRequested } });
   } catch (err) {
     console.error('demolytics error:', err);
     res.status(500).json({ error: 'Failed to load demolytics' });
