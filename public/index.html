@@ -930,148 +930,134 @@ function RecordModal({onClose,onSave,toast}){
 }
 
 // ── DEMOLYTICS PANEL ──
+function fmtDate(s){if(!s)return'Never';const d=new Date(s);return d.toLocaleDateString('en-US',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});}
+function HeatBar({heatmap}){
+  return(
+    <div style={{display:'flex',gap:1,height:28,alignItems:'flex-end',borderRadius:4,overflow:'hidden'}}>
+      {(heatmap||[]).map((b,i)=>(
+        <div key={i} title={`${b.pct}–${b.pct+5}%: ${b.count} views`}
+          style={{flex:1,height:`${Math.max(8,Math.round(b.intensity*100))}%`,
+            background:b.intensity>0.6?C.accent:b.intensity>0.3?`${C.accent}99`:`${C.accent}44`,
+            borderRadius:'2px 2px 0 0'}}/>
+      ))}
+    </div>
+  );
+}
+function DemoDetail({data}){
+  const{board,videoAnalytics,timeline,summary}=data;
+  return(
+    <div>
+      <div style={{display:'flex',alignItems:'flex-start',justifyContent:'space-between',marginBottom:18}}>
+        <div>
+          <div style={{fontSize:17,fontWeight:700,color:C.text,marginBottom:3}}>{board.prospect_org}</div>
+          <div style={{fontSize:12,color:C.muted}}>{board.title}</div>
+        </div>
+        <a href={`/share/${board.share_token}`} target="_blank" rel="noreferrer"
+          style={{fontSize:11,color:C.accent,textDecoration:'none',border:`1px solid ${C.accent}44`,borderRadius:7,padding:'5px 10px'}}>↗ Share Page</a>
+      </div>
+      <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:10,marginBottom:18}}>
+        {[
+          {label:'Total Plays',val:summary.totalViews,icon:'▶'},
+          {label:'Unique Viewers',val:summary.uniqueViewers,icon:'👥'},
+          {label:'Last Seen',val:fmtDate(summary.lastSeen),icon:'🕐',small:true},
+          {label:'Follow-up',val:summary.followupRequested?'Requested 🔥':'Not yet',icon:'📬',small:true},
+        ].map(s=>(
+          <div key={s.label} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:10,padding:'12px 14px'}}>
+            <div style={{fontSize:10,color:C.muted,marginBottom:4}}>{s.icon} {s.label}</div>
+            <div style={{fontSize:s.small?11:20,fontWeight:700,color:C.text}}>{s.val}</div>
+          </div>
+        ))}
+      </div>
+      <div style={{fontSize:11,fontWeight:600,color:C.muted,textTransform:'uppercase',letterSpacing:1,marginBottom:10}}>Video Engagement</div>
+      {(videoAnalytics||[]).map(v=>(
+        <div key={v.videoId} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:'14px 16px',marginBottom:10}}>
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:10}}>
+            <div style={{fontSize:13,fontWeight:600,color:C.text}}>{v.title}</div>
+            <div style={{display:'flex',gap:12,fontSize:11,color:C.muted}}>
+              <span>▶ {v.totalPlays}</span>
+              <span>👥 {v.uniqueViewers}</span>
+              <span style={{color:v.rewatches>0?C.amber:C.muted}}>🔁 {v.rewatches}</span>
+            </div>
+          </div>
+          <div style={{marginBottom:10}}>
+            <div style={{display:'flex',justifyContent:'space-between',fontSize:10,color:C.muted,marginBottom:4}}>
+              <span>Avg watch depth</span>
+              <span style={{color:v.avgPct>60?C.green:v.avgPct>30?C.amber:C.muted,fontWeight:600}}>{v.avgPct}%</span>
+            </div>
+            <div style={{height:6,background:C.border,borderRadius:3,overflow:'hidden'}}>
+              <div style={{height:'100%',width:`${v.avgPct}%`,background:v.avgPct>60?C.green:v.avgPct>30?C.amber:C.accent,borderRadius:3}}/>
+            </div>
+          </div>
+          <div style={{marginBottom:10}}>
+            <div style={{fontSize:10,color:C.muted,marginBottom:5}}>Watch heatmap</div>
+            <HeatBar heatmap={v.heatmap}/>
+            <div style={{display:'flex',justifyContent:'space-between',fontSize:9,color:C.muted,marginTop:2}}><span>0%</span><span>50%</span><span>100%</span></div>
+          </div>
+          {(v.recipientStats||[]).filter(r=>r.plays>0).map(r=>(
+            <div key={r.recipientId} style={{display:'flex',alignItems:'center',gap:9,marginBottom:5}}>
+              <div style={{width:90,fontSize:10,color:C.muted,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',flexShrink:0}}>{r.name}</div>
+              <div style={{flex:1,height:5,background:C.border,borderRadius:3,overflow:'hidden'}}>
+                <div style={{height:'100%',width:`${r.maxPct}%`,background:C.accent,borderRadius:3}}/>
+              </div>
+              <div style={{fontSize:10,color:C.muted,width:28,textAlign:'right',flexShrink:0}}>{r.maxPct}%</div>
+              {r.plays>1&&<span style={{fontSize:9,color:C.amber}}>×{r.plays}</span>}
+            </div>
+          ))}
+        </div>
+      ))}
+      {timeline&&timeline.length>0&&(
+        <div>
+          <div style={{fontSize:11,fontWeight:600,color:C.muted,textTransform:'uppercase',letterSpacing:1,margin:'16px 0 10px'}}>Activity Timeline</div>
+          <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,overflow:'hidden'}}>
+            {timeline.slice(0,15).map((e,i)=>{
+              const icons={play:'▶',pause:'⏸',complete:'✅',progress:'📈',followup_request:'🔥',first_view:'👀'};
+              const label={play:'played',pause:'paused',complete:'completed',followup_request:'requested follow-up',progress:'watched'};
+              return(
+                <div key={i} style={{padding:'9px 14px',borderBottom:i<Math.min(timeline.length,15)-1?`1px solid ${C.border}`:'none',display:'flex',gap:10,alignItems:'center'}}>
+                  <span style={{fontSize:13,flexShrink:0}}>{icons[e.type]||'•'}</span>
+                  <div style={{flex:1,fontSize:11}}>
+                    <span style={{fontWeight:600,color:C.text}}>{e.recipientName}</span>
+                    <span style={{color:C.muted}}> {label[e.type]||e.type} </span>
+                    <span style={{color:C.text}}>{e.videoTitle}</span>
+                    {e.pct>0&&e.type!=='complete'&&<span style={{color:C.muted}}> ({e.pct}%)</span>}
+                  </div>
+                  <div style={{fontSize:10,color:C.muted,flexShrink:0}}>{fmtDate(e.time)}</div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 function DemolyticPanel(){
   const[boards,setBoards]=useState([]);const[selected,setSelected]=useState(null);const[data,setData]=useState(null);const[loading,setLoading]=useState(false);
-
-  useEffect(()=>{
-    api('/boards').then(d=>{if(Array.isArray(d))setBoards(d);}).catch(()=>{});
-  },[]);
-
+  useEffect(()=>{api('/boards').then(d=>{if(Array.isArray(d))setBoards(d);}).catch(()=>{});},[]);
   const loadBoard=async(id)=>{
     setSelected(id);setData(null);setLoading(true);
     try{const d=await api(`/boards/${id}/demolytics`);setData(d);}catch(e){}
     setLoading(false);
   };
-
-  const fmtDate=s=>{if(!s)return'Never';const d=new Date(s);return d.toLocaleDateString('en-US',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});};
-  const HeatBar=({heatmap,accent})=>(
-    <div style={{display:'flex',gap:1,height:28,alignItems:'flex-end',borderRadius:4,overflow:'hidden'}}>
-      {(heatmap||[]).map((b,i)=>(
-        <div key={i} title={`${b.pct}–${b.pct+5}%: ${b.count} views`}
-          style={{flex:1,height:`${Math.max(8,Math.round(b.intensity*100))}%`,
-            background:b.intensity>0.6?accent:b.intensity>0.3?`${accent}99`:`${accent}44`,
-            borderRadius:'2px 2px 0 0',transition:'height .3s'}}/>
-      ))}
-    </div>
-  );
-
   return(
     <div style={{display:'flex',gap:0,height:'100%',minHeight:500}}>
-      {/* Board list */}
       <div style={{width:220,flexShrink:0,borderRight:`1px solid ${C.border}`,overflowY:'auto'}}>
         <div style={{padding:'13px 14px',fontSize:11,fontWeight:600,color:C.muted,borderBottom:`1px solid ${C.border}`,textTransform:'uppercase',letterSpacing:1}}>Boards</div>
         {boards.map(b=>(
           <div key={b.id} onClick={()=>loadBoard(b.id)}
             style={{padding:'10px 14px',cursor:'pointer',borderBottom:`1px solid ${C.border}`,
               background:selected===b.id?`${C.accent}18`:'transparent',
-              borderLeft:selected===b.id?`2px solid ${C.accent}`:'2px solid transparent',transition:'all .15s'}}>
+              borderLeft:selected===b.id?`2px solid ${C.accent}`:'2px solid transparent'}}>
             <div style={{fontSize:12,fontWeight:600,color:C.text,marginBottom:2}}>{b.prospect_org}</div>
             <div style={{fontSize:10,color:C.muted}}>{b.views||0} views · {b.recipient_count||0} recips</div>
           </div>
         ))}
         {boards.length===0&&<div style={{padding:20,fontSize:11,color:C.muted,textAlign:'center'}}>No boards yet</div>}
       </div>
-
-      {/* Detail */}
       <div style={{flex:1,overflowY:'auto',padding:'18px 22px'}}>
-        {!selected&&<div style={{textAlign:'center',paddingTop:60,color:C.muted}}><div style={{fontSize:40,marginBottom:12}}>📊</div><div style={{fontSize:13,fontWeight:600}}>Select a board to view Demolytics</div></div>}
+        {!selected&&<div style={{textAlign:'center',paddingTop:60,color:C.muted}}><div style={{fontSize:40,marginBottom:12}}>📊</div><div style={{fontSize:13,fontWeight:600,color:C.text}}>Select a board to view Demolytics</div></div>}
         {loading&&<div style={{textAlign:'center',paddingTop:60,color:C.muted,fontSize:13}}>Loading...</div>}
-        {data&&!loading&&(()=>{
-          const{board,recipients,videoAnalytics,timeline,summary}=data;
-          return(
-            <div>
-              {/* Header */}
-              <div style={{display:'flex',alignItems:'flex-start',justifyContent:'space-between',marginBottom:18}}>
-                <div>
-                  <div style={{fontSize:17,fontWeight:700,color:C.text,marginBottom:3}}>{board.prospect_org}</div>
-                  <div style={{fontSize:12,color:C.muted}}>{board.title}</div>
-                </div>
-                <a href={`/share/${board.share_token}`} target="_blank" rel="noreferrer"
-                  style={{fontSize:11,color:C.accent,textDecoration:'none',border:`1px solid ${C.accent}44`,borderRadius:7,padding:'5px 10px'}}>↗ View Share Page</a>
-              </div>
-
-              {/* Summary stats */}
-              <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:10,marginBottom:18}}>
-                {[
-                  {label:'Total Plays',val:summary.totalViews,icon:'▶'},
-                  {label:'Unique Viewers',val:summary.uniqueViewers,icon:'👥'},
-                  {label:'Last Seen',val:fmtDate(summary.lastSeen),icon:'🕐',small:true},
-                  {label:'Follow-up',val:summary.followupRequested?'Requested 🔥':'Not yet',icon:'📬',small:true},
-                ].map(s=>(
-                  <div key={s.label} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:10,padding:'12px 14px'}}>
-                    <div style={{fontSize:10,color:C.muted,marginBottom:4}}>{s.icon} {s.label}</div>
-                    <div style={{fontSize:s.small?11:20,fontWeight:700,color:C.text}}>{s.val}</div>
-                  </div>
-                ))}
-              </div>
-
-              {/* Per-video heatmaps */}
-              <div style={{fontSize:12,fontWeight:600,color:C.muted,textTransform:'uppercase',letterSpacing:1,marginBottom:10}}>Video Engagement</div>
-              {videoAnalytics.map(v=>(
-                <div key={v.videoId} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:'14px 16px',marginBottom:10}}>
-                  <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:10}}>
-                    <div style={{fontSize:13,fontWeight:600,color:C.text}}>{v.title}</div>
-                    <div style={{display:'flex',gap:14,fontSize:11,color:C.muted}}>
-                      <span>▶ {v.totalPlays} plays</span>
-                      <span>👥 {v.uniqueViewers} viewers</span>
-                      <span style={{color:v.rewatches>0?C.amber:C.muted}}>🔁 {v.rewatches} rewatches</span>
-                    </div>
-                  </div>
-                  {/* Avg watch progress bar */}
-                  <div style={{marginBottom:10}}>
-                    <div style={{display:'flex',justifyContent:'space-between',fontSize:10,color:C.muted,marginBottom:4}}>
-                      <span>Avg watch depth</span><span style={{color:v.avgPct>60?C.green:v.avgPct>30?C.amber:C.muted,fontWeight:600}}>{v.avgPct}%</span>
-                    </div>
-                    <div style={{height:6,background:C.border,borderRadius:3,overflow:'hidden'}}>
-                      <div style={{height:'100%',width:`${v.avgPct}%`,background:v.avgPct>60?C.green:v.avgPct>30?C.amber:C.accent,borderRadius:3,transition:'width .5s'}}/>
-                    </div>
-                  </div>
-                  {/* Heatmap */}
-                  <div style={{marginBottom:10}}>
-                    <div style={{fontSize:10,color:C.muted,marginBottom:5}}>Watch heatmap <span style={{opacity:.6}}>(brighter = more watched)</span></div>
-                    <HeatBar heatmap={v.heatmap} accent={C.accent}/>
-                    <div style={{display:'flex',justifyContent:'space-between',fontSize:9,color:C.muted,marginTop:2}}><span>0%</span><span>50%</span><span>100%</span></div>
-                  </div>
-                  {/* Per-recipient bars */}
-                  {v.recipientStats.filter(r=>r.plays>0).map(r=>(
-                    <div key={r.recipientId} style={{display:'flex',alignItems:'center',gap:9,marginBottom:5}}>
-                      <div style={{width:90,fontSize:10,color:C.muted,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',flexShrink:0}}>{r.name}</div>
-                      <div style={{flex:1,height:5,background:C.border,borderRadius:3,overflow:'hidden'}}>
-                        <div style={{height:'100%',width:`${r.maxPct}%`,background:C.accent,borderRadius:3}}/>
-                      </div>
-                      <div style={{fontSize:10,color:C.muted,width:28,textAlign:'right',flexShrink:0}}>{r.maxPct}%</div>
-                      {r.plays>1&&<div style={{fontSize:9,color:C.amber,flexShrink:0}}>×{r.plays}</div>}
-                    </div>
-                  ))}
-                </div>
-              ))}
-
-              {/* Activity timeline */}
-              {timeline.length>0&&(
-                <div>
-                  <div style={{fontSize:12,fontWeight:600,color:C.muted,textTransform:'uppercase',letterSpacing:1,margin:'16px 0 10px'}}>Activity Timeline</div>
-                  <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,overflow:'hidden'}}>
-                    {timeline.slice(0,15).map((e,i)=>{
-                      const icons={play:'▶',pause:'⏸',complete:'✅',progress:'📈',followup_request:'🔥',first_view:'👀'};
-                      return(
-                        <div key={i} style={{padding:'9px 14px',borderBottom:i<Math.min(timeline.length,15)-1?`1px solid ${C.border}`:'none',display:'flex',gap:10,alignItems:'center'}}>
-                          <span style={{fontSize:13}}>{icons[e.type]||'•'}</span>
-                          <div style={{flex:1,fontSize:11}}>
-                            <span style={{fontWeight:600,color:C.text}}>{e.recipientName}</span>
-                            <span style={{color:C.muted}}> {e.type==='play'?'played':e.type==='pause'?'paused at':e.type==='complete'?'completed':e.type==='followup_request'?'requested follow-up':e.type} </span>
-                            <span style={{color:C.text}}>{e.videoTitle}</span>
-                            {e.pct>0&&e.type!=='complete'&&<span style={{color:C.muted}}> ({e.pct}%)</span>}
-                          </div>
-                          <div style={{fontSize:10,color:C.muted,flexShrink:0}}>{fmtDate(e.time)}</div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-          );
-        })()}
+        {data&&!loading&&<DemoDetail data={data}/>}
       </div>
     </div>
   );
