@@ -207,7 +207,7 @@ app.get('/api/boards', requireAuth, async (req, res) => {
 
 // POST /api/boards
 app.post('/api/boards', requireAuth, async (req, res) => {
-  const { title, prospectOrg, prospectColor, videoIds, demoPackage, recipientName, recipientEmail, recipientRole } = req.body;
+  const { title, prospectOrg, prospectColor, videoIds, demoPackage, recipientName, recipientEmail, recipientRole, personalizedIntro } = req.body;
   if (!title || !prospectOrg) return res.status(400).json({ error: 'title and prospectOrg required' });
 
   // Check subscription gate
@@ -218,10 +218,17 @@ app.post('/api/boards', requireAuth, async (req, res) => {
   try {
     const boardId = uuidv4();
     const [board] = await sql`
-      INSERT INTO boards (id, org_id, created_by, title, demo_package, prospect_org, prospect_color, video_ids)
-      VALUES (${boardId}, ${req.user.orgId}, ${req.user.userId}, ${title}, ${demoPackage || ''}, ${prospectOrg}, ${prospectColor || '#6C63FF'}, ${videoIds || [1,2,3]})
+      INSERT INTO boards (id, org_id, created_by, title, demo_package, prospect_org, prospect_color)
+      VALUES (${boardId}, ${req.user.orgId}, ${req.user.userId}, ${title}, ${demoPackage || ''}, ${prospectOrg}, ${prospectColor || '#6C63FF'})
       RETURNING *
     `;
+
+    // Link videos to board
+    if (videoIds && videoIds.length > 0) {
+      for (const vid of videoIds) {
+        await sql`INSERT INTO board_videos (board_id, video_id) VALUES (${boardId}, ${vid}) ON CONFLICT DO NOTHING`.catch(()=>{});
+      }
+    }
 
     let recipient = null;
     if (recipientEmail) {
