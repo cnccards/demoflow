@@ -81,7 +81,7 @@ function SendBoardModal({onClose,onSent}){
   const[name,setName]=useState('');const[email,setEmail]=useState('');const[role,setRole]=useState('');
   const[prospect,setProspect]=useState('');const[demoTitle,setDemoTitle]=useState('');
   const[selVids,setSelVids]=useState([]);const[color,setColor]=useState('#6C63FF');
-  const[loading,setLoading]=useState(false);const[videos,setVideos]=useState([]);const[intro,setIntro]=useState('');
+  const[loading,setLoading]=useState(false);const[videos,setVideos]=useState([]);const[intro,setIntro]=useState('');const[aiIntroLoading,setAiIntroLoading]=useState(false);
   const[resources,setResources]=useState([]);const[resTitle,setResTitle]=useState('');const[resUrl,setResUrl]=useState('');const[resType,setResType]=useState('link');
   const[pdfUploading,setPdfUploading]=useState(false);
   const[introVideoUrl,setIntroVideoUrl]=useState('');const[introUploading,setIntroUploading]=useState(false);const[introProgress,setIntroProgress]=useState(0);
@@ -164,7 +164,18 @@ function SendBoardModal({onClose,onSent}){
           <input value={demoTitle} onChange={e=>setDemoTitle(e.target.value)} placeholder={`${prospect||'Company'} Demo`} style={{width:'100%',background:C.card,border:`1px solid ${C.border}`,borderRadius:8,padding:'9px 12px',color:C.text,fontSize:12,outline:'none'}}/>
         </div>
         <div style={{marginBottom:14}}>
-          <label style={{fontSize:11,color:C.muted,display:'block',marginBottom:5}}>Personalized Intro Message (optional)</label>
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:5}}>
+            <label style={{fontSize:11,color:C.muted}}>Personalized Intro Message (optional)</label>
+            <button onClick={async()=>{
+              if(!prospect)return alert('Enter company name first');
+              setAiIntroLoading(true);
+              const d=await api('/ai/suggest-intro',{method:'POST',body:JSON.stringify({prospectOrg:prospect,recipientName:name,recipientRole:role,demoTitle:demoTitle||`${prospect} Demo`})}).catch(()=>null);
+              if(d?.suggestion)setIntro(d.suggestion);
+              setAiIntroLoading(false);
+            }} disabled={aiIntroLoading} style={{fontSize:10,padding:'3px 9px',borderRadius:5,border:'none',background:`${C.accent}20`,color:C.accent,cursor:'pointer',fontWeight:600}}>
+              {aiIntroLoading?'Writing…':'✨ AI Write'}
+            </button>
+          </div>
           <textarea value={intro} onChange={e=>setIntro(e.target.value)} placeholder={`Hi ${name||'there'}, I put together this demo specifically for ${prospect||'your team'}...`} rows={2} style={{width:'100%',boxSizing:'border-box',background:C.card,border:`1px solid ${C.border}`,borderRadius:8,padding:'9px 12px',color:C.text,fontSize:12,outline:'none',resize:'vertical'}}/>
         </div>
 
@@ -294,6 +305,15 @@ function BoardModal({boardId,onClose}){
   },0);
 
   const scoreColor=score>=70?C.green:score>=40?C.amber:'#EF4444';
+  const[aiSummary,setAiSummary]=useState(null);const[aiLoading,setAiLoading]=useState(false);
+
+  const getAiSummary=async()=>{
+    setAiLoading(true);
+    const d=await api('/ai/deal-summary',{method:'POST',body:JSON.stringify({boardId})}).catch(()=>null);
+    if(d?.summary)setAiSummary(d.summary);
+    else setAiSummary('AI summary unavailable — check that ANTHROPIC_API_KEY is set in Render.');
+    setAiLoading(false);
+  };
 
   const insightText=()=>{
     if(score>=80)return'🔥 Champion is highly engaged. Strike now — follow up within 24h with a custom proposal.';
@@ -360,12 +380,27 @@ function BoardModal({boardId,onClose}){
               </div>
 
               {/* AI Insight */}
-              <div style={{background:`${accent}10`,border:`1px solid ${accent}30`,borderRadius:12,padding:'13px 16px',marginBottom:16,display:'flex',gap:11,alignItems:'flex-start'}}>
-                <span style={{fontSize:20}}>✨</span>
-                <div>
-                  <div style={{fontWeight:700,fontSize:12,marginBottom:4}}>AI Insight</div>
-                  <div style={{color:C.mutedL,fontSize:12,lineHeight:1.7}}>{insightText()}</div>
+              <div style={{background:`${accent}10`,border:`1px solid ${accent}30`,borderRadius:12,padding:'14px 16px',marginBottom:16}}>
+                <div style={{display:'flex',gap:11,alignItems:'flex-start',marginBottom:aiSummary?12:0}}>
+                  <span style={{fontSize:20}}>✨</span>
+                  <div style={{flex:1}}>
+                    <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:4}}>
+                      <div style={{fontWeight:700,fontSize:12}}>AI Deal Intelligence</div>
+                      {!aiSummary&&<button onClick={getAiSummary} disabled={aiLoading}
+                        style={{padding:'4px 12px',borderRadius:6,border:'none',background:accent,color:'#fff',fontSize:11,fontWeight:600,cursor:'pointer',opacity:aiLoading?.6:1}}>
+                        {aiLoading?'Analysing…':'✨ Get AI Summary'}
+                      </button>}
+                    </div>
+                    <div style={{color:C.mutedL,fontSize:12,lineHeight:1.7}}>{insightText()}</div>
+                  </div>
                 </div>
+                {aiSummary&&(
+                  <div style={{background:'rgba(0,0,0,.2)',borderRadius:9,padding:'12px 14px',borderLeft:`3px solid ${accent}`,marginTop:4}}>
+                    <div style={{fontSize:11,color:accent,fontWeight:700,marginBottom:5}}>Claude's Analysis</div>
+                    <div style={{fontSize:12,color:C.text,lineHeight:1.75,whiteSpace:'pre-wrap'}}>{aiSummary}</div>
+                    <button onClick={()=>setAiSummary(null)} style={{marginTop:8,background:'none',border:'none',color:C.muted,fontSize:11,cursor:'pointer'}}>↺ Refresh</button>
+                  </div>
+                )}
               </div>
 
               {/* Video engagement overview */}
@@ -775,6 +810,128 @@ function RecordModal({onClose,onSave,toast}){
   );
 }
 
+// ── API PANEL ──
+function ApiPanel(){
+  const[keys,setKeys]=useState([]);const[newKeyName,setNewKeyName]=useState('');const[generating,setGenerating]=useState(false);const[newRawKey,setNewRawKey]=useState(null);const[copied,setCopied]=useState(false);const[revoking,setRevoking]=useState(null);
+
+  useEffect(()=>{
+    api('/v1/keys').then(d=>{ if(Array.isArray(d))setKeys(d); }).catch(()=>{});
+  },[]);
+
+  const generateKey=async()=>{
+    if(!newKeyName.trim())return;
+    setGenerating(true);
+    const d=await api('/v1/keys',{method:'POST',body:JSON.stringify({name:newKeyName.trim()})}).catch(()=>null);
+    setGenerating(false);
+    if(d?.key){setNewRawKey(d.key);setKeys(k=>[...k,{id:d.id,name:newKeyName.trim(),created_at:new Date().toISOString(),active:true}]);setNewKeyName('');}
+  };
+
+  const revokeKey=async(id)=>{
+    setRevoking(id);
+    await api(`/v1/keys/${id}`,{method:'DELETE'}).catch(()=>{});
+    setKeys(k=>k.filter(x=>x.id!==id));
+    setRevoking(null);
+  };
+
+  const copyKey=()=>{if(newRawKey){navigator.clipboard.writeText(newRawKey);setCopied(true);setTimeout(()=>setCopied(false),2000);}};
+
+  const baseUrl=window.location.origin;
+
+  return(
+    <div style={{maxWidth:860,margin:'0 auto',padding:'10px 0',display:'grid',gridTemplateColumns:'1fr 1fr',gap:20,alignItems:'start'}}>
+
+      {/* LEFT — Key management */}
+      <div>
+        <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:14,padding:'20px',marginBottom:16}}>
+          <div style={{fontWeight:700,fontSize:14,marginBottom:4}}>⚡ API Keys</div>
+          <div style={{fontSize:12,color:C.muted,marginBottom:16,lineHeight:1.6}}>Generate keys to authenticate API requests. Each key is shown <strong style={{color:C.amber}}>once</strong> — save it securely.</div>
+
+          {/* Generate form */}
+          <div style={{display:'flex',gap:8,marginBottom:16}}>
+            <input value={newKeyName} onChange={e=>setNewKeyName(e.target.value)}
+              onKeyDown={e=>e.key==='Enter'&&generateKey()}
+              placeholder="Key name, e.g. HubSpot"
+              style={{flex:1,background:C.surf,border:`1px solid ${C.border}`,borderRadius:8,padding:'9px 12px',color:C.text,fontSize:12,outline:'none'}}/>
+            <Btn onClick={generateKey} disabled={generating||!newKeyName.trim()} style={{padding:'9px 16px',fontSize:12,whiteSpace:'nowrap'}}>
+              {generating?'…':'+ Generate'}
+            </Btn>
+          </div>
+
+          {/* One-time key display */}
+          {newRawKey&&(
+            <div style={{background:'#10B98115',border:`1px solid ${C.green}44`,borderRadius:10,padding:'13px 15px',marginBottom:16}}>
+              <div style={{fontSize:11,color:C.green,fontWeight:700,marginBottom:7}}>✓ Key generated — copy now, it won't show again</div>
+              <div style={{display:'flex',gap:8,alignItems:'center'}}>
+                <code style={{flex:1,fontSize:11,wordBreak:'break-all',color:C.text,background:C.surf,padding:'7px 10px',borderRadius:7,border:`1px solid ${C.border}`}}>{newRawKey}</code>
+                <button onClick={copyKey} style={{padding:'7px 12px',borderRadius:7,border:`1px solid ${copied?C.green:C.border}`,background:'transparent',color:copied?C.green:C.text,cursor:'pointer',fontSize:11,fontWeight:600,whiteSpace:'nowrap'}}>
+                  {copied?'✓ Copied':'Copy'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Key list */}
+          {keys.length===0?(
+            <div style={{textAlign:'center',padding:'20px',color:C.muted,fontSize:12}}>No keys yet. Generate one above.</div>
+          ):(
+            <div style={{display:'flex',flexDirection:'column',gap:8}}>
+              {keys.map(k=>(
+                <div key={k.id} style={{display:'flex',alignItems:'center',gap:10,padding:'10px 13px',background:C.surf,borderRadius:9,border:`1px solid ${C.border}`}}>
+                  <div style={{flex:1,minWidth:0}}>
+                    <div style={{fontSize:12,fontWeight:600}}>{k.name}</div>
+                    <div style={{fontSize:10,color:C.muted,marginTop:2}}>df_live_••••••••••••  · Created {new Date(k.created_at).toLocaleDateString()}</div>
+                  </div>
+                  <span style={{fontSize:10,padding:'2px 8px',borderRadius:20,background:'#10B98118',color:C.green,fontWeight:600}}>Active</span>
+                  <button onClick={()=>revokeKey(k.id)} disabled={revoking===k.id}
+                    style={{padding:'5px 11px',borderRadius:7,border:`1px solid #EF444430`,background:'transparent',color:'#EF4444',cursor:'pointer',fontSize:11,fontWeight:600,opacity:revoking===k.id?.5:1}}>
+                    {revoking===k.id?'…':'Revoke'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* RIGHT — API Reference */}
+      <div>
+        <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:14,padding:'20px'}}>
+          <div style={{fontWeight:700,fontSize:14,marginBottom:4}}>📖 Quick Reference</div>
+          <div style={{fontSize:12,color:C.muted,marginBottom:16}}>Use your API key in the <code style={{background:C.surf,padding:'1px 6px',borderRadius:4,fontSize:11}}>X-Api-Key</code> header.</div>
+
+          <div style={{fontSize:11,fontWeight:600,color:C.muted,textTransform:'uppercase',letterSpacing:'.07em',marginBottom:8}}>Base URL</div>
+          <code style={{display:'block',background:C.surf,border:`1px solid ${C.border}`,borderRadius:8,padding:'10px 13px',fontSize:12,color:C.cyan,marginBottom:16,wordBreak:'break-all'}}>{baseUrl}/api/v1</code>
+
+          {[
+            {method:'GET',path:'/boards',desc:'List all boards for your org'},
+            {method:'GET',path:'/boards/:id',desc:'Get board + demolytics'},
+            {method:'POST',path:'/boards',desc:'Create a new board'},
+          ].map(e=>(
+            <div key={e.path} style={{display:'flex',gap:10,alignItems:'flex-start',padding:'10px 0',borderBottom:`1px solid ${C.border}`}}>
+              <span style={{fontSize:10,fontWeight:700,padding:'2px 8px',borderRadius:5,background:e.method==='GET'?'#2563EB22':'#10B98122',color:e.method==='GET'?C.accent:C.green,flexShrink:0}}>{e.method}</span>
+              <div>
+                <code style={{fontSize:11,color:C.text}}>{e.path}</code>
+                <div style={{fontSize:11,color:C.muted,marginTop:2}}>{e.desc}</div>
+              </div>
+            </div>
+          ))}
+
+          <div style={{marginTop:16}}>
+            <div style={{fontSize:11,fontWeight:600,color:C.muted,textTransform:'uppercase',letterSpacing:'.07em',marginBottom:8}}>Example Request</div>
+            <pre style={{background:C.surf,border:`1px solid ${C.border}`,borderRadius:9,padding:'12px 14px',fontSize:11,color:C.text,overflowX:'auto',lineHeight:1.7,margin:0}}>{`curl ${baseUrl}/api/v1/boards \\
+  -H "X-Api-Key: YOUR_KEY"`}</pre>
+          </div>
+
+          <div style={{marginTop:14,padding:'11px 14px',background:'#2563EB12',border:`1px solid #2563EB30`,borderRadius:9}}>
+            <div style={{fontSize:11,color:C.accent,fontWeight:600,marginBottom:4}}>🔗 Integrations</div>
+            <div style={{fontSize:11,color:C.muted,lineHeight:1.6}}>Connect DemoFlow to HubSpot, Salesforce, Slack, or any tool using your API key and standard webhooks.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── DASHBOARD ──
 function Dashboard(){
   const[user,setUser]=useState(null);const[org,setOrg]=useState(null);
@@ -800,7 +957,7 @@ function Dashboard(){
 
   if(loading)return <div style={{height:'100vh',display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:16}}><Spinner/><div style={{color:C.muted,fontSize:13}}>Loading DemoFlow…</div></div>;
 
-  const NAV=[{id:'boards',icon:'⊞',label:'DemoBoards'},{id:'rooms',icon:'🏛',label:'Deal Rooms'},{id:'videos',icon:'▶',label:'Video Library'},{id:'overview',icon:'▦',label:'Overview'},{id:'analytics',icon:'〜',label:'Analytics'}];
+  const NAV=[{id:'boards',icon:'⊞',label:'DemoBoards'},{id:'rooms',icon:'🏛',label:'Deal Rooms'},{id:'videos',icon:'▶',label:'Video Library'},{id:'overview',icon:'▦',label:'Overview'},{id:'analytics',icon:'〜',label:'Analytics'},{id:'api',icon:'⚡',label:'Open API'}];
 
   return(
     <div style={{display:'flex',height:'100vh',background:C.bg,overflow:'hidden'}}>
@@ -836,11 +993,11 @@ function Dashboard(){
       <div style={{flex:1,display:'flex',flexDirection:'column',overflow:'hidden'}}>
         <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'14px 24px',borderBottom:`1px solid ${C.border}`,background:C.surf,flexShrink:0}}>
           <div>
-            <div style={{fontSize:16,fontWeight:700}}>{tab==='boards'?'DemoBoards':tab==='rooms'?'Deal Rooms':tab==='videos'?'Video Library':tab==='overview'?'Overview':'Analytics'}</div>
-            <div style={{color:C.muted,fontSize:11,marginTop:1}}>{tab==='rooms'?'Champion enablement — build the internal business case':tab==='videos'?'Upload, record and manage your demo videos':'AI-powered demo automation with real-time engagement'}</div>
+            <div style={{fontSize:16,fontWeight:700}}>{tab==='boards'?'DemoBoards':tab==='rooms'?'Deal Rooms':tab==='videos'?'Video Library':tab==='overview'?'Overview':tab==='api'?'Open API':'Analytics'}</div>
+            <div style={{color:C.muted,fontSize:11,marginTop:1}}>{tab==='rooms'?'Champion enablement — build the internal business case':tab==='videos'?'Upload, record and manage your demo videos':tab==='api'?'Integrate DemoFlow with your CRM, Slack, or any tool':'AI-powered demo automation with real-time engagement'}</div>
           </div>
           <div style={{display:'flex',gap:9,alignItems:'center'}}>
-            {tab==='rooms'?<Btn onClick={()=>setCreateRoom(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>+ New Deal Room</Btn>:tab==='videos'?<Btn onClick={()=>setUploadModal(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>⬆ Upload Video</Btn>:<Btn onClick={()=>setSendModal(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>+ New DemoBoard</Btn>}
+            {tab==='rooms'?<Btn onClick={()=>setCreateRoom(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>+ New Deal Room</Btn>:tab==='videos'?<Btn onClick={()=>setUploadModal(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>⬆ Upload Video</Btn>:tab==='api'?null:<Btn onClick={()=>setSendModal(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>+ New DemoBoard</Btn>}
           </div>
         </div>
         <div style={{flex:1,overflowY:'auto',padding:22}}>
@@ -1023,6 +1180,7 @@ function Dashboard(){
               <div style={{fontSize:12,lineHeight:1.7,maxWidth:360,margin:'0 auto'}}>Send boards to prospects, then click the ⊞ icon to see video completion, interest signals, stakeholder maps, and deal scores — updated in real time.</div>
             </div>
           )}
+          {tab==='api'&&<ApiPanel/>}
         </div>
       </div>
 
