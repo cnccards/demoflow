@@ -125,50 +125,89 @@ function IdentifyGate({board,knownName,knownEmail,onIdentified}){
   );
 }
 
-// ── INTEREST PICKER ──
-function InterestPicker({board,recipient,onDone}){
-  const[selected,setSelected]=useState([]);const[loading,setLoading]=useState(false);
+// ── TRAFFIC LIGHT PICKER ──
+const TL_LABELS={green:{emoji:'🟢',label:'Must See',desc:'Show me this',bg:'#10B98120',border:'#10B981',color:'#10B981'},yellow:{emoji:'🟡',label:'Maybe',desc:'If time allows',bg:'#F59E0B20',border:'#F59E0B',color:'#F59E0B'},red:{emoji:'🔴',label:'Skip',desc:'Not relevant',bg:'#EF444420',border:'#EF4444',color:'#EF4444'}};
+
+function TrafficLightPicker({board,recipient,onDone}){
   const accent=board.prospect_color||C.accent;
-  const toggle=id=>setSelected(s=>s.includes(id)?s.filter(x=>x!==id):[...s,id]);
+  const videos=board.videos||[];
+  // default: all green
+  const[ratings,setRatings]=useState(()=>{const r={};videos.forEach(v=>r[v.id]='green');return r;});
+  const[loading,setLoading]=useState(false);
+  const firstName=recipient.name.split(' ')[0];
+
+  const set=(id,val)=>setRatings(r=>({...r,[id]:val}));
+  const counts={green:Object.values(ratings).filter(v=>v==='green').length,yellow:Object.values(ratings).filter(v=>v==='yellow').length,red:Object.values(ratings).filter(v=>v==='red').length};
 
   const save=async()=>{
     setLoading(true);
-    if(selected.length>0){await api(`/share/${TOKEN}/interests`,{method:'POST',body:JSON.stringify({recipientId:recipient.id,topics:selected})});}
+    await api(`/share/${TOKEN}/interests`,{method:'POST',body:JSON.stringify({recipientId:recipient.id,ratings})}).catch(()=>{});
     setLoading(false);
-    onDone(selected);
+    onDone(ratings);
   };
 
   return(
-    <div style={{minHeight:'100vh',display:'flex',alignItems:'center',justifyContent:'center',padding:20,background:C.bg}}>
-      <div style={{width:'100%',maxWidth:520,animation:'fadeUp .5s ease'}}>
+    <div style={{minHeight:'100vh',background:C.bg,display:'flex',alignItems:'center',justifyContent:'center',padding:20}}>
+      <div style={{width:'100%',maxWidth:580,animation:'fadeUp .5s ease'}}>
         <div style={{textAlign:'center',marginBottom:28}}>
-          <div style={{fontSize:18,fontWeight:800,marginBottom:6}}>Hi {recipient.name.split(' ')[0]}! 👋</div>
-          <div style={{color:C.muted,fontSize:13}}>What's most important to you? We'll start with the demos that matter most.</div>
+          <div style={{width:52,height:52,borderRadius:12,background:`${accent}20`,border:`1.5px solid ${accent}40`,display:'flex',alignItems:'center',justifyContent:'center',fontSize:22,margin:'0 auto 14px'}}>🎯</div>
+          <div style={{fontSize:22,fontWeight:800,marginBottom:6}}>Thanks for coming in, {firstName}!</div>
+          <div style={{color:C.muted,fontSize:13,lineHeight:1.6}}>Tell us what matters to you — we'll build your perfect demo playlist in seconds.</div>
         </div>
-        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:9,marginBottom:22}}>
-          {TOPICS.map(t=>(
-            <button key={t.id} onClick={()=>toggle(t.id)} style={{padding:'13px 14px',borderRadius:11,border:`1.5px solid ${selected.includes(t.id)?accent:C.border}`,background:selected.includes(t.id)?`${accent}15`:C.card,cursor:'pointer',textAlign:'left',transition:'all .15s'}}>
-              <div style={{fontSize:12,fontWeight:600,color:selected.includes(t.id)?accent:C.text,marginBottom:2}}>{t.label}</div>
-              <div style={{fontSize:10,color:C.muted}}>{t.desc}</div>
+        {videos.length===0?(
+          <div style={{textAlign:'center',padding:'30px 0',color:C.muted,fontSize:13}}>No videos in this demo yet.</div>
+        ):(
+          <>
+            <div style={{background:C.surf,border:`1px solid ${C.border}`,borderRadius:14,overflow:'hidden',marginBottom:16}}>
+              <div style={{padding:'11px 16px',borderBottom:`1px solid ${C.border}`,display:'grid',gridTemplateColumns:'1fr repeat(3,80px)',gap:8,alignItems:'center'}}>
+                <div style={{fontSize:10,fontWeight:700,color:C.muted,textTransform:'uppercase',letterSpacing:'.07em'}}>Video</div>
+                {Object.entries(TL_LABELS).map(([k,v])=>(
+                  <div key={k} style={{textAlign:'center',fontSize:10,fontWeight:700,color:v.color}}>{v.emoji} {v.label}</div>
+                ))}
+              </div>
+              {videos.map((v,i)=>(
+                <div key={v.id} style={{padding:'13px 16px',borderBottom:i<videos.length-1?`1px solid ${C.border}`:'none',display:'grid',gridTemplateColumns:'1fr repeat(3,80px)',gap:8,alignItems:'center',background:ratings[v.id]==='red'?'#EF444408':ratings[v.id]==='green'?'#10B98108':'transparent',transition:'background .2s'}}>
+                  <div style={{fontSize:12,fontWeight:600,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',color:ratings[v.id]==='red'?C.muted:C.text}}>{v.title}</div>
+                  {Object.keys(TL_LABELS).map(key=>(
+                    <button key={key} onClick={()=>set(v.id,key)}
+                      style={{height:34,borderRadius:8,border:`1.5px solid ${ratings[v.id]===key?TL_LABELS[key].border:C.border}`,background:ratings[v.id]===key?TL_LABELS[key].bg:'transparent',cursor:'pointer',fontSize:16,transition:'all .15s',display:'flex',alignItems:'center',justifyContent:'center'}}>
+                      {TL_LABELS[key].emoji}
+                    </button>
+                  ))}
+                </div>
+              ))}
+            </div>
+            <div style={{display:'flex',gap:10,marginBottom:16,justifyContent:'center'}}>
+              {Object.entries(counts).filter(([,v])=>v>0).map(([k,v])=>(
+                <div key={k} style={{padding:'5px 12px',borderRadius:20,background:TL_LABELS[k].bg,border:`1px solid ${TL_LABELS[k].border}`,fontSize:11,color:TL_LABELS[k].color,fontWeight:600}}>{TL_LABELS[k].emoji} {v} {k}</div>
+              ))}
+            </div>
+            <button onClick={save} disabled={loading} style={{width:'100%',padding:'14px',borderRadius:10,border:'none',background:accent,color:'#fff',fontWeight:700,fontSize:14,cursor:'pointer'}}>
+              {loading?'Building your playlist…':`Start My Demo →  (${counts.green} must-see${counts.yellow>0?`, ${counts.yellow} maybe`:''})`}
             </button>
-          ))}
-        </div>
-        <button onClick={save} disabled={loading} style={{width:'100%',padding:'13px',borderRadius:10,border:'none',background:accent,color:'#fff',fontWeight:700,fontSize:14,cursor:'pointer'}}>
-          {loading?'Building your playlist…':selected.length>0?`Build My Playlist (${selected.length} topics) →`:'Skip — Show All Demos →'}
-        </button>
+          </>
+        )}
       </div>
     </div>
   );
 }
 
 // ── VIDEO PLAYER ──
-function VideoPlayer({video,accent,recipientId,onProgress}){
+function VideoPlayer({video,accent,recipientId,onProgress,onEnded,autoPlay,isActive}){
   const videoRef=useRef(null);const[pct,setPct]=useState(0);const[completed,setCompleted]=useState(false);
+  const[countdown,setCountdown]=useState(null);const countRef=useRef(null);
   const sentRef=useRef(new Set());const dur=video.duration||0;
 
   const trackEvent=useCallback(async(type,curPct)=>{
     await api(`/share/${TOKEN}/event`,{method:'POST',body:JSON.stringify({recipientId,videoId:video.id,eventType:type,pctWatched:Math.round(curPct)})});
   },[recipientId,video.id]);
+
+  // autoplay when this video becomes active
+  useEffect(()=>{
+    if(autoPlay&&isActive&&videoRef.current){
+      videoRef.current.play().catch(()=>{});
+    }
+  },[autoPlay,isActive]);
 
   const onTimeUpdate=()=>{
     const v=videoRef.current;if(!v||!v.duration)return;
@@ -177,17 +216,45 @@ function VideoPlayer({video,accent,recipientId,onProgress}){
     [25,50,75,100].forEach(m=>{if(p>=m&&!sentRef.current.has(m)){sentRef.current.add(m);trackEvent(m===100?'complete':'progress',p).catch(()=>{});}});
     if(p>=100)setCompleted(true);
   };
-  const onPlay=()=>trackEvent('play',pct).catch(()=>{});
-  const onPause=()=>trackEvent('pause',pct).catch(()=>{});
+  const handlePlay=()=>trackEvent('play',pct).catch(()=>{});
+  const handlePause=()=>{clearInterval(countRef.current);setCountdown(null);trackEvent('pause',pct).catch(()=>{});};
+
+  const handleEnded=()=>{
+    setCompleted(true);
+    trackEvent('complete',100).catch(()=>{});
+    if(onEnded){
+      // 5-second countdown then advance
+      let c=5;setCountdown(c);
+      countRef.current=setInterval(()=>{
+        c--;
+        if(c<=0){clearInterval(countRef.current);setCountdown(null);onEnded();}
+        else setCountdown(c);
+      },1000);
+    }
+  };
+
+  const skipNow=()=>{clearInterval(countRef.current);setCountdown(null);onEnded&&onEnded();};
+  const cancelAuto=()=>{clearInterval(countRef.current);setCountdown(null);};
+
+  useEffect(()=>()=>clearInterval(countRef.current),[]);
 
   return(
-    <div style={{background:C.card,border:`1.5px solid ${completed?C.green:C.border}`,borderRadius:14,overflow:'hidden',marginBottom:11}}>
+    <div style={{background:C.card,border:`1.5px solid ${completed?C.green:isActive?accent:C.border}`,borderRadius:14,overflow:'hidden',marginBottom:11,transition:'border-color .3s'}}>
       {video.url?(
-        <video ref={videoRef} src={video.url} controls style={{width:'100%',display:'block',maxHeight:320,background:'#000'}}
-          onTimeUpdate={onTimeUpdate} onPlay={onPlay} onPause={onPause}
-          poster={video.thumbnail_url||undefined}/>
+        <div style={{position:'relative'}}>
+          <video ref={videoRef} src={video.url} controls style={{width:'100%',display:'block',maxHeight:340,background:'#000'}}
+            onTimeUpdate={onTimeUpdate} onPlay={handlePlay} onPause={handlePause} onEnded={handleEnded}
+            poster={video.thumbnail_url||undefined}/>
+          {countdown!==null&&(
+            <div style={{position:'absolute',bottom:12,right:12,background:'rgba(0,0,0,.85)',border:`1px solid ${accent}`,borderRadius:10,padding:'8px 14px',display:'flex',gap:10,alignItems:'center',zIndex:5}}>
+              <span style={{fontSize:12,color:'#fff'}}>Next video in <strong style={{color:accent}}>{countdown}s</strong></span>
+              <button onClick={skipNow} style={{padding:'4px 10px',borderRadius:6,border:'none',background:accent,color:'#fff',cursor:'pointer',fontSize:11,fontWeight:600}}>Play Now</button>
+              <button onClick={cancelAuto} style={{background:'none',border:'none',color:C.muted,cursor:'pointer',fontSize:14}}>✕</button>
+            </div>
+          )}
+        </div>
       ):(
-        <div style={{paddingBottom:'42%',background:`linear-gradient(135deg,${accent}18,${C.bg})`,position:'relative',display:'flex',alignItems:'center',justifyContent:'center'}}>
+        <div style={{paddingBottom:'42%',background:`linear-gradient(135deg,${accent}18,${C.bg})`,position:'relative'}}>
           <div style={{position:'absolute',inset:0,display:'flex',alignItems:'center',justifyContent:'center',fontSize:48}}>▶</div>
         </div>
       )}
@@ -275,15 +342,49 @@ function ShareModal({board,recipient,onClose}){
 }
 
 // ── BOARD VIEW ──
-function BoardView({board,recipient,initialInterests}){
-  const[interests,setInterests]=useState(initialInterests||[]);
-  const[progress,setProgress]=useState({});const[shareModal,setShareModal]=useState(false);
-  const accent=board.prospect_color||C.accent;
-  const handleProgress=useCallback((vid,pct)=>setProgress(p=>({...p,[vid]:Math.max(p[vid]||0,pct)})),[]);
+// ── YELLOW PROMPT CARD ──
+function YellowPrompt({video,accent,onYes,onSkip}){
+  return(
+    <div style={{background:C.card,border:`1.5px solid #F59E0B`,borderRadius:14,padding:'18px 20px',marginBottom:11,display:'flex',gap:14,alignItems:'center'}}>
+      <div style={{fontSize:28}}>🟡</div>
+      <div style={{flex:1}}>
+        <div style={{fontSize:12,fontWeight:700,marginBottom:3}}>{video.title}</div>
+        <div style={{fontSize:11,color:C.muted}}>You marked this as "maybe" — want to watch it?</div>
+      </div>
+      <div style={{display:'flex',gap:7,flexShrink:0}}>
+        <button onClick={onYes} style={{padding:'7px 14px',borderRadius:8,border:'none',background:'#F59E0B',color:'#000',fontWeight:700,fontSize:11,cursor:'pointer'}}>▶ Watch</button>
+        <button onClick={onSkip} style={{padding:'7px 12px',borderRadius:8,border:`1px solid ${C.border}`,background:'transparent',color:C.muted,fontSize:11,cursor:'pointer'}}>Skip</button>
+      </div>
+    </div>
+  );
+}
 
-  const playlist=(board.videos||[]);
+function BoardView({board,recipient,ratings}){
+  const[progress,setProgress]=useState({});const[shareModal,setShareModal]=useState(false);
+  const[activeIdx,setActiveIdx]=useState(0);const[yellows,setYellows]=useState({});
+  const accent=board.prospect_color||C.accent;
+  const firstName=recipient.name.split(' ')[0];
+  const handleProgress=useCallback((vid,pct)=>setProgress(p=>({...p,[vid]:Math.max(p[vid]||0,pct)})),[]);
+  const videoRefs=useRef({});
+
+  const allVideos=board.videos||[];
+  const greenList=allVideos.filter(v=>(ratings[v.id]||'green')==='green');
+  const yellowList=allVideos.filter(v=>ratings[v.id]==='yellow');
+  // playlist: greens + yellows the user chose to watch
+  const playlist=[...greenList,...yellowList.filter(v=>yellows[v.id]==='yes')];
+
+  useEffect(()=>{
+    if(activeIdx>0&&videoRefs.current[activeIdx]){
+      videoRefs.current[activeIdx].scrollIntoView({behavior:'smooth',block:'start'});
+    }
+  },[activeIdx]);
 
   const watched=Object.values(progress).filter(p=>p>=50).length;
+  const resources=board.resources||[];
+
+  // which yellows haven't been decided yet (shown after greens are done)
+  const pendingYellows=yellowList.filter(v=>!yellows[v.id]);
+  const greensDone=greenList.length>0&&greenList.every(v=>progress[v.id]>=80);
 
   return(
     <div style={{minHeight:'100vh',background:C.bg}}>
@@ -293,31 +394,105 @@ function BoardView({board,recipient,initialInterests}){
           <div style={{color:C.muted,fontSize:10,marginTop:2}}>Personalized for {recipient.name}</div>
         </div>
         <div style={{display:'flex',gap:10,alignItems:'center'}}>
-          <div style={{fontSize:10,color:C.muted}}>{watched}/{playlist.length} watched</div>
+          <div style={{fontSize:10,color:C.muted}}>{watched}/{greenList.length} watched</div>
           <button onClick={()=>setShareModal(true)}
-            style={{padding:'8px 16px',borderRadius:8,border:'none',background:'linear-gradient(135deg,#2563EB,#7C3AED)',color:'#fff',cursor:'pointer',fontSize:12,fontWeight:700,display:'flex',alignItems:'center',gap:6,boxShadow:'0 0 16px #2563EB55',letterSpacing:'-.01em'}}
+            style={{padding:'8px 16px',borderRadius:8,border:'none',background:'linear-gradient(135deg,#2563EB,#7C3AED)',color:'#fff',cursor:'pointer',fontSize:12,fontWeight:700,boxShadow:'0 0 16px #2563EB55'}}
             onMouseEnter={e=>e.currentTarget.style.transform='scale(1.05)'}
             onMouseLeave={e=>e.currentTarget.style.transform='scale(1)'}>
             ↗ Share with Team
           </button>
         </div>
       </div>
-      <div style={{maxWidth:720,margin:'0 auto',padding:'20px 16px',display:'grid',gridTemplateColumns:window.innerWidth>700?'1fr 280px':'1fr',gap:16}}>
+      <div style={{maxWidth:800,margin:'0 auto',padding:'20px 16px',display:'grid',gridTemplateColumns:window.innerWidth>750?'1fr 290px':'1fr',gap:16}}>
         <div>
-          {interests.length>0&&<div style={{background:`${accent}10`,border:`1px solid ${accent}30`,borderRadius:11,padding:'9px 13px',marginBottom:14,fontSize:11,color:accent,fontWeight:600}}>✨ Personalized demo playlist</div>}
-          {playlist.map(v=><VideoPlayer key={v.id} video={v} accent={accent} recipientId={recipient.id} onProgress={handleProgress}/>)}
+          {/* Welcome banner */}
+          <div style={{background:`linear-gradient(135deg,${accent}18,${C.card})`,border:`1px solid ${accent}30`,borderRadius:14,padding:'18px 20px',marginBottom:16,display:'flex',gap:14,alignItems:'center'}}>
+            <div style={{width:42,height:42,borderRadius:10,background:`${accent}25`,display:'flex',alignItems:'center',justifyContent:'center',fontSize:18,flexShrink:0}}>👋</div>
+            <div>
+              <div style={{fontWeight:800,fontSize:15,marginBottom:3}}>Hey {firstName}, welcome to your personalized demo!</div>
+              <div style={{fontSize:12,color:C.muted,lineHeight:1.6}}>Your 🟢 must-see videos are queued up and ready. They'll play automatically one after the next.</div>
+            </div>
+          </div>
+
+          {/* Green videos */}
+          {greenList.length===0&&<div style={{textAlign:'center',padding:'30px',color:C.muted,fontSize:13}}>No must-see videos selected.</div>}
+          {greenList.map((v,i)=>(
+            <div key={v.id} ref={el=>videoRefs.current[i]=el}>
+              <div style={{display:'flex',gap:8,alignItems:'center',marginBottom:5}}>
+                <span style={{fontSize:13}}>🟢</span>
+                <span style={{fontSize:11,fontWeight:600,color:C.green}}>Must See</span>
+                {i===activeIdx&&<span style={{fontSize:10,color:accent,fontWeight:600}}>● Now Playing</span>}
+              </div>
+              <VideoPlayer video={v} accent={accent} recipientId={recipient.id} onProgress={handleProgress}
+                isActive={i===activeIdx} autoPlay={i===activeIdx&&i>0}
+                onEnded={i<greenList.length-1?()=>setActiveIdx(i+1):null}/>
+            </div>
+          ))}
+
+          {/* Yellow prompts — show after greens are playing/done */}
+          {(greensDone||greenList.length===0)&&pendingYellows.map(v=>(
+            <YellowPrompt key={v.id} video={v} accent={accent}
+              onYes={()=>setYellows(y=>({...y,[v.id]:'yes'}))}
+              onSkip={()=>setYellows(y=>({...y,[v.id]:'skip'}))}/>
+          ))}
+          {/* Yellow videos chosen to watch */}
+          {yellowList.filter(v=>yellows[v.id]==='yes').map(v=>(
+            <div key={v.id}>
+              <div style={{display:'flex',gap:8,alignItems:'center',marginBottom:5}}>
+                <span style={{fontSize:13}}>🟡</span><span style={{fontSize:11,fontWeight:600,color:'#F59E0B'}}>Added to Playlist</span>
+              </div>
+              <VideoPlayer video={v} accent={accent} recipientId={recipient.id} onProgress={handleProgress} isActive={false} autoPlay={false} onEnded={null}/>
+            </div>
+          ))}
+
+          {/* Resources */}
+          {resources.length>0&&(
+            <div style={{marginTop:20}}>
+              <div style={{fontSize:12,fontWeight:700,marginBottom:11,color:C.mutedL,textTransform:'uppercase',letterSpacing:'.07em'}}>📎 Resources & Links</div>
+              <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:9}}>
+                {resources.map((r,i)=>(
+                  <a key={i} href={r.url} target="_blank" rel="noopener noreferrer"
+                    style={{display:'flex',gap:11,alignItems:'center',padding:'13px 15px',background:C.card,border:`1px solid ${C.border}`,borderRadius:12,textDecoration:'none',color:C.text,transition:'border-color .15s'}}
+                    onMouseEnter={e=>e.currentTarget.style.borderColor=accent}
+                    onMouseLeave={e=>e.currentTarget.style.borderColor=C.border}>
+                    <div style={{width:34,height:34,borderRadius:8,background:`${accent}20`,display:'flex',alignItems:'center',justifyContent:'center',fontSize:16,flexShrink:0}}>
+                      {r.type==='pdf'?'📄':r.type==='demo'?'▶':'🔗'}
+                    </div>
+                    <div style={{flex:1,minWidth:0}}>
+                      <div style={{fontSize:12,fontWeight:600,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.title}</div>
+                      <div style={{fontSize:10,color:C.muted,marginTop:2}}>{r.type==='pdf'?'Download PDF':r.type==='demo'?'View Demo':'Open Link'} ↗</div>
+                    </div>
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
         <div>
           <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:'14px 15px',marginBottom:12}}>
             <div style={{fontSize:11,fontWeight:600,marginBottom:9}}>📊 Your Progress</div>
-            {playlist.map(v=>(
+            {greenList.map(v=>(
               <div key={v.id} style={{marginBottom:7}}>
-                <div style={{display:'flex',gap:7,alignItems:'center',marginBottom:3}}><span style={{fontSize:11}}>▶</span><span style={{fontSize:10,flex:1,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{v.title}</span><span style={{fontSize:10,color:progress[v.id]>=80?C.green:progress[v.id]>0?accent:C.muted}}>{progress[v.id]?Math.round(progress[v.id])+'%':'—'}</span></div>
+                <div style={{display:'flex',gap:7,alignItems:'center',marginBottom:3}}>
+                  <span style={{fontSize:10}}>🟢</span>
+                  <span style={{fontSize:10,flex:1,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{v.title}</span>
+                  <span style={{fontSize:10,color:progress[v.id]>=80?C.green:progress[v.id]>0?accent:C.muted}}>{progress[v.id]?Math.round(progress[v.id])+'%':'—'}</span>
+                </div>
                 <WBar pct={progress[v.id]||0} h={4} color={progress[v.id]>=80?C.green:accent}/>
               </div>
             ))}
+            {yellowList.filter(v=>yellows[v.id]==='yes').map(v=>(
+              <div key={v.id} style={{marginBottom:7}}>
+                <div style={{display:'flex',gap:7,alignItems:'center',marginBottom:3}}>
+                  <span style={{fontSize:10}}>🟡</span>
+                  <span style={{fontSize:10,flex:1,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{v.title}</span>
+                  <span style={{fontSize:10,color:progress[v.id]>=80?C.green:progress[v.id]>0?accent:C.muted}}>{progress[v.id]?Math.round(progress[v.id])+'%':'—'}</span>
+                </div>
+                <WBar pct={progress[v.id]||0} h={4} color={progress[v.id]>=80?C.green:'#F59E0B'}/>
+              </div>
+            ))}
           </div>
-          <AIChat accent={accent} recipient={recipient} board={board} interests={interests}/>
+          <AIChat accent={accent} recipient={recipient} board={board} interests={[]}/>
         </div>
       </div>
       {shareModal&&<ShareModal board={board} recipient={recipient} onClose={()=>setShareModal(false)}/>}
@@ -328,7 +503,7 @@ function BoardView({board,recipient,initialInterests}){
 // ── ROOT ──
 function App(){
   const[stage,setStage]=useState('loading');
-  const[board,setBoard]=useState(null);const[recipient,setRecipient]=useState(null);const[interests,setInterests]=useState([]);const[error,setError]=useState('');
+  const[board,setBoard]=useState(null);const[recipient,setRecipient]=useState(null);const[ratings,setRatings]=useState({});const[error,setError]=useState('');
 
   useEffect(()=>{
     if(!TOKEN){setError('Invalid link.');setStage('error');return;}
@@ -336,11 +511,15 @@ function App(){
       if(data?.error||!data?.id){setError('Demo board not found. This link may have expired.');setStage('error');return;}
       setBoard(data);
       const cached=localStorage.getItem(`df_rec_${TOKEN}`);
+      const cachedRatings=localStorage.getItem(`df_ratings_${TOKEN}`);
       if(cached){
         const rec=JSON.parse(cached);
         api(`/share/${TOKEN}/identify`,{method:'POST',body:JSON.stringify({name:rec.name,email:rec.email,role:rec.role})}).then(d=>{
-          if(d?.recipient){setRecipient(d.recipient);setInterests(d.interests||[]);setStage('board');}
-          else{setRecipient(rec);setStage('board');}
+          if(d?.recipient){
+            setRecipient(d.recipient);
+            if(cachedRatings){setRatings(JSON.parse(cachedRatings));setStage('board');}
+            else setStage('trafficlight');
+          } else{setRecipient(rec);setStage('trafficlight');}
         });
       } else setStage('identify');
     }).catch(()=>{setError('Failed to load board. Please try again.');setStage('error');});
@@ -348,9 +527,9 @@ function App(){
 
   if(stage==='loading')return <div style={{height:'100vh',display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:16}}><div style={{width:28,height:28,border:'3px solid rgba(108,99,255,.2)',borderTop:`3px solid ${C.accent}`,borderRadius:'50%',animation:'spin .8s linear infinite'}}/><div style={{color:C.muted,fontSize:13}}>Loading your demo…</div></div>;
   if(stage==='error')return <div style={{height:'100vh',display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:12}}><div style={{fontSize:48}}>😕</div><div style={{fontSize:16,fontWeight:700}}>{error}</div><div style={{color:C.muted,fontSize:12}}>Contact your sales rep for a new link.</div></div>;
-  if(stage==='identify')return <IdentifyGate board={board} knownName={board.recipient_name||''} knownEmail={board.recipient_email||''} onIdentified={(rec,ints)=>{setRecipient(rec);setInterests(ints||[]);localStorage.setItem(`df_rec_${TOKEN}`,JSON.stringify(rec));if(ints?.length>0)setStage('board');else setStage('interests');}}/>;
-  if(stage==='interests')return <InterestPicker board={board} recipient={recipient} onDone={sel=>{setInterests(sel);setStage('board');}}/>;
-  return <BoardView board={board} recipient={recipient} initialInterests={interests}/>;
+  if(stage==='identify')return <IdentifyGate board={board} knownName={board.recipient_name||''} knownEmail={board.recipient_email||''} onIdentified={(rec)=>{setRecipient(rec);localStorage.setItem(`df_rec_${TOKEN}`,JSON.stringify(rec));setStage('trafficlight');}}/>;
+  if(stage==='trafficlight')return <TrafficLightPicker board={board} recipient={recipient} onDone={r=>{setRatings(r);localStorage.setItem(`df_ratings_${TOKEN}`,JSON.stringify(r));setStage('board');}}/>;
+  return <BoardView board={board} recipient={recipient} ratings={ratings}/>;
 }
 
 ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
