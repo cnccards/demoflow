@@ -16,6 +16,9 @@
  *   ALTER TABLE boards ADD COLUMN IF NOT EXISTS intro_video_url TEXT;
  *   ALTER TABLE boards ADD COLUMN IF NOT EXISTS prospect_logo_url TEXT;
  *   ALTER TABLE boards ADD COLUMN IF NOT EXISTS resources JSONB DEFAULT '[]';
+ *   ALTER TABLE video_events ADD COLUMN IF NOT EXISTS position_data JSONB;
+ *   ALTER TABLE video_events ADD COLUMN IF NOT EXISTS watch_duration INTEGER;
+ *   ALTER TABLE video_events ADD COLUMN IF NOT EXISTS session_id TEXT;
  *   CREATE TABLE IF NOT EXISTS api_keys (
  *     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
  *     org_id UUID REFERENCES organizations(id) ON DELETE CASCADE,
