@@ -516,10 +516,27 @@ function BoardView({board,recipient,ratings}){
 
   return(
     <div style={{minHeight:'100vh',background:C.bg}}>
-      <div style={{background:C.surf,borderBottom:`1px solid ${C.border}`,padding:'14px 20px',display:'flex',justifyContent:'space-between',alignItems:'center',position:'sticky',top:0,zIndex:10}}>
-        <div>
-          <div style={{fontWeight:800,fontSize:14,display:'flex',gap:7,alignItems:'center'}}><span style={{width:8,height:8,borderRadius:'50%',background:accent,display:'inline-block'}}/>{board.prospect_org} Demo</div>
-          <div style={{color:C.muted,fontSize:10,marginTop:2}}>Personalized for {recipient.name}</div>
+      <div style={{background:C.surf,borderBottom:`1px solid ${C.border}`,padding:'10px 20px',display:'flex',justifyContent:'space-between',alignItems:'center',position:'sticky',top:0,zIndex:10}}>
+        <div style={{display:'flex',alignItems:'center',gap:12}}>
+          {board.prospect_logo_url?(
+            <img src={board.prospect_logo_url} alt={board.prospect_org} style={{height:32,maxWidth:120,objectFit:'contain',borderRadius:4}}/>
+          ):(
+            <div style={{display:'flex',alignItems:'center',gap:7}}>
+              <div style={{width:30,height:30,borderRadius:8,background:accent,display:'flex',alignItems:'center',justifyContent:'center',fontWeight:800,fontSize:13,color:'#fff',flexShrink:0}}>
+                {(board.prospect_org||'D')[0].toUpperCase()}
+              </div>
+              <div>
+                <div style={{fontWeight:800,fontSize:13}}>{board.prospect_org} Demo</div>
+                <div style={{color:C.muted,fontSize:10}}>Personalized for {recipient.name}</div>
+              </div>
+            </div>
+          )}
+          {board.prospect_logo_url&&(
+            <div style={{borderLeft:`1px solid ${C.border}`,paddingLeft:12}}>
+              <div style={{fontWeight:700,fontSize:12}}>{board.prospect_org} Demo</div>
+              <div style={{color:C.muted,fontSize:10}}>Personalized for {recipient.name}</div>
+            </div>
+          )}
         </div>
         <div style={{display:'flex',gap:10,alignItems:'center'}}>
           <div style={{fontSize:10,color:C.muted}}>{watched}/{greenList.length} watched</div>
