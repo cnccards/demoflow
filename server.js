@@ -214,7 +214,7 @@ app.get('/api/boards', requireAuth, async (req, res) => {
 
 // POST /api/boards
 app.post('/api/boards', requireAuth, async (req, res) => {
-  const { title, prospectOrg, prospectColor, videoIds, demoPackage, recipientName, recipientEmail, recipientRole, personalizedIntro } = req.body;
+  const { title, prospectOrg, prospectColor, videoIds, demoPackage, recipientName, recipientEmail, recipientRole, personalizedIntro, resources } = req.body;
   if (!title || !prospectOrg) return res.status(400).json({ error: 'title and prospectOrg required' });
 
   // Check subscription gate
@@ -223,9 +223,10 @@ app.post('/api/boards', requireAuth, async (req, res) => {
 
   try {
     const boardId = uuidv4();
+    const resourcesJson = JSON.stringify(resources || []);
     const [board] = await sql`
-      INSERT INTO boards (id, org_id, created_by, title, demo_package, prospect_org, prospect_color)
-      VALUES (${boardId}, ${req.user.orgId}, ${req.user.userId}, ${title}, ${demoPackage || ''}, ${prospectOrg}, ${prospectColor || '#6C63FF'})
+      INSERT INTO boards (id, org_id, created_by, title, demo_package, prospect_org, prospect_color, resources)
+      VALUES (${boardId}, ${req.user.orgId}, ${req.user.userId}, ${title}, ${demoPackage || ''}, ${prospectOrg}, ${prospectColor || '#6C63FF'}, ${resourcesJson}::jsonb)
       RETURNING *
     `;
 
@@ -261,17 +262,70 @@ app.post('/api/boards', requireAuth, async (req, res) => {
   }
 });
 
-// GET /api/boards/:id — full analytics
+// GET /api/boards/:id — full demolytics
 app.get('/api/boards/:id', requireAuth, async (req, res) => {
   try {
     const [board] = await sql`SELECT * FROM board_summary WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
     if (!board) return res.status(404).json({ error: 'Board not found' });
 
     const recipients = await sql`SELECT * FROM recipients WHERE board_id = ${req.params.id} ORDER BY created_at`;
-    const events = await sql`SELECT * FROM video_events WHERE board_id = ${req.params.id} ORDER BY created_at`;
+    const events = await sql`SELECT * FROM video_events WHERE board_id = ${req.params.id} ORDER BY created_at DESC`;
 
-    res.json({ board, recipients, events });
+    // Board videos
+    const videos = await sql`
+      SELECT v.id, v.title, v.duration, v.url, v.thumbnail_url
+      FROM videos v JOIN board_videos bv ON bv.video_id = v.id
+      WHERE bv.board_id = ${req.params.id} ORDER BY bv.position
+    `;
+
+    // Per-recipient per-video stats
+    const statsMap = {};
+    events.forEach(e => {
+      const k = `${e.recipient_id}_${e.video_id}`;
+      if (!statsMap[k]) statsMap[k] = { maxPct: 0, plays: 0, events: [] };
+      statsMap[k].maxPct = Math.max(statsMap[k].maxPct, e.pct_watched || 0);
+      if (e.event_type === 'play') statsMap[k].plays++;
+      statsMap[k].events.push({ type: e.event_type, pct: e.pct_watched, time: e.created_at });
+    });
+
+    // Traffic light interests per recipient
+    const interests = await sql`SELECT recipient_id, topic, signal FROM interests WHERE recipient_id = ANY(${recipients.map(r=>r.id)})`;
+    const ratingsMap = {};
+    interests.forEach(i => {
+      if (!ratingsMap[i.recipient_id]) ratingsMap[i.recipient_id] = {};
+      ratingsMap[i.recipient_id][i.topic] = i.signal || 'green';
+    });
+
+    // Enrich recipients
+    const enriched = recipients.map(r => ({
+      ...r,
+      ratings: ratingsMap[r.id] || {},
+      videoStats: videos.map(v => ({
+        videoId: v.id,
+        title: v.title,
+        ...(statsMap[`${r.id}_${v.id}`] || { maxPct: 0, plays: 0, events: [] })
+      }))
+    }));
+
+    // Video-level aggregates
+    const videoAgg = videos.map(v => {
+      const rStats = recipients.map(r => statsMap[`${r.id}_${v.id}`] || { maxPct: 0, plays: 0 });
+      const watched = rStats.filter(s => s.maxPct > 0).length;
+      const avg = watched ? Math.round(rStats.reduce((a,s)=>a+s.maxPct,0)/recipients.length) : 0;
+      const rewatched = rStats.filter(s => s.plays > 1).length;
+      return { ...v, watched, avg, rewatched, totalPlays: rStats.reduce((a,s)=>a+s.plays,0) };
+    });
+
+    // Activity timeline (last 20 events)
+    const timeline = events.slice(0, 20).map(e => ({
+      type: e.event_type, pct: e.pct_watched, time: e.created_at,
+      recipientName: recipients.find(r=>r.id===e.recipient_id)?.name||'Unknown',
+      videoTitle: videos.find(v=>v.id===e.video_id)?.title||'Video'
+    }));
+
+    res.json({ board, recipients: enriched, events, videos: videoAgg, timeline });
   } catch (err) {
+    console.error('analytics error:', err);
     res.status(500).json({ error: 'Failed to load board analytics' });
   }
 });
@@ -300,7 +354,7 @@ app.get('/api/share/:token', async (req, res) => {
       ORDER BY bv.position
     `;
     if (!board) return res.status(404).json({ error: 'Board not found' });
-    res.json({ ...board, videos });
+    res.json({ ...board, videos, resources: board.resources || [] });
   } catch (err) {
     res.status(500).json({ error: 'Failed to load board' });
   }
@@ -338,20 +392,31 @@ app.post('/api/share/:token/identify', async (req, res) => {
   }
 });
 
-// POST /api/share/:token/interests — save interests
+// POST /api/share/:token/interests — save traffic light ratings + interests
 app.post('/api/share/:token/interests', async (req, res) => {
-  const { recipientId, topics } = req.body;
-  if (!recipientId || !Array.isArray(topics)) return res.status(400).json({ error: 'recipientId and topics required' });
+  const { recipientId, topics, ratings } = req.body;
+  if (!recipientId) return res.status(400).json({ error: 'recipientId required' });
 
   try {
-    for (const topic of topics) {
-      await sql`
-        INSERT INTO interests (recipient_id, topic, signal)
-        VALUES (${recipientId}, ${topic}, 'green')
-        ON CONFLICT (recipient_id, topic) DO NOTHING
-      `;
+    // If full ratings object provided (video_id -> green/yellow/red), store each
+    if (ratings && typeof ratings === 'object') {
+      for (const [videoId, signal] of Object.entries(ratings)) {
+        await sql`
+          INSERT INTO interests (recipient_id, topic, signal)
+          VALUES (${recipientId}, ${videoId}, ${signal})
+          ON CONFLICT (recipient_id, topic) DO UPDATE SET signal = ${signal}
+        `.catch(()=>{});
+      }
+    } else if (Array.isArray(topics)) {
+      for (const topic of topics) {
+        await sql`
+          INSERT INTO interests (recipient_id, topic, signal)
+          VALUES (${recipientId}, ${topic}, 'green')
+          ON CONFLICT (recipient_id, topic) DO NOTHING
+        `.catch(()=>{});
+      }
     }
-    res.json({ saved: topics.length });
+    res.json({ saved: true });
   } catch (err) {
     res.status(500).json({ error: 'Failed to save interests' });
   }
@@ -875,7 +940,7 @@ app.get('/api/videos', requireAuth, async (req, res) => {
   }
 });
 
-// POST /api/videos/sign — get Cloudinary signed upload params
+// POST /api/videos/sign — get Cloudinary signed upload params (video or raw/pdf)
 app.post('/api/videos/sign', requireAuth, async (req, res) => {
   const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
   const apiKey = process.env.CLOUDINARY_API_KEY;
@@ -885,14 +950,15 @@ app.post('/api/videos/sign', requireAuth, async (req, res) => {
     return res.status(500).json({ error: 'Cloudinary not configured' });
   }
 
+  const resourceType = req.body.resourceType || 'video'; // 'video' or 'raw'
   const timestamp = Math.round(Date.now() / 1000);
-  const folder = `demoflow/${req.user.orgId}`;
+  const folder = `demoflow/${req.user.orgId}/${resourceType === 'raw' ? 'pdfs' : 'videos'}`;
   const paramsToSign = `folder=${folder}&timestamp=${timestamp}`;
   const signature = crypto.createHash('sha1')
     .update(paramsToSign + apiSecret)
     .digest('hex');
 
-  res.json({ timestamp, signature, apiKey, cloudName, folder });
+  res.json({ timestamp, signature, apiKey, cloudName, folder, resourceType });
 });
 
 // POST /api/videos — save video metadata after Cloudinary upload
