@@ -197,7 +197,14 @@ app.get('/api/org', requireAuth, async (req, res) => {
 // GET /api/boards
 app.get('/api/boards', requireAuth, async (req, res) => {
   try {
-    const boards = await sql`SELECT * FROM board_summary WHERE org_id = ${req.user.orgId} ORDER BY last_activity_at DESC NULLS LAST`;
+    const boards = await sql`
+      SELECT b.*, bs.views, bs.recipient_count, bs.last_activity_at,
+             r.name as recipient_name, r.email as recipient_email
+      FROM boards b
+      LEFT JOIN board_summary bs ON bs.id = b.id
+      LEFT JOIN LATERAL (SELECT name, email FROM recipients WHERE board_id = b.id LIMIT 1) r ON true
+      WHERE b.org_id = ${req.user.orgId}
+      ORDER BY COALESCE(bs.last_activity_at, b.created_at) DESC`;
     res.json(boards);
   } catch (err) {
     console.error('boards error:', err);
