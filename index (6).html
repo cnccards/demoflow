@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Deal Room — DemoFlow</title>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#06091A;font-family:-apple-system,'Inter',BlinkMacSystemFont,sans-serif;color:#E8EDF8;min-height:100vh}
+::-webkit-scrollbar{width:5px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:#1E2D47;border-radius:3px}
+@keyframes fadeUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+input,textarea,button,select{font-family:inherit}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const{useState,useEffect,useCallback}=React;
+const C={bg:'#06091A',surf:'#0A1020',card:'#0E1628',border:'#1A2D4A',text:'#E8EDF8',muted:'#6B7280',mutedL:'#9CA3AF',green:'#10B981',amber:'#F59E0B',red:'#EF4444',blue:'#2563EB',cyan:'#38BDF8'};
+
+const token=window.location.pathname.split('/').filter(Boolean).pop();
+
+function api(path,opts={}){
+  return fetch('/api'+path,{headers:{'Content-Type':'application/json'},...opts,body:opts.body?JSON.stringify(opts.body):undefined})
+    .then(r=>r.json());
+}
+
+function WBar({pct,color,h=5}){
+  const c=color||(pct>=80?C.green:pct>=50?C.blue:pct>=25?C.amber:C.muted);
+  return<div style={{height:h,borderRadius:3,background:C.border,overflow:'hidden'}}><div style={{height:'100%',width:`${pct}%`,background:c,transition:'width 1s ease'}}/></div>;
+}
+function Tag({children,color=C.blue}){return<span style={{fontSize:10,padding:'2px 8px',borderRadius:20,background:`${color}20`,color,fontWeight:600}}>{children}</span>;}
+function Avatar({name,size=32,color=C.blue}){return<div style={{width:size,height:size,borderRadius:'50%',background:`${color}22`,border:`1.5px solid ${color}44`,display:'flex',alignItems:'center',justifyContent:'center',fontWeight:700,fontSize:size*.38,flexShrink:0,color}}>{name?.[0]?.toUpperCase()||'?'}</div>;}
+
+function Header({room,accent}){
+  const pct=room.close_date?Math.max(0,Math.min(100,Math.round((1-(new Date(room.close_date)-Date.now())/(30*86400000))*100))):null;
+  return(
+    <div style={{background:C.surf,borderBottom:`1px solid ${C.border}`,padding:'0 24px'}}>
+      <div style={{maxWidth:900,margin:'0 auto'}}>
+        <div style={{padding:'18px 0 14px',display:'flex',justifyContent:'space-between',alignItems:'center'}}>
+          <div style={{display:'flex',gap:12,alignItems:'center'}}>
+            <div style={{width:36,height:36,borderRadius:9,background:`${accent}20`,border:`1.5px solid ${accent}40`,display:'flex',alignItems:'center',justifyContent:'center',fontSize:16,fontWeight:800,color:accent}}>▶</div>
+            <div>
+              <div style={{fontWeight:800,fontSize:17}}>{room.title}</div>
+              <div style={{color:C.muted,fontSize:11,marginTop:2}}>{room.prospect_org}{room.deal_value?` · ${room.deal_value}`:''}</div>
+            </div>
+          </div>
+          {room.close_date&&(
+            <div style={{textAlign:'right'}}>
+              <div style={{fontSize:11,color:C.muted,marginBottom:4}}>Target close · {new Date(room.close_date).toLocaleDateString('en-US',{month:'short',day:'numeric'})}</div>
+              <WBar pct={pct} color={accent} h={6}/>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Overview({room,actionPlan,stakeholders,businessCase,accent,onCheckItem}){
+  const done=actionPlan.filter(i=>i.completed).length;
+  const total=actionPlan.length;
+  const nextItem=actionPlan.find(i=>!i.completed);
+
+  // ROI calc
+  let roi=null;
+  if(businessCase){
+    const bc=businessCase;
+    const timeSaved=(bc.demos_per_month||0)*(bc.time_per_demo_hours||2)*(bc.hourly_rate||75)*12;
+    const closeGain=((bc.target_close_rate||0)-(bc.current_close_rate||0))/100*(bc.demos_per_month||0)*12*(bc.avg_deal_value||0);
+    roi=Math.round(timeSaved+closeGain);
+  }
+
+  return(
+    <div style={{animation:'fadeUp .4s ease'}}>
+      {/* Welcome banner */}
+      <div style={{background:`linear-gradient(135deg,${accent}18,transparent)`,border:`1px solid ${accent}30`,borderRadius:14,padding:'20px 22px',marginBottom:20}}>
+        <div style={{fontSize:18,fontWeight:800,marginBottom:6}}>Welcome{room.champion_name?`, ${room.champion_name.split(' ')[0]}`:''}! 👋</div>
+        <div style={{color:C.mutedL,fontSize:13,lineHeight:1.7}}>
+          This is your private deal room for <strong style={{color:C.text}}>{room.prospect_org}</strong>. Everything you need to build your internal business case and get this across the finish line is right here.
+        </div>
+      </div>
+
+      {/* Stats row */}
+      <div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:12,marginBottom:20}}>
+        {[
+          {label:'Action Items',v:`${done}/${total}`,sub:'completed',color:done===total&&total>0?C.green:accent},
+          {label:'Stakeholders',v:stakeholders.length,sub:`${stakeholders.filter(s=>s.status!=='pending').length} engaged`,color:C.cyan},
+          roi?{label:'Est. Annual ROI',v:`$${(roi/1000).toFixed(0)}K`,sub:'based on your numbers',color:C.green}:{label:'ROI Analysis',v:'Pending',sub:'your rep will update',color:C.muted},
+        ].map(s=>(
+          <div key={s.label} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:'14px 16px'}}>
+            <div style={{fontSize:9,color:C.muted,textTransform:'uppercase',letterSpacing:'.07em',marginBottom:5}}>{s.label}</div>
+            <div style={{fontSize:22,fontWeight:700,color:s.color,lineHeight:1}}>{s.v}</div>
+            <div style={{fontSize:10,color:C.muted,marginTop:4}}>{s.sub}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Next step */}
+      {nextItem&&(
+        <div style={{background:C.card,border:`1.5px solid ${accent}40`,borderRadius:12,padding:'14px 18px',marginBottom:20,display:'flex',gap:14,alignItems:'center'}}>
+          <div style={{width:34,height:34,borderRadius:8,background:`${accent}20`,display:'flex',alignItems:'center',justifyContent:'center',fontSize:16,flexShrink:0}}>→</div>
+          <div style={{flex:1}}>
+            <div style={{fontSize:11,color:accent,fontWeight:700,marginBottom:3,textTransform:'uppercase',letterSpacing:'.06em'}}>Next step</div>
+            <div style={{fontWeight:600,fontSize:14}}>{nextItem.title}</div>
+            {nextItem.due_date&&<div style={{color:C.muted,fontSize:11,marginTop:2}}>Due {new Date(nextItem.due_date).toLocaleDateString('en-US',{month:'short',day:'numeric'})}</div>}
+          </div>
+          {(nextItem.owner==='champion'||nextItem.owner==='both')&&(
+            <button onClick={()=>onCheckItem(nextItem.id,true)} style={{padding:'7px 14px',borderRadius:8,border:`1.5px solid ${C.green}`,background:'transparent',color:C.green,cursor:'pointer',fontSize:12,fontWeight:600,flexShrink:0}}>Mark done ✓</button>
+          )}
+        </div>
+      )}
+
+      {/* Progress */}
+      <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:'16px 18px'}}>
+        <div style={{fontWeight:700,fontSize:13,marginBottom:12}}>Deal progress</div>
+        <div style={{marginBottom:10}}><WBar pct={total?Math.round(done/total*100):0} color={accent} h={8}/></div>
+        <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+          {actionPlan.map(item=>(
+            <div key={item.id} style={{display:'flex',gap:5,alignItems:'center',fontSize:11,color:item.completed?C.green:C.muted}}>
+              <span>{item.completed?'✓':'○'}</span><span>{item.title}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SocialProof({proof,accent}){
+  if(!proof.length) return(
+    <div style={{textAlign:'center',padding:'48px 20px',color:C.muted}}>
+      <div style={{fontSize:28,marginBottom:10}}>📋</div>
+      <div style={{fontWeight:600}}>Social proof coming soon</div>
+      <div style={{fontSize:12,marginTop:5}}>Your rep is adding case studies and testimonials</div>
+    </div>
+  );
+
+  const typeIcon={case_study:'📄',testimonial:'💬',stat:'📊',review:'⭐'};
+
+  return(
+    <div style={{animation:'fadeUp .4s ease'}}>
+      <div style={{fontWeight:700,fontSize:14,marginBottom:14,color:C.mutedL,textTransform:'uppercase',letterSpacing:'.06em',fontSize:10}}>Social Proof & Customer Evidence</div>
+      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(260px,1fr))',gap:14}}>
+        {proof.map(p=>(
+          <div key={p.id} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:13,padding:'16px 18px',display:'flex',flexDirection:'column',gap:10}}>
+            <div style={{display:'flex',gap:10,alignItems:'flex-start'}}>
+              <div style={{width:34,height:34,borderRadius:8,background:`${accent}18`,display:'flex',alignItems:'center',justifyContent:'center',fontSize:16,flexShrink:0}}>{typeIcon[p.type]||'📋'}</div>
+              <div style={{flex:1}}>
+                <div style={{fontWeight:700,fontSize:13,lineHeight:1.3}}>{p.title}</div>
+                {p.company&&<div style={{color:C.muted,fontSize:11,marginTop:2}}>{p.company}</div>}
+              </div>
+            </div>
+            {p.metric&&<div style={{background:`${C.green}15`,border:`1px solid ${C.green}30`,borderRadius:8,padding:'8px 12px',fontWeight:700,fontSize:14,color:C.green}}>{p.metric}</div>}
+            {p.content&&<div style={{color:C.mutedL,fontSize:12,lineHeight:1.6,fontStyle:p.type==='testimonial'?'italic':'normal'}}>"{p.content}"</div>}
+            {p.author_name&&<div style={{display:'flex',gap:7,alignItems:'center'}}><Avatar name={p.author_name} size={22} color={accent}/><span style={{fontSize:11,color:C.muted}}>{p.author_name}{p.author_role?` · ${p.author_role}`:''}</span></div>}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function BusinessCaseView({bc,accent}){
+  if(!bc||!bc.team_size) return(
+    <div style={{textAlign:'center',padding:'48px 20px',color:C.muted}}>
+      <div style={{fontSize:28,marginBottom:10}}>💰</div>
+      <div style={{fontWeight:600}}>Business case in progress</div>
+      <div style={{fontSize:12,marginTop:5}}>Your rep is building the ROI model with your numbers</div>
+    </div>
+  );
+
+  const timeSaved=(bc.demos_per_month||0)*(bc.time_per_demo_hours||2)*(bc.hourly_rate||75)*12;
+  const closeGain=((bc.target_close_rate||0)-(bc.current_close_rate||0))/100*(bc.demos_per_month||0)*12*(bc.avg_deal_value||0);
+  const totalROI=Math.round(timeSaved+closeGain);
+  const fmtK=n=>n>=1000?`$${(n/1000).toFixed(0)}K`:`$${Math.round(n)}`;
+
+  return(
+    <div style={{animation:'fadeUp .4s ease'}}>
+      <div style={{background:`${C.green}10`,border:`1px solid ${C.green}30`,borderRadius:14,padding:'20px 24px',marginBottom:20,textAlign:'center'}}>
+        <div style={{fontSize:12,color:C.green,fontWeight:700,textTransform:'uppercase',letterSpacing:'.07em',marginBottom:8}}>Estimated Annual ROI</div>
+        <div style={{fontSize:48,fontWeight:800,color:C.green,lineHeight:1}}>{fmtK(totalROI)}</div>
+        <div style={{color:C.mutedL,fontSize:12,marginTop:6}}>Based on your team's numbers</div>
+      </div>
+      <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12,marginBottom:20}}>
+        {[
+          {label:'Time savings / year',v:fmtK(timeSaved),desc:`${bc.demos_per_month} demos/mo × ${bc.time_per_demo_hours}h × $${bc.hourly_rate}/hr`,color:C.blue},
+          {label:'Revenue lift / year',v:fmtK(closeGain),desc:`${bc.current_close_rate}% → ${bc.target_close_rate}% close rate`,color:accent},
+        ].map(s=>(
+          <div key={s.label} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:'14px 16px'}}>
+            <div style={{fontSize:9,color:C.muted,textTransform:'uppercase',letterSpacing:'.07em',marginBottom:4}}>{s.label}</div>
+            <div style={{fontSize:22,fontWeight:700,color:s.color,lineHeight:1}}>{s.v}</div>
+            <div style={{fontSize:10,color:C.muted,marginTop:4}}>{s.desc}</div>
+          </div>
+        ))}
+      </div>
+      <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:'16px 18px'}}>
+        <div style={{fontWeight:700,fontSize:13,marginBottom:12}}>Your inputs</div>
+        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8}}>
+          {[['Team size',bc.team_size+' reps'],['Demos / month',bc.demos_per_month],['Current close rate',bc.current_close_rate+'%'],['Target close rate',bc.target_close_rate+'%'],['Avg deal value',fmtK(bc.avg_deal_value)],['Prep time / demo',bc.time_per_demo_hours+'h']].map(([k,v])=>(
+            <div key={k} style={{display:'flex',justifyContent:'space-between',padding:'6px 0',borderBottom:`1px solid ${C.border}`}}>
+              <span style={{color:C.muted,fontSize:12}}>{k}</span>
+              <span style={{fontWeight:600,fontSize:12}}>{v}</span>
+            </div>
+          ))}
+        </div>
+        {bc.notes&&<div style={{marginTop:12,color:C.mutedL,fontSize:12,lineHeight:1.6}}>{bc.notes}</div>}
+      </div>
+    </div>
+  );
+}
+
+function ActionPlan({actionPlan,accent,onCheckItem}){
+  const done=actionPlan.filter(i=>i.completed).length;
+  const ownerColor={rep:accent,champion:C.green,both:C.amber};
+  const ownerLabel={rep:'Rep',champion:'You',both:'Both'};
+
+  return(
+    <div style={{animation:'fadeUp .4s ease'}}>
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:14}}>
+        <div style={{fontWeight:700,fontSize:14}}>Mutual Action Plan</div>
+        <Tag color={done===actionPlan.length&&actionPlan.length>0?C.green:accent}>{done}/{actionPlan.length} done</Tag>
+      </div>
+      {actionPlan.map(item=>{
+        const isChampion=item.owner==='champion'||item.owner==='both';
+        const overdue=item.due_date&&!item.completed&&new Date(item.due_date)<new Date();
+        return(
+          <div key={item.id} style={{background:C.card,border:`1.5px solid ${item.completed?C.green+'40':overdue?C.red+'40':C.border}`,borderRadius:12,padding:'13px 16px',marginBottom:9,display:'flex',gap:12,alignItems:'center',opacity:item.completed?.7:1}}>
+            <div onClick={()=>isChampion&&onCheckItem(item.id,!item.completed)} style={{width:22,height:22,borderRadius:'50%',border:`2px solid ${item.completed?C.green:isChampion?accent:C.border}`,display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0,cursor:isChampion?'pointer':'default',background:item.completed?`${C.green}20`:'transparent',transition:'all .2s'}}>
+              {item.completed&&<span style={{color:C.green,fontSize:11}}>✓</span>}
+            </div>
+            <div style={{flex:1}}>
+              <div style={{fontWeight:600,fontSize:13,textDecoration:item.completed?'line-through':'none',color:item.completed?C.muted:C.text}}>{item.title}</div>
+              {item.due_date&&(
+                <div style={{fontSize:11,marginTop:2,color:overdue?C.red:C.muted}}>
+                  {overdue?'⚠ Overdue · ':''}{new Date(item.due_date).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})}
+                </div>
+              )}
+            </div>
+            <div style={{display:'flex',gap:6,alignItems:'center'}}>
+              <Tag color={ownerColor[item.owner]||accent}>{ownerLabel[item.owner]||item.owner}</Tag>
+              {isChampion&&!item.completed&&<button onClick={()=>onCheckItem(item.id,true)} style={{fontSize:10,padding:'3px 8px',borderRadius:6,border:`1px solid ${C.green}`,background:'transparent',color:C.green,cursor:'pointer',fontWeight:600}}>Done</button>}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function StakeholderMap({stakeholders,accent}){
+  const statusColor={pending:C.muted,viewed:accent,approved:C.green,concerned:C.amber};
+  const statusLabel={pending:'Not yet viewed',viewed:'Viewed',approved:'Approved ✓',concerned:'Has concerns'};
+
+  return(
+    <div style={{animation:'fadeUp .4s ease'}}>
+      <div style={{fontWeight:700,fontSize:14,marginBottom:14}}>Stakeholder Map</div>
+      {stakeholders.length===0?(
+        <div style={{textAlign:'center',padding:'40px 20px',color:C.muted}}>
+          <div style={{fontSize:24,marginBottom:8}}>👥</div>
+          <div>No stakeholders added yet</div>
+        </div>
+      ):stakeholders.map(s=>(
+        <div key={s.id} style={{background:C.card,border:`1.5px solid ${statusColor[s.status]||C.border}30`,borderRadius:12,padding:'13px 16px',marginBottom:9,display:'flex',gap:12,alignItems:'center'}}>
+          <Avatar name={s.name} size={36} color={statusColor[s.status]||accent}/>
+          <div style={{flex:1}}>
+            <div style={{fontWeight:600,fontSize:13}}>{s.name}</div>
+            {s.role&&<div style={{color:C.muted,fontSize:11,marginTop:2}}>{s.role}</div>}
+            {s.notes&&<div style={{color:C.mutedL,fontSize:11,marginTop:4,fontStyle:'italic'}}>{s.notes}</div>}
+          </div>
+          <Tag color={statusColor[s.status]||C.muted}>{statusLabel[s.status]||s.status}</Tag>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function App(){
+  const[data,setData]=useState(null);
+  const[error,setError]=useState(null);
+  const[tab,setTab]=useState('overview');
+
+  useEffect(()=>{
+    api(`/room-share/${token}`).then(d=>{
+      if(d.error){setError(d.error);return;}
+      setData(d);
+      // Track view
+      api(`/room-share/${token}/view`,{method:'POST',body:{section:'overview'}}).catch(()=>{});
+    }).catch(()=>setError('Could not load deal room'));
+  },[]);
+
+  const handleCheckItem=useCallback(async(itemId,completed)=>{
+    await api(`/room-share/${token}/action-plan/${itemId}`,{method:'PUT',body:{completed}});
+    setData(prev=>({...prev,actionPlan:prev.actionPlan.map(i=>i.id===itemId?{...i,completed,completed_at:completed?new Date().toISOString():null}:i)}));
+  },[]);
+
+  if(error) return(
+    <div style={{minHeight:'100vh',display:'flex',alignItems:'center',justifyContent:'center',padding:20,textAlign:'center'}}>
+      <div><div style={{fontSize:40,marginBottom:14}}>🔒</div><div style={{fontWeight:700,fontSize:18,marginBottom:6}}>Room not found</div><div style={{color:C.muted}}>This link may be expired or incorrect.</div></div>
+    </div>
+  );
+
+  if(!data) return(
+    <div style={{minHeight:'100vh',display:'flex',alignItems:'center',justifyContent:'center'}}>
+      <div style={{width:28,height:28,border:`3px solid ${C.blue}`,borderTopColor:'transparent',borderRadius:'50%',animation:'spin 1s linear infinite'}}/>
+    </div>
+  );
+
+  const{room,proof,actionPlan,stakeholders,businessCase}=data;
+  const accent=room.accent_color||C.blue;
+
+  const tabs=[
+    ['overview','🏠 Overview'],
+    ['proof',`📋 Proof (${proof.length})`],
+    ['roi','💰 ROI'],
+    ['plan',`✅ Action Plan (${actionPlan.filter(i=>!i.completed).length} left)`],
+    ['stakeholders',`👥 Stakeholders (${stakeholders.length})`],
+  ];
+
+  return(
+    <div style={{minHeight:'100vh',background:C.bg}}>
+      <Header room={room} accent={accent}/>
+      {/* Tabs */}
+      <div style={{background:C.surf,borderBottom:`1px solid ${C.border}`,overflowX:'auto'}}>
+        <div style={{maxWidth:900,margin:'0 auto',padding:'0 24px',display:'flex'}}>
+          {tabs.map(([id,label])=>(
+            <button key={id} onClick={()=>{setTab(id);api(`/room-share/${token}/view`,{method:'POST',body:{section:id}}).catch(()=>{});}}
+              style={{padding:'12px 14px',border:'none',cursor:'pointer',fontSize:11,fontWeight:600,background:'transparent',color:tab===id?accent:C.muted,borderBottom:`2px solid ${tab===id?accent:'transparent'}`,whiteSpace:'nowrap',transition:'all .15s'}}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {/* Content */}
+      <div style={{maxWidth:900,margin:'0 auto',padding:'24px 24px 48px'}}>
+        {tab==='overview'&&<Overview room={room} actionPlan={actionPlan} stakeholders={stakeholders} businessCase={businessCase} accent={accent} onCheckItem={handleCheckItem}/>}
+        {tab==='proof'&&<SocialProof proof={proof} accent={accent}/>}
+        {tab==='roi'&&<BusinessCaseView bc={businessCase} accent={accent}/>}
+        {tab==='plan'&&<ActionPlan actionPlan={actionPlan} accent={accent} onCheckItem={handleCheckItem}/>}
+        {tab==='stakeholders'&&<StakeholderMap stakeholders={stakeholders} accent={accent}/>}
+      </div>
+      {/* Footer */}
+      <div style={{borderTop:`1px solid ${C.border}`,padding:'16px 24px',textAlign:'center'}}>
+        <span style={{color:accent,fontWeight:700,fontSize:12}}>▶ DemoFlow</span>
+        <span style={{color:C.muted,fontSize:11,marginLeft:10}}>Deal room for {room.prospect_org}</span>
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>

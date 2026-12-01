@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DemoFlow</title>
+<script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#08080F;font-family:-apple-system,'Inter',BlinkMacSystemFont,sans-serif;color:#F0F0FF;overflow:hidden}
+input,textarea,button,select{font-family:inherit}
+::-webkit-scrollbar{width:5px;height:5px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:#252538;border-radius:3px}
+@keyframes fadeUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+@keyframes slideUp{from{transform:translateY(16px);opacity:0}to{transform:translateY(0);opacity:1}}
+@keyframes ringPulse{0%{transform:scale(1);opacity:.5}100%{transform:scale(2.4);opacity:0}}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const{useState,useEffect,useRef,useCallback}=React;
+
+const C={bg:'#06091A',surf:'#0A1020',card:'#0E1628',border:'#1A2D4A',borderL:'#1E3050',text:'#E8EDF8',muted:'#6B7280',mutedL:'#9CA3AF',green:'#10B981',amber:'#F59E0B',red:'#EF4444',cyan:'#38BDF8',accent:'#2563EB'};
+const fmtK=n=>n>=1000?`$${(n/1000).toFixed(0)}K`:`$${Math.round(n)}`;
+
+const VIDEOS=[
+  {id:1,title:'Platform Overview',dur:243,icon:'📊',topics:['roi','onboarding']},
+  {id:2,title:'ROI Calculator Live',dur:138,icon:'💰',topics:['roi']},
+  {id:3,title:'Integrations Deep Dive',dur:405,icon:'🔗',topics:['integrations','api']},
+  {id:4,title:'Team Onboarding Flow',dur:190,icon:'🚀',topics:['onboarding','team']},
+  {id:5,title:'Security & Compliance',dur:301,icon:'🔒',topics:['security']},
+  {id:6,title:'Analytics Dashboard',dur:224,icon:'📈',topics:['analytics']},
+  {id:7,title:'Automation Builder',dur:180,icon:'⚡',topics:['automation']},
+  {id:8,title:'API & Dev Tools',dur:265,icon:'🛠',topics:['api']},
+];
+
+const fmt=s=>`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
+
+// ── API helpers ──
+function getToken(){return localStorage.getItem('df_token');}
+function authHeaders(){return{'Content-Type':'application/json','Authorization':`Bearer ${getToken()}`};}
+async function api(path,opts={}){
+  const res=await fetch('/api'+path,{headers:authHeaders(),...opts});
+  if(res.status===401){localStorage.removeItem('df_token');window.location.href='/login.html';return;}
+  return res.json();
+}
+
+// ── UI PRIMITIVES ──
+function Btn({children,onClick,variant='primary',color=C.accent,disabled,style={}}){
+  const base={borderRadius:9,padding:'10px 18px',fontWeight:600,cursor:disabled?'not-allowed':'pointer',fontSize:13,opacity:disabled?.5:1,transition:'all .15s',border:'none',outline:'none'};
+  const v={primary:{background:color,color:'#fff'},ghost:{background:'transparent',color:C.text,border:`1px solid ${C.border}`},soft:{background:`${color}18`,color,border:`1px solid ${color}33`}};
+  return <button onClick={disabled?undefined:onClick} style={{...base,...v[variant],...style}}>{children}</button>;
+}
+function Avatar({name,size=36,color=C.accent}){return <div style={{width:size,height:size,borderRadius:'50%',background:`${color}22`,border:`1.5px solid ${color}44`,display:'flex',alignItems:'center',justifyContent:'center',fontWeight:700,fontSize:size*.4,flexShrink:0,color}}>{name?.[0]?.toUpperCase()||'?'}</div>;}
+function Tag({children,color=C.accent}){return <span style={{fontSize:10,padding:'2px 8px',borderRadius:20,background:`${color}20`,color,fontWeight:600,whiteSpace:'nowrap'}}>{children}</span>;}
+function WBar({pct,h=4,color}){const c=color||(pct>=80?C.green:pct>=50?C.accent:C.amber);return <div style={{height:h,borderRadius:3,background:C.border,overflow:'hidden',flex:1}}><div style={{height:'100%',width:`${pct}%`,background:c,transition:'width .6s cubic-bezier(.4,0,.2,1)'}}/></div>;}
+function LiveDot({color=C.green}){return <span style={{position:'relative',display:'inline-flex',width:10,height:10,alignItems:'center',justifyContent:'center',flexShrink:0}}><span style={{position:'absolute',inset:0,borderRadius:'50%',background:color,opacity:.5,animation:'ringPulse 1.6s ease-out infinite'}}/><span style={{width:7,height:7,borderRadius:'50%',background:color,position:'relative'}}/></span>;}
+function Spinner(){return <div style={{width:28,height:28,border:'3px solid rgba(108,99,255,.2)',borderTop:`3px solid ${C.accent}`,borderRadius:'50%',animation:'spin .8s linear infinite',margin:'0 auto'}}/>;}
+function ScoreRing({score,size=52}){const pct=score/100,r=20,c2=2*Math.PI*r,col=score>=70?C.green:score>=40?C.amber:C.red;return <svg width={size} height={size} style={{transform:'rotate(-90deg)'}}><circle cx={size/2} cy={size/2} r={r} fill='none' stroke={C.border} strokeWidth={4}/><circle cx={size/2} cy={size/2} r={r} fill='none' stroke={col} strokeWidth={4} strokeDasharray={c2} strokeDashoffset={c2*(1-pct)} strokeLinecap='round'/><text x={size/2} y={size/2+1} textAnchor='middle' dominantBaseline='middle' style={{transform:`rotate(90deg)`,transformOrigin:`${size/2}px ${size/2}px`,fill:col,fontSize:11,fontWeight:700}}>{score}</text></svg>;}
+
+// ── PAYWALL TOAST ──
+function Paywall({org}){
+  if(org?.plan!=='trial'&&org?.plan!=='inactive')return null;
+  const daysLeft=org.trial_ends_at?Math.max(0,Math.ceil((new Date(org.trial_ends_at)-Date.now())/(864e5))):0;
+  return(
+    <div style={{position:'fixed',bottom:16,right:16,zIndex:200,background:C.surf,border:`1px solid ${C.amber}55`,borderRadius:14,padding:'14px 18px',maxWidth:280,boxShadow:'0 8px 32px rgba(0,0,0,.5)',animation:'slideUp .4s ease'}}>
+      <div style={{fontWeight:700,fontSize:13,marginBottom:4}}>⏳ Trial: {daysLeft} days left</div>
+      <div style={{color:C.muted,fontSize:11,marginBottom:11,lineHeight:1.6}}>Upgrade to keep sending boards and tracking analytics.</div>
+      <Btn color={C.amber} style={{width:'100%',padding:'8px 0',fontSize:11}} onClick={()=>window.location.href='/login.html?upgrade=1'}>Upgrade Now →</Btn>
+    </div>
+  );
+}
+
+// ── SEND BOARD MODAL ──
+function SendBoardModal({onClose,onSent}){
+  const[name,setName]=useState('');const[email,setEmail]=useState('');const[role,setRole]=useState('');
+  const[prospect,setProspect]=useState('');const[demoTitle,setDemoTitle]=useState('');
+  const[selVids,setSelVids]=useState([1,2,3]);const[color,setColor]=useState('#6C63FF');
+  const[loading,setLoading]=useState(false);
+  const toggle=id=>setSelVids(v=>v.includes(id)?v.filter(x=>x!==id):[...v,id]);
+
+  const send=async()=>{
+    if(!name||!email||!prospect)return alert('Fill in prospect name, email, and company.');
+    setLoading(true);
+    const data=await api('/boards',{
+      method:'POST',
+      body:JSON.stringify({title:demoTitle||`${prospect} Demo`,prospectOrg:prospect,prospectColor:color,videoIds:selVids,demoPackage:VIDEOS.filter(v=>selVids.includes(v.id)).map(v=>v.title).join(', '),recipientName:name,recipientEmail:email,recipientRole:role}),
+    });
+    setLoading(false);
+    if(data?.board){onSent(data.board);onClose();}
+    else alert(data?.error||'Failed to create board');
+  };
+
+  return(
+    <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.85)',zIndex:50,display:'flex',alignItems:'center',justifyContent:'center',padding:20}}>
+      <div style={{background:C.surf,border:`1px solid ${C.border}`,borderRadius:18,width:'100%',maxWidth:520,maxHeight:'88vh',overflowY:'auto',padding:28,position:'relative'}}>
+        <button onClick={onClose} style={{position:'absolute',top:16,right:16,background:'none',border:'none',color:C.muted,cursor:'pointer',fontSize:19}}>✕</button>
+        <div style={{fontSize:17,fontWeight:800,marginBottom:4}}>Send a DemoBoard</div>
+        <div style={{color:C.muted,fontSize:12,marginBottom:20}}>Prospect auto-identifies, signals interests, then AI curates their personalized playlist.</div>
+        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:11,marginBottom:14}}>
+          {[['Prospect Name *',name,setName,'text'],['Work Email *',email,setEmail,'email'],['Title / Role',role,setRole,'text'],['Company *',prospect,setProspect,'text']].map(([lbl,val,fn,type])=>(
+            <div key={lbl}><label style={{fontSize:11,color:C.muted,display:'block',marginBottom:5}}>{lbl}</label>
+            <input type={type} value={val} onChange={e=>fn(e.target.value)} style={{width:'100%',background:C.card,border:`1px solid ${C.border}`,borderRadius:8,padding:'9px 12px',color:C.text,fontSize:12,outline:'none'}}/></div>
+          ))}
+        </div>
+        <div style={{marginBottom:14}}>
+          <label style={{fontSize:11,color:C.muted,display:'block',marginBottom:5}}>Board Title (optional)</label>
+          <input value={demoTitle} onChange={e=>setDemoTitle(e.target.value)} placeholder={`${prospect||'Company'} Demo`} style={{width:'100%',background:C.card,border:`1px solid ${C.border}`,borderRadius:8,padding:'9px 12px',color:C.text,fontSize:12,outline:'none'}}/>
+        </div>
+        <div style={{marginBottom:14}}>
+          <label style={{fontSize:11,color:C.muted,display:'block',marginBottom:7}}>Select Demo Videos ({selVids.length} selected)</label>
+          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:7}}>
+            {VIDEOS.map(v=>(
+              <div key={v.id} onClick={()=>toggle(v.id)} style={{display:'flex',gap:8,padding:'9px 11px',borderRadius:8,border:`1px solid ${selVids.includes(v.id)?C.accent:C.border}`,background:selVids.includes(v.id)?`${C.accent}12`:'transparent',cursor:'pointer',transition:'all .15s'}}>
+                <span style={{fontSize:14}}>{v.icon}</span>
+                <div style={{flex:1,minWidth:0}}><div style={{fontSize:11,fontWeight:selVids.includes(v.id)?600:400,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{v.title}</div><div style={{fontSize:10,color:C.muted}}>{fmt(v.dur)}</div></div>
+                {selVids.includes(v.id)&&<span style={{color:C.accent,fontSize:11}}>✓</span>}
+              </div>
+            ))}
+          </div>
+        </div>
+        <div style={{marginBottom:18}}>
+          <label style={{fontSize:11,color:C.muted,display:'block',marginBottom:7}}>Accent Color</label>
+          <div style={{display:'flex',gap:7,flexWrap:'wrap'}}>
+            {['#635BFF','#10A37F','#F24E1E','#5E6AD2','#00A1E0','#F59E0B','#10B981','#EF4444','#A855F7','#6C63FF'].map(c=>(
+              <button key={c} onClick={()=>setColor(c)} style={{width:24,height:24,borderRadius:'50%',background:c,border:`3px solid ${color===c?'#fff':'transparent'}`,cursor:'pointer'}}/>
+            ))}
+            <input type='color' value={color} onChange={e=>setColor(e.target.value)} style={{width:28,height:24,borderRadius:6,border:`1px solid ${C.border}`,cursor:'pointer',padding:1}}/>
+          </div>
+        </div>
+        <Btn color={C.accent} onClick={send} disabled={loading||!name||!email||!prospect} style={{width:'100%',padding:'13px 0',fontSize:13}}>
+          {loading?'⟳ Creating Board…':'🚀 Send DemoBoard'}
+        </Btn>
+      </div>
+    </div>
+  );
+}
+
+// ── BOARD ANALYTICS MODAL ──
+function BoardModal({boardId,onClose}){
+  const[data,setData]=useState(null);
+  const[mTab,setMTab]=useState('overview');
+  useEffect(()=>{api(`/boards/${boardId}`).then(setData);},[boardId]);
+  if(!data)return <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.88)',zIndex:50,display:'flex',alignItems:'center',justifyContent:'center'}}><Spinner/></div>;
+
+  const{board,recipients,events}=data;
+  const accent=board.prospect_color||C.accent;
+  const score=Math.min(100,Math.round(events.filter(e=>e.pct_watched>=50).length*8+events.filter(e=>e.event_type==='complete').length*12));
+  const maxByRecVid={};
+  events.forEach(e=>{const k=`${e.recipient_id}_${e.video_id}`;maxByRecVid[k]=Math.max(maxByRecVid[k]||0,e.pct_watched);});
+
+  return(
+    <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.88)',zIndex:50,display:'flex',alignItems:'center',justifyContent:'center',padding:20}}>
+      <div style={{background:C.surf,border:`1px solid ${C.border}`,borderRadius:18,width:'100%',maxWidth:720,maxHeight:'90vh',display:'flex',flexDirection:'column'}}>
+        <div style={{padding:'18px 22px',borderBottom:`1px solid ${C.border}`,display:'flex',justifyContent:'space-between',alignItems:'center',flexShrink:0}}>
+          <div>
+            <div style={{fontWeight:800,fontSize:17,display:'flex',gap:9,alignItems:'center'}}>
+              <span style={{width:10,height:10,borderRadius:'50%',background:accent,display:'inline-block'}}/>
+              {board.prospect_org} · {board.title}
+            </div>
+            <div style={{color:C.muted,fontSize:11,marginTop:4}}>{recipients.length} recipients · {new Date(board.created_at).toLocaleDateString()}</div>
+          </div>
+          <div style={{display:'flex',gap:12,alignItems:'center'}}>
+            <ScoreRing score={score}/>
+            <button onClick={onClose} style={{background:'none',border:'none',color:C.muted,cursor:'pointer',fontSize:19}}>✕</button>
+          </div>
+        </div>
+        <div style={{display:'flex',borderBottom:`1px solid ${C.border}`,flexShrink:0}}>
+          {['overview','recipients','videos'].map(t=>(
+            <button key={t} onClick={()=>setMTab(t)} style={{padding:'10px 18px',border:'none',cursor:'pointer',fontSize:11,fontWeight:600,background:mTab===t?`${accent}18`:'transparent',color:mTab===t?accent:C.muted,borderBottom:`2px solid ${mTab===t?accent:'transparent'}`}}>
+              {t==='overview'?'📊':t==='recipients'?'👤':'🎬'} {t.charAt(0).toUpperCase()+t.slice(1)}
+            </button>
+          ))}
+          <div style={{marginLeft:'auto',padding:'10px 18px'}}>
+            <Btn color={accent} style={{fontSize:11,padding:'6px 13px'}} onClick={()=>{navigator.clipboard?.writeText(`${window.location.origin}/share/${board.share_token}`);alert('Share link copied!');}}>🔗 Copy Link</Btn>
+          </div>
+        </div>
+        <div style={{flex:1,overflowY:'auto',padding:18}}>
+          {mTab==='overview'&&(
+            <div>
+              <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:11,marginBottom:16}}>
+                {[{label:'Deal Score',v:score,col:score>=70?C.green:score>=40?C.amber:C.red},{label:'Video Events',v:events.length,col:C.cyan},{label:'Recipients',v:recipients.length,col:accent},{label:'Last Activity',v:board.last_activity_at?new Date(board.last_activity_at).toLocaleDateString():'—',col:C.text}].map(s=>(
+                  <div key={s.label} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:11,padding:'13px 15px'}}>
+                    <div style={{fontSize:9,color:C.muted,textTransform:'uppercase',letterSpacing:'.07em',marginBottom:5}}>{s.label}</div>
+                    <div style={{fontSize:20,fontWeight:700,color:s.col}}>{s.v}</div>
+                  </div>
+                ))}
+              </div>
+              <div style={{background:`${accent}10`,border:`1px solid ${accent}30`,borderRadius:12,padding:'13px 16px',marginBottom:14}}>
+                <div style={{fontWeight:700,fontSize:13,marginBottom:3}}>✨ AI Insight</div>
+                <div style={{color:C.mutedL,fontSize:12,lineHeight:1.6}}>
+                  {score>=70?'Champion is highly engaged. Best time to follow up: within 24 hours.':score>=40?'Moderate engagement. Send the ROI Calculator to push toward decision.':'Early stage. Send a personalized note highlighting their industry.'}
+                </div>
+              </div>
+              {recipients.map(r=>(
+                <div key={r.id} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:'13px 15px',marginBottom:9,display:'flex',gap:10,alignItems:'center'}}>
+                  <Avatar name={r.name} size={34} color={accent}/>
+                  <div style={{flex:1}}><div style={{fontWeight:600,fontSize:13}}>{r.name}</div><div style={{color:C.muted,fontSize:11}}>{r.role} · {r.email}</div></div>
+                  <Tag color={r.last_seen_at?C.green:C.muted}>{r.last_seen_at?'Viewed':'Unopened'}</Tag>
+                </div>
+              ))}
+            </div>
+          )}
+          {mTab==='recipients'&&recipients.map(r=>(
+            <div key={r.id} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:'15px 17px',marginBottom:11}}>
+              <div style={{display:'flex',gap:11,alignItems:'center',marginBottom:11}}>
+                <Avatar name={r.name} size={36} color={accent}/>
+                <div style={{flex:1}}><div style={{fontWeight:600,fontSize:14}}>{r.name}</div><div style={{color:C.muted,fontSize:11}}>{r.role} · {r.email}</div></div>
+                <div style={{textAlign:'right'}}><div style={{fontSize:9,color:C.muted,marginBottom:3}}>Last seen</div><div style={{fontSize:12,color:r.last_seen_at?C.green:C.muted}}>{r.last_seen_at?new Date(r.last_seen_at).toLocaleString():'Never'}</div></div>
+              </div>
+              {board.video_ids?.map(vid=>{
+                const pct=maxByRecVid[`${r.id}_${vid}`]||0;
+                const vd=VIDEOS.find(v=>v.id===vid);
+                return vd?(<div key={vid} style={{marginBottom:7}}><div style={{display:'flex',gap:9,alignItems:'center',marginBottom:4}}><span style={{fontSize:13}}>{vd.icon}</span><span style={{fontSize:11,flex:1}}>{vd.title}</span><span style={{fontSize:11,fontWeight:600,color:pct>=80?C.green:pct>=50?accent:pct>0?C.amber:C.muted}}>{pct>0?pct+'%':'—'}</span></div><WBar pct={pct} h={5}/></div>):null;
+              })}
+            </div>
+          ))}
+          {mTab==='videos'&&board.video_ids?.map(vid=>{
+            const vd=VIDEOS.find(v=>v.id===vid);
+            if(!vd)return null;
+            const evs=events.filter(e=>e.video_id===vid);
+            const avgs=recipients.map(r=>maxByRecVid[`${r.id}_${vid}`]||0);
+            const avg=avgs.length?Math.round(avgs.reduce((a,b)=>a+b,0)/avgs.length):0;
+            return(
+              <div key={vid} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:'15px 17px',marginBottom:11}}>
+                <div style={{display:'flex',gap:12,alignItems:'center',marginBottom:10}}>
+                  <div style={{width:40,height:40,borderRadius:9,background:`${accent}18`,display:'flex',alignItems:'center',justifyContent:'center',fontSize:19,flexShrink:0}}>{vd.icon}</div>
+                  <div style={{flex:1}}><div style={{fontWeight:600,fontSize:14}}>{vd.title}</div><div style={{color:C.muted,fontSize:11}}>{fmt(vd.dur)} · {avgs.filter(p=>p>0).length}/{recipients.length} started</div></div>
+                  <div style={{textAlign:'right'}}><div style={{fontSize:22,fontWeight:700,color:avg>=70?C.green:avg>=40?C.amber:C.red}}>{avg}%</div><div style={{fontSize:9,color:C.muted}}>avg</div></div>
+                </div>
+                {recipients.map(r=>{const pct=maxByRecVid[`${r.id}_${vid}`]||0;return <div key={r.id} style={{display:'flex',alignItems:'center',gap:8,marginBottom:5}}><Avatar name={r.name} size={20} color={accent}/><span style={{fontSize:11,width:90,flexShrink:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.name.split(' ')[0]}</span><WBar pct={pct} h={5}/><span style={{fontSize:11,fontWeight:600,color:pct>=80?C.green:pct>=50?accent:pct>0?C.amber:C.muted,width:30,textAlign:'right',flexShrink:0}}>{pct>0?pct+'%':'—'}</span></div>;})}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── CREATE ROOM MODAL ──
+function CreateRoomModal({onClose,onCreated}){
+  const[title,setTitle]=useState('');const[prospect,setProspect]=useState('');const[champName,setChampName]=useState('');
+  const[champEmail,setChampEmail]=useState('');const[champRole,setChampRole]=useState('');
+  const[dealValue,setDealValue]=useState('');const[closeDate,setCloseDate]=useState('');
+  const[color,setColor]=useState('#2563EB');const[loading,setLoading]=useState(false);
+  const create=async()=>{
+    if(!title||!prospect)return alert('Title and company are required.');
+    setLoading(true);
+    const data=await api('/rooms',{method:'POST',body:JSON.stringify({title,prospectOrg:prospect,championName:champName,championEmail:champEmail,championRole:champRole,dealValue,closeDate,accentColor:color})});
+    setLoading(false);
+    if(data?.room){onCreated(data.room);onClose();}
+    else alert(data?.error||'Failed to create Deal Room');
+  };
+  return(
+    <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.85)',zIndex:50,display:'flex',alignItems:'center',justifyContent:'center',padding:20}}>
+      <div style={{background:C.surf,border:`1px solid ${C.border}`,borderRadius:18,width:'100%',maxWidth:520,maxHeight:'88vh',overflowY:'auto',padding:28,position:'relative'}}>
+        <button onClick={onClose} style={{position:'absolute',top:16,right:16,background:'none',border:'none',color:C.muted,cursor:'pointer',fontSize:19}}>✕</button>
+        <div style={{fontSize:17,fontWeight:800,marginBottom:4}}>Create Deal Room</div>
+        <div style={{color:C.muted,fontSize:12,marginBottom:20}}>Private champion workspace to build the internal business case.</div>
+        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:11,marginBottom:14}}>
+          {[['Room Title *',title,setTitle,'text'],['Company *',prospect,setProspect,'text'],['Champion Name',champName,setChampName,'text'],['Champion Email',champEmail,setChampEmail,'email'],['Champion Role',champRole,setChampRole,'text'],['Deal Value',dealValue,setDealValue,'text']].map(([lbl,val,fn,type])=>(
+            <div key={lbl}><label style={{fontSize:11,color:C.muted,display:'block',marginBottom:5}}>{lbl}</label>
+            <input type={type} value={val} onChange={e=>fn(e.target.value)} style={{width:'100%',background:C.card,border:`1px solid ${C.border}`,borderRadius:8,padding:'9px 12px',color:C.text,fontSize:12,outline:'none'}}/></div>
+          ))}
+        </div>
+        <div style={{marginBottom:14}}>
+          <label style={{fontSize:11,color:C.muted,display:'block',marginBottom:5}}>Target Close Date</label>
+          <input type='date' value={closeDate} onChange={e=>setCloseDate(e.target.value)} style={{width:'100%',background:C.card,border:`1px solid ${C.border}`,borderRadius:8,padding:'9px 12px',color:C.text,fontSize:12,outline:'none',colorScheme:'dark'}}/>
+        </div>
+        <div style={{marginBottom:20}}>
+          <label style={{fontSize:11,color:C.muted,display:'block',marginBottom:7}}>Accent Color</label>
+          <div style={{display:'flex',gap:7,flexWrap:'wrap'}}>
+            {['#2563EB','#0EA5E9','#10B981','#8B5CF6','#F59E0B','#EF4444','#EC4899','#6366F1'].map(c=>(
+              <button key={c} onClick={()=>setColor(c)} style={{width:24,height:24,borderRadius:'50%',background:c,border:`3px solid ${color===c?'#fff':'transparent'}`,cursor:'pointer'}}/>
+            ))}
+          </div>
+        </div>
+        <Btn color={C.accent} onClick={create} disabled={loading||!title||!prospect} style={{width:'100%',padding:'13px 0',fontSize:13}}>
+          {loading?'⟳ Creating…':'🏛 Create Deal Room'}
+        </Btn>
+      </div>
+    </div>
+  );
+}
+
+// ── ROOM DETAIL MODAL ──
+function RoomDetail({roomId,onClose,toast}){
+  const[data,setData]=useState(null);const[tab,setTab]=useState('plan');
+  const[plan,setPlan]=useState([]);const[stakeholders,setStakeholders]=useState([]);
+  const[bc,setBc]=useState(null);const[proof,setProof]=useState([]);
+  useEffect(()=>{
+    api(`/rooms/${roomId}`).then(d=>{
+      if(!d)return;setData(d.room);setPlan(d.actionPlan||[]);setStakeholders(d.stakeholders||[]);setBc(d.businessCase);setProof(d.proof||[]);
+    });
+  },[roomId]);
+  if(!data)return <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.88)',zIndex:50,display:'flex',alignItems:'center',justifyContent:'center'}}><Spinner/></div>;
+  const accent=data.accent_color||C.accent;
+  const done=plan.filter(i=>i.completed).length;
+  const ownerColor={rep:accent,champion:C.green,both:C.amber};
+  const statusColor={pending:C.muted,viewed:accent,approved:C.green,concerned:C.amber};
+  const timeSaved=bc?(bc.demos_per_month||0)*(bc.time_per_demo_hours||0)*(bc.hourly_rate||75)*12:0;
+  const closeGain=bc?(((bc.target_close_rate||0)-(bc.current_close_rate||0))/100)*(bc.demos_per_month||0)*12*(bc.avg_deal_value||0):0;
+  const totalROI=Math.round(timeSaved+closeGain);
+  return(
+    <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.9)',zIndex:50,display:'flex',alignItems:'center',justifyContent:'center',padding:16}}>
+      <div style={{background:C.surf,border:`1px solid ${C.border}`,borderRadius:18,width:'100%',maxWidth:720,maxHeight:'90vh',display:'flex',flexDirection:'column'}}>
+        <div style={{padding:'16px 20px',borderBottom:`1px solid ${C.border}`,display:'flex',justifyContent:'space-between',alignItems:'center',flexShrink:0}}>
+          <div style={{display:'flex',gap:11,alignItems:'center'}}>
+            <div style={{width:36,height:36,borderRadius:9,background:`${accent}20`,border:`1.5px solid ${accent}40`,display:'flex',alignItems:'center',justifyContent:'center',fontSize:16}}>🏛</div>
+            <div><div style={{fontWeight:800,fontSize:15}}>{data.title}</div><div style={{color:C.muted,fontSize:11,marginTop:2}}>{data.prospect_org} · {data.deal_value||'—'}</div></div>
+          </div>
+          <div style={{display:'flex',gap:9,alignItems:'center'}}>
+            <Btn color={accent} variant='soft' style={{fontSize:10,padding:'5px 11px'}} onClick={()=>{navigator.clipboard?.writeText(`${window.location.origin}/room/${data.share_token}`);toast('🔗 Champion link copied!');}}>🔗 Copy Champion Link</Btn>
+            <button onClick={onClose} style={{background:'none',border:'none',color:C.muted,cursor:'pointer',fontSize:19}}>✕</button>
+          </div>
+        </div>
+        <div style={{display:'flex',borderBottom:`1px solid ${C.border}`,flexShrink:0}}>
+          {[['plan','✅ Action Plan'],['proof','📋 Proof'],['roi','💰 ROI'],['stakeholders','👥 Stakeholders']].map(([id,label])=>(
+            <button key={id} onClick={()=>setTab(id)} style={{padding:'10px 16px',border:'none',cursor:'pointer',fontSize:11,fontWeight:600,background:tab===id?`${accent}18`:'transparent',color:tab===id?accent:C.muted,borderBottom:`2px solid ${tab===id?accent:'transparent'}`}}>{label}</button>
+          ))}
+        </div>
+        <div style={{flex:1,overflowY:'auto',padding:'16px 20px'}}>
+          {tab==='plan'&&<div>
+            <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:12}}>
+              <div style={{fontWeight:700,fontSize:14}}>Mutual Action Plan <span style={{color:C.muted,fontWeight:400,fontSize:12}}>({done}/{plan.length} done)</span></div>
+            </div>
+            <WBar pct={plan.length?Math.round(done/plan.length*100):0} color={accent} h={6}/>
+            <div style={{height:12}}/>
+            {plan.map(item=>{
+              const isChamp=item.owner==='champion'||item.owner==='both';
+              return <div key={item.id} style={{background:C.card,border:`1.5px solid ${item.completed?C.green+'40':C.border}`,borderRadius:11,padding:'11px 14px',marginBottom:8,display:'flex',gap:10,alignItems:'center',opacity:item.completed?.65:1}}>
+                <div style={{width:20,height:20,borderRadius:'50%',border:`2px solid ${item.completed?C.green:accent}`,display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0,background:item.completed?`${C.green}20`:'transparent'}}>
+                  {item.completed&&<span style={{color:C.green,fontSize:10}}>✓</span>}
+                </div>
+                <div style={{flex:1}}><div style={{fontWeight:600,fontSize:12,textDecoration:item.completed?'line-through':'none',color:item.completed?C.muted:C.text}}>{item.title}</div>
+                  {item.due_date&&<div style={{fontSize:10,color:C.muted,marginTop:2}}>Due {new Date(item.due_date).toLocaleDateString('en-US',{month:'short',day:'numeric'})}</div>}
+                </div>
+                <span style={{fontSize:9,padding:'2px 7px',borderRadius:12,background:`${ownerColor[item.owner]||accent}20`,color:ownerColor[item.owner]||accent,fontWeight:700}}>{item.owner==='champion'?'Champion':item.owner==='both'?'Both':'Rep'}</span>
+              </div>;
+            })}
+          </div>}
+          {tab==='proof'&&<div>
+            {proof.length===0?<div style={{textAlign:'center',padding:'30px',color:C.muted,fontSize:12}}>No proof added yet. Add case studies, stats, and testimonials from your library.</div>:
+            <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:11}}>
+              {proof.map(p=>{const icons={case_study:'📄',testimonial:'💬',stat:'📊',review:'⭐'};return(
+                <div key={p.id} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:11,padding:'13px 14px'}}>
+                  <div style={{display:'flex',gap:8,alignItems:'center',marginBottom:7}}><span style={{fontSize:14}}>{icons[p.type]||'📌'}</span><div><div style={{fontWeight:600,fontSize:12}}>{p.title}</div>{p.company&&<div style={{color:C.muted,fontSize:10}}>{p.company}</div>}</div></div>
+                  {p.metric&&<div style={{color:C.green,fontWeight:700,fontSize:14,marginBottom:5}}>{p.metric}</div>}
+                  {p.content&&<div style={{color:C.mutedL,fontSize:11,lineHeight:1.6}}>{p.content}</div>}
+                </div>
+              );})}
+            </div>}
+          </div>}
+          {tab==='roi'&&<div>
+            {totalROI>0?<div>
+              <div style={{background:`${C.green}10`,border:`1px solid ${C.green}30`,borderRadius:12,padding:'18px',textAlign:'center',marginBottom:14}}>
+                <div style={{fontSize:10,color:C.green,fontWeight:700,textTransform:'uppercase',letterSpacing:'.07em',marginBottom:5}}>Estimated Annual ROI</div>
+                <div style={{fontSize:42,fontWeight:800,color:C.green,lineHeight:1}}>{fmtK(totalROI)}</div>
+              </div>
+              <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:11}}>
+                {[{label:'Time savings',v:fmtK(timeSaved),col:accent},{label:'Revenue lift',v:fmtK(closeGain),col:C.green}].map(s=>(
+                  <div key={s.label} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:11,padding:'13px 15px'}}>
+                    <div style={{fontSize:9,color:C.muted,textTransform:'uppercase',letterSpacing:'.07em',marginBottom:4}}>{s.label}</div>
+                    <div style={{fontSize:20,fontWeight:700,color:s.col}}>{s.v}</div>
+                  </div>
+                ))}
+              </div>
+            </div>:<div style={{textAlign:'center',padding:'30px',color:C.muted,fontSize:12}}>Champion hasn't filled in their business case numbers yet.</div>}
+          </div>}
+          {tab==='stakeholders'&&<div>
+            {stakeholders.map(s=>{const sc=statusColor[s.status]||C.muted;return(
+              <div key={s.id} style={{background:C.card,border:`1.5px solid ${sc}30`,borderRadius:11,padding:'12px 14px',marginBottom:9,display:'flex',gap:10,alignItems:'center'}}>
+                <div style={{width:34,height:34,borderRadius:'50%',background:`${sc}20`,border:`1.5px solid ${sc}40`,display:'flex',alignItems:'center',justifyContent:'center',fontWeight:700,fontSize:13,color:sc,flexShrink:0}}>{s.name?.[0]?.toUpperCase()||'?'}</div>
+                <div style={{flex:1}}><div style={{fontWeight:600,fontSize:13}}>{s.name}</div>{s.role&&<div style={{color:C.muted,fontSize:11,marginTop:1}}>{s.role}</div>}</div>
+                <span style={{fontSize:10,padding:'2px 8px',borderRadius:12,background:`${sc}20`,color:sc,fontWeight:700}}>{s.status==='approved'?'Approved ✓':s.status.charAt(0).toUpperCase()+s.status.slice(1)}</span>
+              </div>
+            );})}
+          </div>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── DASHBOARD ──
+function Dashboard(){
+  const[user,setUser]=useState(null);const[org,setOrg]=useState(null);
+  const[boards,setBoards]=useState([]);const[rooms,setRooms]=useState([]);const[loading,setLoading]=useState(true);
+  const[tab,setTab]=useState('boards');const[sendModal,setSendModal]=useState(false);const[createRoom,setCreateRoom]=useState(false);
+  const[modal,setModal]=useState(null);const[roomModal,setRoomModal]=useState(null);const[notif,setNotif]=useState(null);const[search,setSearch]=useState('');
+
+  const toast=msg=>{setNotif(msg);setTimeout(()=>setNotif(null),4000);};
+
+  useEffect(()=>{
+    const token=localStorage.getItem('df_token');
+    if(!token){window.location.href='/login.html';return;}
+    api('/auth/me').then(data=>{
+      if(!data||data.error){window.location.href='/login.html';return;}
+      setUser(data.user);setOrg(data.org);
+      Promise.all([api('/boards'),api('/rooms')]).then(([b,r])=>{setBoards(b||[]);setRooms(r||[]);setLoading(false);});
+    });
+  },[]);
+
+  const signOut=()=>{localStorage.removeItem('df_token');localStorage.removeItem('df_user');window.location.href='/login.html';};
+  const filtered=boards.filter(b=>(b.prospect_org||'').toLowerCase().includes(search.toLowerCase())||(b.title||'').toLowerCase().includes(search.toLowerCase()));
+
+  if(loading)return <div style={{height:'100vh',display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:16}}><Spinner/><div style={{color:C.muted,fontSize:13}}>Loading DemoFlow…</div></div>;
+
+  const NAV=[{id:'boards',icon:'⊞',label:'DemoBoards'},{id:'rooms',icon:'🏛',label:'Deal Rooms'},{id:'overview',icon:'▦',label:'Overview'},{id:'analytics',icon:'〜',label:'Analytics'}];
+
+  return(
+    <div style={{display:'flex',height:'100vh',background:C.bg,overflow:'hidden'}}>
+      {/* SIDEBAR */}
+      <div style={{width:195,flexShrink:0,background:C.surf,borderRight:`1px solid ${C.border}`,display:'flex',flexDirection:'column',padding:'20px 0'}}>
+        <div style={{padding:'0 15px 24px',display:'flex',alignItems:'center',gap:9}}>
+          <div style={{width:29,height:29,borderRadius:7,background:C.accent,display:'flex',alignItems:'center',justifyContent:'center',fontSize:13,fontWeight:700}}>▶</div>
+          <span style={{fontWeight:800,fontSize:15,letterSpacing:'-.02em'}}>DemoFlow</span>
+        </div>
+        <div style={{flex:1,padding:'0 7px'}}>
+          {NAV.map(n=>(
+            <button key={n.id} onClick={()=>setTab(n.id)} style={{width:'100%',display:'flex',alignItems:'center',gap:9,padding:'9px 11px',borderRadius:8,border:'none',background:tab===n.id?`${C.accent}22`:'none',color:tab===n.id?C.accent:C.muted,cursor:'pointer',fontSize:12,fontWeight:tab===n.id?700:400,marginBottom:2,textAlign:'left'}}>
+              <span style={{fontSize:14}}>{n.icon}</span>{n.label}
+            </button>
+          ))}
+          {org&&<div style={{margin:'16px 4px 0',paddingTop:12,borderTop:`1px solid ${C.border}`}}>
+            <div style={{padding:'7px 11px',fontSize:11,color:C.mutedL}}>
+              <div style={{fontWeight:600,marginBottom:3}}>{org.name}</div>
+              <span style={{padding:'2px 7px',borderRadius:10,background:`${C.accent}20`,color:C.accent,fontSize:9,fontWeight:700,textTransform:'uppercase'}}>{org.plan}</span>
+            </div>
+          </div>}
+        </div>
+        <div style={{padding:'16px 9px 0',borderTop:`1px solid ${C.border}`}}>
+          <div style={{display:'flex',alignItems:'center',gap:9,padding:'7px 9px'}}>
+            <Avatar name={user?.full_name||user?.email} size={28} color={C.accent}/>
+            <div style={{flex:1,minWidth:0}}><div style={{fontSize:11,fontWeight:600,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{user?.full_name||user?.email}</div></div>
+          </div>
+          <button onClick={signOut} style={{width:'100%',display:'flex',alignItems:'center',gap:9,padding:'7px 11px',borderRadius:8,border:'none',background:'none',color:C.muted,cursor:'pointer',fontSize:11,marginTop:4}}>← Sign out</button>
+        </div>
+      </div>
+
+      {/* MAIN */}
+      <div style={{flex:1,display:'flex',flexDirection:'column',overflow:'hidden'}}>
+        <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'14px 24px',borderBottom:`1px solid ${C.border}`,background:C.surf,flexShrink:0}}>
+          <div>
+            <div style={{fontSize:16,fontWeight:700}}>{tab==='boards'?'DemoBoards':tab==='rooms'?'Deal Rooms':tab==='overview'?'Overview':'Analytics'}</div>
+            <div style={{color:C.muted,fontSize:11,marginTop:1}}>{tab==='rooms'?'Champion enablement — build the internal business case':'AI-powered demo automation with real-time engagement'}</div>
+          </div>
+          <div style={{display:'flex',gap:9,alignItems:'center'}}>
+            {tab==='rooms'?<Btn onClick={()=>setCreateRoom(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>+ New Deal Room</Btn>:<Btn onClick={()=>setSendModal(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>+ New DemoBoard</Btn>}
+          </div>
+        </div>
+        <div style={{flex:1,overflowY:'auto',padding:22}}>
+          {tab==='boards'&&(
+            <div>
+              <div style={{display:'flex',justifyContent:'space-between',marginBottom:14}}>
+                <div style={{color:C.muted,fontSize:12}}>{filtered.length} boards</div>
+                <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search boards…" style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:8,padding:'6px 13px',color:C.text,fontSize:12,outline:'none',width:200}}/>
+              </div>
+              {filtered.length===0?(
+                <div style={{textAlign:'center',padding:'60px 0',color:C.muted}}>
+                  <div style={{fontSize:48,marginBottom:14}}>📤</div>
+                  <div style={{fontSize:16,fontWeight:700,marginBottom:7}}>No DemoBoards yet</div>
+                  <div style={{fontSize:12,marginBottom:20}}>Send your first personalized demo board to a prospect.</div>
+                  <Btn color={C.accent} onClick={()=>setSendModal(true)}>+ Send First DemoBoard</Btn>
+                </div>
+              ):(
+                <div style={{background:'#0D0D16',border:`1px solid #1A1A2E`,borderRadius:13,overflow:'hidden'}}>
+                  <div style={{display:'grid',gridTemplateColumns:'150px 1fr 100px 80px 80px 90px',padding:'10px 17px',borderBottom:'1px solid #1A1A2E',gap:8}}>
+                    {['Organization','Demo Title','Sent','Recips','Views',''].map((h,i)=><div key={i} style={{color:C.muted,fontSize:9,fontWeight:700,textTransform:'uppercase',letterSpacing:'.07em'}}>{h}</div>)}
+                  </div>
+                  {filtered.map((b,bi)=>(
+                    <div key={b.id} style={{display:'grid',gridTemplateColumns:'150px 1fr 100px 80px 80px 90px',padding:'13px 17px',gap:8,alignItems:'center',borderBottom:bi<filtered.length-1?'1px solid #161622':'none',background:bi%2===0?'#0D0D16':'#09090F',cursor:'default'}}
+                      onMouseEnter={e=>e.currentTarget.style.background='#14141F'} onMouseLeave={e=>e.currentTarget.style.background=bi%2===0?'#0D0D16':'#09090F'}>
+                      <div style={{fontSize:12,fontWeight:600,display:'flex',gap:5,alignItems:'center'}}>
+                        <span style={{width:7,height:7,borderRadius:'50%',background:b.prospect_color||C.accent,flexShrink:0,display:'inline-block'}}/>
+                        {b.prospect_org||'—'}
+                      </div>
+                      <div style={{fontSize:11,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{b.title}</div>
+                      <div style={{fontSize:11,color:C.muted}}>{new Date(b.created_at).toLocaleDateString()}</div>
+                      <div style={{fontSize:11,color:C.muted,textAlign:'center'}}>{b.recipient_count||0}</div>
+                      <div style={{textAlign:'center',fontSize:12,fontWeight:500,color:b.views>0?C.text:C.muted}}>{b.views||'—'}</div>
+                      <div style={{display:'flex',gap:5}}>
+                        <button onClick={()=>setModal(b.id)} title="Analytics" style={{width:28,height:28,background:'none',border:`1px solid ${C.border}`,borderRadius:6,color:C.muted,cursor:'pointer',fontSize:12,display:'flex',alignItems:'center',justifyContent:'center'}} onMouseEnter={e=>{e.currentTarget.style.borderColor=C.accent;e.currentTarget.style.color=C.accent;}} onMouseLeave={e=>{e.currentTarget.style.borderColor=C.border;e.currentTarget.style.color=C.muted;}}>⊞</button>
+                        <button onClick={()=>{navigator.clipboard?.writeText(`${window.location.origin}/share/${b.share_token}`);toast('🔗 Share link copied!');}} title="Copy link" style={{width:28,height:28,background:'none',border:`1px solid ${C.border}`,borderRadius:6,color:C.muted,cursor:'pointer',fontSize:12,display:'flex',alignItems:'center',justifyContent:'center'}} onMouseEnter={e=>{e.currentTarget.style.borderColor=C.green;e.currentTarget.style.color=C.green;}} onMouseLeave={e=>{e.currentTarget.style.borderColor=C.border;e.currentTarget.style.color=C.muted;}}>🔗</button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          {tab==='rooms'&&(
+            <div>
+              <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:0,border:`1px solid ${C.border}`,borderRadius:12,overflow:'hidden',marginBottom:18}}>
+                {[{label:'Active Rooms',v:rooms.filter(r=>r.status==='active').length,col:C.text},{label:'Total Deal Value',v:rooms.map(r=>parseInt((r.deal_value||'').replace(/[^0-9]/g,''))||0).reduce((a,b)=>a+b,0)?`$${(rooms.map(r=>parseInt((r.deal_value||'').replace(/[^0-9]/g,''))||0).reduce((a,b)=>a+b,0)/1000).toFixed(0)}K`:'—',col:C.green},{label:'Avg Completion',v:rooms.length?Math.round(rooms.reduce((s,r)=>s+(r.action_items_total?(r.action_items_done||0)/r.action_items_total*100:0),0)/rooms.length)+'%':'—',col:C.accent},{label:'Stakeholders',v:rooms.reduce((s,r)=>s+(r.stakeholder_count||0),0),col:C.cyan}].map((s,i)=>(
+                  <div key={s.label} style={{padding:'13px 18px',borderRight:i<3?`1px solid ${C.border}`:'none',background:C.card}}>
+                    <div style={{color:C.muted,fontSize:9,textTransform:'uppercase',letterSpacing:'.07em',marginBottom:3}}>{s.label}</div>
+                    <div style={{color:s.col,fontSize:22,fontWeight:700,lineHeight:1}}>{s.v||0}</div>
+                  </div>
+                ))}
+              </div>
+              {rooms.length===0?(
+                <div style={{textAlign:'center',padding:'60px 0',color:C.muted}}>
+                  <div style={{fontSize:48,marginBottom:14}}>🏛</div>
+                  <div style={{fontSize:16,fontWeight:700,marginBottom:7}}>No Deal Rooms yet</div>
+                  <div style={{fontSize:12,marginBottom:20,lineHeight:1.7}}>Create a Deal Room to give your champion a private workspace for building the internal business case — social proof, ROI data, and a mutual action plan.</div>
+                  <Btn color={C.accent} onClick={()=>setCreateRoom(true)}>+ Create First Deal Room</Btn>
+                </div>
+              ):(
+                <div style={{display:'flex',flexDirection:'column',gap:12}}>
+                  {rooms.map(room=>{
+                    const accent=room.accent_color||C.accent;
+                    const pct=room.action_items_total?Math.round((room.action_items_done||0)/room.action_items_total*100):0;
+                    const daysLeft=room.close_date?Math.ceil((new Date(room.close_date)-Date.now())/86400000):null;
+                    return(
+                      <div key={room.id} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:13,padding:'16px 18px',transition:'border-color .15s',cursor:'default'}}
+                        onMouseEnter={e=>e.currentTarget.style.borderColor=accent} onMouseLeave={e=>e.currentTarget.style.borderColor=C.border}>
+                        <div style={{display:'flex',gap:12,alignItems:'flex-start',marginBottom:12}}>
+                          <div style={{width:38,height:38,borderRadius:9,background:`${accent}20`,border:`1.5px solid ${accent}40`,display:'flex',alignItems:'center',justifyContent:'center',fontSize:16,flexShrink:0}}>🏛</div>
+                          <div style={{flex:1}}>
+                            <div style={{fontWeight:700,fontSize:14}}>{room.prospect_org}</div>
+                            <div style={{color:C.muted,fontSize:11,marginTop:2}}>{room.title}</div>
+                          </div>
+                          <div style={{textAlign:'right',flexShrink:0}}>
+                            {room.deal_value&&<div style={{fontWeight:700,fontSize:14,color:C.green}}>{room.deal_value}</div>}
+                            {daysLeft!==null&&<div style={{fontSize:10,color:daysLeft<=14?C.amber:C.muted,marginTop:2}}>{daysLeft>0?`${daysLeft}d to close`:'Close date past'}</div>}
+                          </div>
+                        </div>
+                        {room.action_items_total>0&&<div style={{marginBottom:11}}>
+                          <div style={{display:'flex',justifyContent:'space-between',marginBottom:4}}>
+                            <span style={{fontSize:10,color:C.muted}}>Action plan</span>
+                            <span style={{fontSize:10,fontWeight:600,color:pct>=80?C.green:pct>=50?accent:C.muted}}>{room.action_items_done||0}/{room.action_items_total} done</span>
+                          </div>
+                          <WBar pct={pct} color={accent} h={5}/>
+                        </div>}
+                        <div style={{display:'flex',gap:8,justifyContent:'space-between',alignItems:'center'}}>
+                          <div style={{display:'flex',gap:7,flexWrap:'wrap'}}>
+                            {(room.stakeholder_count||0)>0&&<span style={{fontSize:10,padding:'2px 8px',borderRadius:12,background:`${C.cyan}20`,color:C.cyan,fontWeight:600}}>{room.stakeholder_count} stakeholders</span>}
+                            {(room.proof_count||0)>0&&<span style={{fontSize:10,padding:'2px 8px',borderRadius:12,background:`${accent}20`,color:accent,fontWeight:600}}>{room.proof_count} proof items</span>}
+                          </div>
+                          <div style={{display:'flex',gap:7}}>
+                            <button onClick={()=>setRoomModal(room.id)} style={{fontSize:11,padding:'5px 11px',borderRadius:7,border:`1px solid ${C.border}`,background:'none',color:C.muted,cursor:'pointer',fontWeight:600}}
+                              onMouseEnter={e=>{e.currentTarget.style.borderColor=accent;e.currentTarget.style.color=accent;}} onMouseLeave={e=>{e.currentTarget.style.borderColor=C.border;e.currentTarget.style.color=C.muted;}}>
+                              Details →
+                            </button>
+                            <button onClick={()=>{navigator.clipboard?.writeText(`${window.location.origin}/room/${room.share_token}`);toast('🔗 Champion link copied!');}} style={{fontSize:11,padding:'5px 11px',borderRadius:7,border:`1px solid ${C.border}`,background:'none',color:C.muted,cursor:'pointer',fontWeight:600}}
+                              onMouseEnter={e=>{e.currentTarget.style.borderColor=C.green;e.currentTarget.style.color=C.green;}} onMouseLeave={e=>{e.currentTarget.style.borderColor=C.border;e.currentTarget.style.color=C.muted;}}>
+                              🔗 Share
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+          {tab==='overview'&&(
+            <div>
+              <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:12,marginBottom:20}}>
+                {[{label:'Boards Sent',v:boards.length},{label:'Total Views',v:boards.reduce((s,b)=>s+(b.views||0),0),col:C.cyan},{label:'Stakeholders',v:boards.reduce((s,b)=>s+(b.recipient_count||0),0),col:C.accent},{label:'Shares',v:boards.reduce((s,b)=>s+(b.share_count||0),0),col:C.green}].map(s=>(
+                  <div key={s.label} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:'17px 20px'}}>
+                    <div style={{color:C.muted,fontSize:10,textTransform:'uppercase',letterSpacing:'.08em',marginBottom:7}}>{s.label}</div>
+                    <div style={{color:s.col||C.text,fontSize:30,fontWeight:700,lineHeight:1}}>{s.v}</div>
+                  </div>
+                ))}
+              </div>
+              <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:14,overflow:'hidden'}}>
+                <div style={{padding:'14px 20px',borderBottom:`1px solid ${C.border}`,fontWeight:600,fontSize:14}}>Recent Boards</div>
+                {boards.slice(0,5).map((b,i)=>(
+                  <div key={b.id} style={{display:'flex',gap:12,padding:'13px 20px',borderBottom:i<Math.min(boards.length-1,4)?`1px solid ${C.border}`:'none',alignItems:'center'}}>
+                    <div style={{width:8,height:8,borderRadius:'50%',background:b.prospect_color||C.accent,flexShrink:0}}/>
+                    <div style={{flex:1}}><div style={{fontSize:12,fontWeight:600}}>{b.prospect_org}</div><div style={{fontSize:11,color:C.muted}}>{b.title}</div></div>
+                    <div style={{fontSize:11,color:C.muted}}>{b.recipient_count||0} recips · {b.views||0} views</div>
+                    <Btn variant='soft' color={C.accent} onClick={()=>setModal(b.id)} style={{fontSize:10,padding:'5px 11px'}}>Analytics</Btn>
+                  </div>
+                ))}
+                {boards.length===0&&<div style={{padding:'30px',textAlign:'center',color:C.muted,fontSize:12}}>No boards yet.</div>}
+              </div>
+            </div>
+          )}
+          {tab==='analytics'&&(
+            <div style={{textAlign:'center',padding:'60px 0',color:C.muted}}>
+              <div style={{fontSize:48,marginBottom:16}}>📊</div>
+              <div style={{fontWeight:700,fontSize:15,marginBottom:7}}>Analytics build as you send boards</div>
+              <div style={{fontSize:12,lineHeight:1.7,maxWidth:360,margin:'0 auto'}}>Send boards to prospects, then click the ⊞ icon to see video completion, interest signals, stakeholder maps, and deal scores — updated in real time.</div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {sendModal&&<SendBoardModal onClose={()=>setSendModal(false)} onSent={b=>{setBoards(prev=>[b,...prev]);toast('🚀 DemoBoard sent! Prospect will receive a personalized email.');}}/>}
+      {createRoom&&<CreateRoomModal onClose={()=>setCreateRoom(false)} onCreated={r=>{setRooms(prev=>[r,...prev]);toast('🏛 Deal Room created! Copy the champion link to share.');}}/>}
+      {modal&&<BoardModal boardId={modal} onClose={()=>setModal(null)}/>}
+      {roomModal&&<RoomDetail roomId={roomModal} onClose={()=>setRoomModal(null)} toast={toast}/>}
+      {org&&<Paywall org={org}/>}
+      {notif&&<div style={{position:'fixed',bottom:20,right:20,background:C.surf,border:`1px solid ${C.border}`,borderRadius:12,padding:'11px 17px',boxShadow:'0 8px 32px rgba(0,0,0,.5)',zIndex:300,fontSize:12,fontWeight:500,animation:'slideUp .3s ease'}}>{notif}</div>}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<Dashboard/>);
+</script>
+</body>
+</html>
