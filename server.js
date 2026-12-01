@@ -14,6 +14,7 @@
  *
  * Neon SQL (run once):
  *   ALTER TABLE boards ADD COLUMN IF NOT EXISTS intro_video_url TEXT;
+ *   ALTER TABLE boards ADD COLUMN IF NOT EXISTS prospect_logo_url TEXT;
  *   ALTER TABLE boards ADD COLUMN IF NOT EXISTS resources JSONB DEFAULT '[]';
  *   CREATE TABLE IF NOT EXISTS api_keys (
  *     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -236,9 +237,10 @@ app.post('/api/boards', requireAuth, async (req, res) => {
   try {
     const boardId = uuidv4();
     const resourcesJson = JSON.stringify(resources || []);
+    const { prospectLogoUrl } = req.body;
     const [board] = await sql`
-      INSERT INTO boards (id, org_id, created_by, title, demo_package, prospect_org, prospect_color, resources, intro_video_url)
-      VALUES (${boardId}, ${req.user.orgId}, ${req.user.userId}, ${title}, ${demoPackage || ''}, ${prospectOrg}, ${prospectColor || '#6C63FF'}, ${resourcesJson}::jsonb, ${introVideoUrl || null})
+      INSERT INTO boards (id, org_id, created_by, title, demo_package, prospect_org, prospect_color, prospect_logo_url, resources, intro_video_url)
+      VALUES (${boardId}, ${req.user.orgId}, ${req.user.userId}, ${title}, ${demoPackage || ''}, ${prospectOrg}, ${prospectColor || '#6C63FF'}, ${prospectLogoUrl || null}, ${resourcesJson}::jsonb, ${introVideoUrl || null})
       RETURNING *
     `;
 
@@ -351,7 +353,7 @@ app.get('/api/share/:token', async (req, res) => {
   try {
     const [board] = await sql`
       SELECT b.id, b.title, b.prospect_org, b.prospect_color, b.share_token,
-             b.resources, b.intro_video_url,
+             b.resources, b.intro_video_url, b.prospect_logo_url,
              r.name as recipient_name, r.email as recipient_email, r.role as recipient_role
       FROM boards b
       LEFT JOIN recipients r ON r.board_id = b.id
@@ -367,7 +369,7 @@ app.get('/api/share/:token', async (req, res) => {
       WHERE bv.board_id = ${board.id}
       ORDER BY bv.position
     `;
-    res.json({ ...board, videos, resources: board.resources || [], intro_video_url: board.intro_video_url || null });
+    res.json({ ...board, videos, resources: board.resources || [], intro_video_url: board.intro_video_url || null, prospect_logo_url: board.prospect_logo_url || null });
   } catch (err) {
     res.status(500).json({ error: 'Failed to load board' });
   }
