@@ -11,6 +11,18 @@
  *   RESEND_API_KEY        re_...
  *   FROM_EMAIL            demos@yourdomain.com
  *   APP_URL               https://your-app.onrender.com
+ *
+ * Neon SQL (run once):
+ *   ALTER TABLE boards ADD COLUMN IF NOT EXISTS intro_video_url TEXT;
+ *   ALTER TABLE boards ADD COLUMN IF NOT EXISTS resources JSONB DEFAULT '[]';
+ *   CREATE TABLE IF NOT EXISTS api_keys (
+ *     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+ *     org_id UUID REFERENCES organizations(id) ON DELETE CASCADE,
+ *     name TEXT DEFAULT 'Default',
+ *     key_hash TEXT UNIQUE NOT NULL,
+ *     active BOOLEAN DEFAULT true,
+ *     created_at TIMESTAMPTZ DEFAULT NOW()
+ *   );
  */
 
 'use strict';
@@ -428,19 +440,58 @@ app.post('/api/share/:token/event', async (req, res) => {
   const { recipientId, videoId, eventType, pctWatched } = req.body;
 
   try {
-    const [board] = await sql`SELECT id FROM boards WHERE share_token = ${req.params.token}`;
+    const [board] = await sql`
+      SELECT b.id, b.title, b.prospect_org, b.share_token,
+             u.email as rep_email, u.name as rep_name
+      FROM boards b
+      JOIN users u ON u.id = b.created_by
+      WHERE b.share_token = ${req.params.token}`;
     if (!board) return res.status(404).json({ error: 'Board not found' });
 
-    await sql`
-      INSERT INTO video_events (board_id, recipient_id, video_id, event_type, pct_watched)
-      VALUES (${board.id}, ${recipientId || null}, ${videoId}, ${eventType}, ${pctWatched || 0})
-    `;
-    // Update board last_activity
-    await sql`UPDATE boards SET last_activity_at = NOW() WHERE id = ${board.id}`;
-    // Update recipient last_seen
-    if (recipientId) {
-      await sql`UPDATE recipients SET last_seen_at = NOW() WHERE id = ${recipientId}`;
+    if (videoId) {
+      await sql`
+        INSERT INTO video_events (board_id, recipient_id, video_id, event_type, pct_watched)
+        VALUES (${board.id}, ${recipientId || null}, ${videoId}, ${eventType}, ${pctWatched || 0})
+      `;
     }
+    await sql`UPDATE boards SET last_activity_at = NOW() WHERE id = ${board.id}`;
+    if (recipientId) await sql`UPDATE recipients SET last_seen_at = NOW() WHERE id = ${recipientId}`;
+
+    // ── Rep notification emails ──
+    const appUrl = process.env.APP_URL || 'http://localhost:3000';
+    const boardUrl = `${appUrl}/`;
+
+    if (eventType === 'followup_request' && board.rep_email) {
+      const [rec] = recipientId ? await sql`SELECT name, email FROM recipients WHERE id = ${recipientId}` : [null];
+      sendEmail({
+        to: board.rep_email,
+        subject: `🔥 ${rec?.name || 'A prospect'} at ${board.prospect_org} wants follow-up`,
+        html: `<div style="font-family:sans-serif;max-width:560px;margin:auto;padding:32px">
+          <h2 style="margin:0 0 8px">🔥 Follow-up Requested</h2>
+          <p style="color:#6B7280;margin:0 0 24px">${rec?.name || 'A prospect'} (${rec?.email || ''}) just finished watching <strong>${board.title}</strong> for <strong>${board.prospect_org}</strong> and clicked "Yes, reach out to me."</p>
+          <a href="${boardUrl}" style="display:inline-block;background:#2563EB;color:#fff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:600">View Demolytics →</a>
+          <p style="color:#9CA3AF;font-size:12px;margin-top:24px">DemoFlow · Strike while the iron is hot 🎯</p>
+        </div>`
+      }).catch(() => {});
+    }
+
+    if (eventType === 'first_view' && board.rep_email) {
+      const [rec] = recipientId ? await sql`SELECT name, email FROM recipients WHERE id = ${recipientId}` : [null];
+      // Only notify on genuine first views
+      const viewCount = await sql`SELECT COUNT(*) as c FROM video_events WHERE board_id = ${board.id} AND recipient_id = ${recipientId} AND event_type = 'play'`;
+      if (parseInt(viewCount[0]?.c) <= 1) {
+        sendEmail({
+          to: board.rep_email,
+          subject: `👀 ${rec?.name || 'Your prospect'} just opened ${board.prospect_org}'s demo`,
+          html: `<div style="font-family:sans-serif;max-width:560px;margin:auto;padding:32px">
+            <h2 style="margin:0 0 8px">👀 Demo Opened</h2>
+            <p style="color:#6B7280;margin:0 0 24px"><strong>${rec?.name || 'Your prospect'}</strong> just opened the demo you sent to <strong>${board.prospect_org}</strong>. Good time to reach out!</p>
+            <a href="${boardUrl}" style="display:inline-block;background:#2563EB;color:#fff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:600">View Demolytics →</a>
+          </div>`
+        }).catch(() => {});
+      }
+    }
+
     res.json({ ok: true });
   } catch (err) {
     res.status(500).json({ error: 'Failed to track event' });
@@ -471,40 +522,186 @@ app.post('/api/share/:token/share', async (req, res) => {
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// AI PROXY
+// AI — NATIVE CLAUDE INTEGRATION
 // ═══════════════════════════════════════════════════════════════════════════════
 
+// Core Claude caller — used by all AI endpoints
+async function callClaude({ system, userMessage, maxTokens = 400, model = 'claude-haiku-20240307' }) {
+  const apiKey = process.env.ANTHROPIC_API_KEY;
+  if (!apiKey) return null; // graceful degradation
+  const response = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+    body: JSON.stringify({ model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: userMessage }] }),
+  });
+  if (!response.ok) throw new Error(`Claude ${response.status}`);
+  const data = await response.json();
+  return data.content?.[0]?.text || null;
+}
+
+// POST /api/ai/chat — prospect-facing chat assistant on share page
 app.post('/api/ai/chat', async (req, res) => {
   const { message, context } = req.body;
   if (!message) return res.status(400).json({ error: 'message required' });
-
   try {
-    const systemPrompt = `You are a helpful product demo assistant for DemoFlow.
-You are helping ${context?.recipientName || 'a prospect'}${context?.recipientRole ? ` (${context.recipientRole})` : ''} at ${context?.prospectOrg || 'their company'}.
-Their main interests: ${context?.interests?.join(', ') || 'general evaluation'}.
-
-Help them understand features, calculate ROI, and answer integration/security/compliance questions.
-Be concise and friendly. Under 150 words unless detail is truly needed.
-Never invent specific pricing or specs — say their sales rep will follow up.`;
-
-    const response = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-api-key': process.env.ANTHROPIC_API_KEY || '', 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({
-        model: 'claude-haiku-20240307',
-        max_tokens: 300,
-        system: systemPrompt,
-        messages: [{ role: 'user', content: message }],
-      }),
-    });
-
-    if (!response.ok) throw new Error(`Anthropic ${response.status}`);
-    const data = await response.json();
-    res.json({ reply: data.content?.[0]?.text || 'Let me check on that.' });
+    const system = `You are a helpful demo assistant embedded in a personalized product demo for ${context?.prospectOrg || 'a company'}.
+You are chatting with ${context?.recipientName || 'a prospect'}${context?.recipientRole ? ` (${context.recipientRole})` : ''}.
+Their interests: ${context?.interests?.join(', ') || 'general evaluation'}.
+Be concise, warm, and helpful. Under 150 words. Never invent pricing or specs — say their rep will follow up.`;
+    const reply = await callClaude({ system, userMessage: message, maxTokens: 300 });
+    res.json({ reply: reply || "Great question! Your sales rep will follow up with details shortly.", aiEnabled: !!reply });
   } catch (err) {
-    console.error('AI proxy error:', err);
-    res.json({ reply: 'Sorry, I had a connection issue. Please try again.' });
+    console.error('AI chat error:', err);
+    res.json({ reply: 'Your sales rep will follow up on that shortly!' });
   }
+});
+
+// POST /api/ai/deal-summary — rep-facing: Claude analyses full engagement and writes deal summary
+app.post('/api/ai/deal-summary', requireAuth, async (req, res) => {
+  const { boardId } = req.body;
+  if (!boardId) return res.status(400).json({ error: 'boardId required' });
+  try {
+    const [board] = await sql`SELECT b.*, u.name as rep_name FROM boards b JOIN users u ON u.id = b.created_by WHERE b.id = ${boardId} AND b.org_id = ${req.user.orgId}`;
+    if (!board) return res.status(404).json({ error: 'Board not found' });
+
+    const recipients = await sql`SELECT * FROM recipients WHERE board_id = ${boardId}`;
+    const events = await sql`SELECT * FROM video_events WHERE board_id = ${boardId} ORDER BY created_at DESC`;
+    const interests = await sql`SELECT * FROM interests WHERE recipient_id = ANY(${recipients.map(r => r.id)})`;
+    const videos = await sql`SELECT v.* FROM videos v JOIN board_videos bv ON bv.video_id = v.id WHERE bv.board_id = ${boardId}`;
+
+    // Build engagement summary for Claude
+    const totalWatches = events.filter(e => e.event_type === 'play').length;
+    const completions = events.filter(e => e.event_type === 'complete').length;
+    const followupReq = events.some(e => e.event_type === 'followup_request');
+    const green = interests.filter(i => i.signal === 'green').map(i => videos.find(v => v.id === i.topic)?.title).filter(Boolean);
+    const red = interests.filter(i => i.signal === 'red').map(i => videos.find(v => v.id === i.topic)?.title).filter(Boolean);
+    const lastSeen = recipients.map(r => r.last_seen_at).filter(Boolean).sort().pop();
+
+    const system = `You are an expert B2B sales AI assistant. Analyse engagement data and write a sharp, actionable deal summary for a sales rep. Be direct, specific, and concise.`;
+    const userMessage = `Deal: ${board.prospect_org} — ${board.title}
+Rep: ${board.rep_name}
+Recipients: ${recipients.map(r => r.name || r.email).join(', ')}
+Last seen: ${lastSeen ? new Date(lastSeen).toLocaleDateString() : 'not yet'}
+Video plays: ${totalWatches}, completions: ${completions}
+Marked very interested in: ${green.join(', ') || 'nothing yet'}
+Marked not relevant: ${red.join(', ') || 'nothing'}
+Requested follow-up: ${followupReq ? 'YES' : 'no'}
+
+Write: 1) A 2-sentence deal status. 2) Who to call and what to say (1 sentence). 3) Best next action (1 sentence). Be specific to ${board.prospect_org}.`;
+
+    const summary = await callClaude({ system, userMessage, maxTokens: 250, model: 'claude-haiku-20240307' });
+    res.json({ summary: summary || null, aiEnabled: !!summary });
+  } catch (err) {
+    console.error('Deal summary error:', err);
+    res.status(500).json({ error: 'Failed to generate summary' });
+  }
+});
+
+// POST /api/ai/suggest-intro — suggest personalized intro message text for rep
+app.post('/api/ai/suggest-intro', requireAuth, async (req, res) => {
+  const { prospectOrg, recipientName, recipientRole, demoTitle } = req.body;
+  try {
+    const system = `You are a B2B sales coach. Write warm, personalized 2-sentence intro messages for video demos. Sound human, not corporate.`;
+    const userMessage = `Write an intro message from a sales rep to ${recipientName || 'their contact'} at ${prospectOrg}${recipientRole ? ` (${recipientRole})` : ''} for a demo called "${demoTitle || `${prospectOrg} Demo`}". Keep it under 40 words. Start with "Hi ${recipientName?.split(' ')[0] || 'there'},"`;
+    const suggestion = await callClaude({ system, userMessage, maxTokens: 100 });
+    res.json({ suggestion: suggestion || null });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to suggest intro' });
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// OPEN API — v1 (API key auth for integrations)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// API key auth middleware
+async function requireApiKey(req, res, next) {
+  const key = req.headers['x-api-key'] || req.query.api_key;
+  if (!key) return res.status(401).json({ error: 'API key required. Pass X-Api-Key header.' });
+  try {
+    const [row] = await sql`SELECT org_id FROM api_keys WHERE key_hash = ${crypto.createHash('sha256').update(key).digest('hex')} AND active = true`;
+    if (!row) return res.status(401).json({ error: 'Invalid or inactive API key.' });
+    req.orgId = row.org_id;
+    next();
+  } catch { res.status(500).json({ error: 'Auth error' }); }
+}
+
+// GET /api/v1/boards — list all boards for the org
+app.get('/api/v1/boards', requireApiKey, async (req, res) => {
+  try {
+    const boards = await sql`
+      SELECT b.id, b.title, b.prospect_org, b.share_token, b.created_at,
+             bs.views, bs.recipient_count, bs.last_activity_at,
+             r.name as recipient_name, r.email as recipient_email
+      FROM boards b
+      LEFT JOIN board_summary bs ON bs.id = b.id
+      LEFT JOIN LATERAL (SELECT name, email FROM recipients WHERE board_id = b.id LIMIT 1) r ON true
+      WHERE b.org_id = ${req.orgId}
+      ORDER BY COALESCE(bs.last_activity_at, b.created_at) DESC`;
+    res.json({ boards, count: boards.length });
+  } catch (err) { res.status(500).json({ error: 'Failed to fetch boards' }); }
+});
+
+// GET /api/v1/boards/:id — board + demolytics
+app.get('/api/v1/boards/:id', requireApiKey, async (req, res) => {
+  try {
+    const [board] = await sql`SELECT * FROM boards WHERE id = ${req.params.id} AND org_id = ${req.orgId}`;
+    if (!board) return res.status(404).json({ error: 'Board not found' });
+    const recipients = await sql`SELECT * FROM recipients WHERE board_id = ${board.id}`;
+    const events = await sql`SELECT * FROM video_events WHERE board_id = ${board.id}`;
+    const videos = await sql`SELECT v.* FROM videos v JOIN board_videos bv ON bv.video_id = v.id WHERE bv.board_id = ${board.id} ORDER BY bv.position`;
+    res.json({ board, recipients, videos, events, share_url: `${process.env.APP_URL}/share/${board.share_token}` });
+  } catch (err) { res.status(500).json({ error: 'Failed to fetch board' }); }
+});
+
+// POST /api/v1/boards — create a board via API
+app.post('/api/v1/boards', requireApiKey, async (req, res) => {
+  const { title, prospectOrg, recipientName, recipientEmail, recipientRole, videoIds, resources } = req.body;
+  if (!title || !prospectOrg) return res.status(400).json({ error: 'title and prospectOrg required' });
+  try {
+    const boardId = uuidv4();
+    const shareToken = uuidv4().replace(/-/g, '').slice(0, 24);
+    const [board] = await sql`
+      INSERT INTO boards (id, org_id, title, prospect_org, resources, share_token)
+      VALUES (${boardId}, ${req.orgId}, ${title}, ${prospectOrg}, ${JSON.stringify(resources || [])}::jsonb, ${shareToken})
+      RETURNING *`;
+    if (videoIds?.length) {
+      for (const vid of videoIds) await sql`INSERT INTO board_videos (board_id, video_id) VALUES (${boardId}, ${vid}) ON CONFLICT DO NOTHING`.catch(() => {});
+    }
+    let recipient = null;
+    if (recipientEmail) {
+      [recipient] = await sql`INSERT INTO recipients (board_id, name, email, role) VALUES (${boardId}, ${recipientName || ''}, ${recipientEmail}, ${recipientRole || ''}) RETURNING *`.catch(() => [null]);
+    }
+    res.json({ board, recipient, share_url: `${process.env.APP_URL}/share/${shareToken}` });
+  } catch (err) { res.status(500).json({ error: 'Failed to create board' }); }
+});
+
+// POST /api/v1/keys — generate a new API key for the org (requires JWT auth)
+app.post('/api/v1/keys', requireAuth, async (req, res) => {
+  const { name } = req.body;
+  try {
+    const rawKey = `df_${uuidv4().replace(/-/g, '')}`;
+    const keyHash = crypto.createHash('sha256').update(rawKey).digest('hex');
+    await sql`INSERT INTO api_keys (org_id, name, key_hash) VALUES (${req.user.orgId}, ${name || 'Default'}, ${keyHash})`;
+    // Return raw key ONCE — never stored again
+    res.json({ key: rawKey, name: name || 'Default', note: 'Save this key — it cannot be shown again.' });
+  } catch (err) { res.status(500).json({ error: 'Failed to generate key' }); }
+});
+
+// GET /api/v1/keys — list key names for the org (no raw keys ever returned)
+app.get('/api/v1/keys', requireAuth, async (req, res) => {
+  try {
+    const keys = await sql`SELECT id, name, active, created_at FROM api_keys WHERE org_id = ${req.user.orgId} ORDER BY created_at DESC`;
+    res.json({ keys });
+  } catch (err) { res.status(500).json({ error: 'Failed to list keys' }); }
+});
+
+// DELETE /api/v1/keys/:id — revoke a key
+app.delete('/api/v1/keys/:id', requireAuth, async (req, res) => {
+  try {
+    await sql`UPDATE api_keys SET active = false WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
+    res.json({ ok: true });
+  } catch (err) { res.status(500).json({ error: 'Failed to revoke key' }); }
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════
