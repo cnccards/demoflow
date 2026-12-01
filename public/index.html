@@ -80,16 +80,18 @@ function Paywall({org}){
 function SendBoardModal({onClose,onSent}){
   const[name,setName]=useState('');const[email,setEmail]=useState('');const[role,setRole]=useState('');
   const[prospect,setProspect]=useState('');const[demoTitle,setDemoTitle]=useState('');
-  const[selVids,setSelVids]=useState([1,2,3]);const[color,setColor]=useState('#6C63FF');
-  const[loading,setLoading]=useState(false);
+  const[selVids,setSelVids]=useState([]);const[color,setColor]=useState('#6C63FF');
+  const[loading,setLoading]=useState(false);const[videos,setVideos]=useState([]);const[intro,setIntro]=useState('');
+  useEffect(()=>{api('/videos').then(v=>{setVideos(v||[]);if(v&&v.length>0)setSelVids([v[0].id]);});},[]);
   const toggle=id=>setSelVids(v=>v.includes(id)?v.filter(x=>x!==id):[...v,id]);
 
   const send=async()=>{
     if(!name||!email||!prospect)return alert('Fill in prospect name, email, and company.');
     setLoading(true);
+    const selectedVids=videos.filter(v=>selVids.includes(v.id));
     const data=await api('/boards',{
       method:'POST',
-      body:JSON.stringify({title:demoTitle||`${prospect} Demo`,prospectOrg:prospect,prospectColor:color,videoIds:selVids,demoPackage:VIDEOS.filter(v=>selVids.includes(v.id)).map(v=>v.title).join(', '),recipientName:name,recipientEmail:email,recipientRole:role}),
+      body:JSON.stringify({title:demoTitle||`${prospect} Demo`,prospectOrg:prospect,prospectColor:color,videoIds:selVids,demoPackage:selectedVids.map(v=>v.title).join(', '),recipientName:name,recipientEmail:email,recipientRole:role,personalizedIntro:intro}),
     });
     setLoading(false);
     if(data?.board){onSent(data.board);onClose();}
@@ -113,16 +115,26 @@ function SendBoardModal({onClose,onSent}){
           <input value={demoTitle} onChange={e=>setDemoTitle(e.target.value)} placeholder={`${prospect||'Company'} Demo`} style={{width:'100%',background:C.card,border:`1px solid ${C.border}`,borderRadius:8,padding:'9px 12px',color:C.text,fontSize:12,outline:'none'}}/>
         </div>
         <div style={{marginBottom:14}}>
+          <label style={{fontSize:11,color:C.muted,display:'block',marginBottom:5}}>Personalized Intro Message (optional)</label>
+          <textarea value={intro} onChange={e=>setIntro(e.target.value)} placeholder={`Hi ${name||'there'}, I put together this demo specifically for ${prospect||'your team'}...`} rows={2} style={{width:'100%',boxSizing:'border-box',background:C.card,border:`1px solid ${C.border}`,borderRadius:8,padding:'9px 12px',color:C.text,fontSize:12,outline:'none',resize:'vertical'}}/>
+        </div>
+        <div style={{marginBottom:14}}>
           <label style={{fontSize:11,color:C.muted,display:'block',marginBottom:7}}>Select Demo Videos ({selVids.length} selected)</label>
+          {videos.length===0?(
+            <div style={{textAlign:'center',padding:'20px',border:`1px dashed ${C.border}`,borderRadius:8,color:C.muted,fontSize:12}}>
+              No videos yet — <span style={{color:C.accent,cursor:'pointer'}} onClick={()=>{onClose();}}>go to Video Library</span> to upload first
+            </div>
+          ):(
           <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:7}}>
-            {VIDEOS.map(v=>(
+            {videos.map(v=>(
               <div key={v.id} onClick={()=>toggle(v.id)} style={{display:'flex',gap:8,padding:'9px 11px',borderRadius:8,border:`1px solid ${selVids.includes(v.id)?C.accent:C.border}`,background:selVids.includes(v.id)?`${C.accent}12`:'transparent',cursor:'pointer',transition:'all .15s'}}>
-                <span style={{fontSize:14}}>{v.icon}</span>
-                <div style={{flex:1,minWidth:0}}><div style={{fontSize:11,fontWeight:selVids.includes(v.id)?600:400,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{v.title}</div><div style={{fontSize:10,color:C.muted}}>{fmt(v.dur)}</div></div>
+                <span style={{fontSize:14}}>▶</span>
+                <div style={{flex:1,minWidth:0}}><div style={{fontSize:11,fontWeight:selVids.includes(v.id)?600:400,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{v.title}</div><div style={{fontSize:10,color:C.muted}}>{v.duration>0?fmt(v.duration):'video'}</div></div>
                 {selVids.includes(v.id)&&<span style={{color:C.accent,fontSize:11}}>✓</span>}
               </div>
             ))}
           </div>
+          )}
         </div>
         <div style={{marginBottom:18}}>
           <label style={{fontSize:11,color:C.muted,display:'block',marginBottom:7}}>Accent Color</label>
