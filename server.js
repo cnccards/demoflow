@@ -276,7 +276,14 @@ app.get('/api/boards/:id', requireAuth, async (req, res) => {
 // GET /api/share/:token — load board by share token
 app.get('/api/share/:token', async (req, res) => {
   try {
-    const [board] = await sql`SELECT id, title, prospect_org, prospect_color, video_ids, share_token FROM boards WHERE share_token = ${req.params.token}`;
+    const [board] = await sql`
+      SELECT b.id, b.title, b.prospect_org, b.prospect_color, b.share_token,
+             r.name as recipient_name, r.email as recipient_email, r.role as recipient_role
+      FROM boards b
+      LEFT JOIN recipients r ON r.board_id = b.id
+      WHERE b.share_token = ${req.params.token}
+      LIMIT 1
+    `;
     if (!board) return res.status(404).json({ error: 'Board not found' });
     res.json(board);
   } catch (err) {
