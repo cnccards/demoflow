@@ -212,8 +212,7 @@ app.post('/api/boards', requireAuth, async (req, res) => {
 
   // Check subscription gate
   const [org] = await sql`SELECT * FROM organizations WHERE id = ${req.user.orgId}`;
-  if (org.plan === 'inactive') return res.status(403).json({ error: 'Subscription required. Please upgrade.' });
-  if (org.plan === 'trial' && org.trial_ends_at < new Date()) return res.status(403).json({ error: 'Trial expired. Please upgrade.' });
+  if (org && org.plan === 'inactive') return res.status(403).json({ error: 'Subscription required. Please upgrade.' });
 
   try {
     const boardId = uuidv4();
