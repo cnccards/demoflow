@@ -284,8 +284,16 @@ app.get('/api/share/:token', async (req, res) => {
       WHERE b.share_token = ${req.params.token}
       LIMIT 1
     `;
+    // Get videos for this board
+    const videos = await sql`
+      SELECT v.id, v.title, v.url, v.thumbnail_url, v.duration
+      FROM videos v
+      JOIN board_videos bv ON bv.video_id = v.id
+      WHERE bv.board_id = ${board.id}
+      ORDER BY bv.position
+    `;
     if (!board) return res.status(404).json({ error: 'Board not found' });
-    res.json(board);
+    res.json({ ...board, videos });
   } catch (err) {
     res.status(500).json({ error: 'Failed to load board' });
   }
