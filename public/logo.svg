@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 36" role="img" aria-label="DemoFlow">
+  <title>DemoFlow</title>
+  <!-- Blue D shape -->
+  <path d="M2,0 L2,28 L11,28 Q28,28 28,14 Q28,0 11,0 Z" fill="#2563EB"/>
+  <!-- Dark cutout play triangle -->
+  <path d="M8,5 L8,23 L22,14 Z" fill="#06091A"/>
+  <!-- Full white F: vertical stroke + top bar + middle bar -->
+  <rect x="7" y="5" width="2" height="18" rx="0.5" fill="white"/>
+  <rect x="7" y="5" width="8" height="2" rx="0.5" fill="white"/>
+  <rect x="7" y="11" width="6" height="2" rx="0.5" fill="white"/>
+  <!-- Wordmark -->
+  <text x="34" y="21" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif" font-size="16" font-weight="700" fill="#F1F5F9">Demo</text>
+  <text x="82" y="21" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif" font-size="16" font-weight="700" fill="#2563EB">Flow</text>
+</svg>
