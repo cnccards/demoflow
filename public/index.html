@@ -84,8 +84,29 @@ function SendBoardModal({onClose,onSent}){
   const[loading,setLoading]=useState(false);const[videos,setVideos]=useState([]);const[intro,setIntro]=useState('');
   const[resources,setResources]=useState([]);const[resTitle,setResTitle]=useState('');const[resUrl,setResUrl]=useState('');const[resType,setResType]=useState('link');
   const[pdfUploading,setPdfUploading]=useState(false);
+  const[introVideoUrl,setIntroVideoUrl]=useState('');const[introUploading,setIntroUploading]=useState(false);const[introProgress,setIntroProgress]=useState(0);
   useEffect(()=>{api('/videos').then(v=>{setVideos(v||[]);if(v&&v.length>0)setSelVids([v[0].id]);});},[]);
   const toggle=id=>setSelVids(v=>v.includes(id)?v.filter(x=>x!==id):[...v,id]);
+
+  const uploadIntroVideo=async(file)=>{
+    if(!file)return;
+    setIntroUploading(true);setIntroProgress(0);
+    try{
+      const sig=await api('/videos/sign',{method:'POST',body:JSON.stringify({resourceType:'video'})});
+      const fd=new FormData();
+      fd.append('file',file);fd.append('timestamp',sig.timestamp);fd.append('api_key',sig.apiKey);
+      fd.append('signature',sig.signature);fd.append('folder',sig.folder);
+      await new Promise((resolve,reject)=>{
+        const xhr=new XMLHttpRequest();
+        xhr.upload.onprogress=e=>{if(e.lengthComputable)setIntroProgress(Math.round(e.loaded/e.total*100));};
+        xhr.onload=()=>{const d=JSON.parse(xhr.responseText);if(d.secure_url){setIntroVideoUrl(d.secure_url);}resolve();};
+        xhr.onerror=reject;
+        xhr.open('POST',`https://api.cloudinary.com/v1_1/${sig.cloudName}/video/upload`);
+        xhr.send(fd);
+      });
+    }catch(e){alert('Intro video upload failed.');}
+    setIntroUploading(false);
+  };
 
   const addResource=()=>{
     if(!resTitle||!resUrl)return;
@@ -117,7 +138,7 @@ function SendBoardModal({onClose,onSent}){
     const selectedVids=videos.filter(v=>selVids.includes(v.id));
     const data=await api('/boards',{
       method:'POST',
-      body:JSON.stringify({title:demoTitle||`${prospect} Demo`,prospectOrg:prospect,prospectColor:color,videoIds:selVids,demoPackage:selectedVids.map(v=>v.title).join(', '),recipientName:name,recipientEmail:email,recipientRole:role,personalizedIntro:intro,resources}),
+      body:JSON.stringify({title:demoTitle||`${prospect} Demo`,prospectOrg:prospect,prospectColor:color,videoIds:selVids,demoPackage:selectedVids.map(v=>v.title).join(', '),recipientName:name,recipientEmail:email,recipientRole:role,personalizedIntro:intro,resources,introVideoUrl:introVideoUrl||undefined}),
     });
     setLoading(false);
     if(data?.board){onSent(data.board);onClose();}
@@ -146,6 +167,38 @@ function SendBoardModal({onClose,onSent}){
           <label style={{fontSize:11,color:C.muted,display:'block',marginBottom:5}}>Personalized Intro Message (optional)</label>
           <textarea value={intro} onChange={e=>setIntro(e.target.value)} placeholder={`Hi ${name||'there'}, I put together this demo specifically for ${prospect||'your team'}...`} rows={2} style={{width:'100%',boxSizing:'border-box',background:C.card,border:`1px solid ${C.border}`,borderRadius:8,padding:'9px 12px',color:C.text,fontSize:12,outline:'none',resize:'vertical'}}/>
         </div>
+
+        {/* INTRO VIDEO */}
+        <div style={{marginBottom:14}}>
+          <label style={{fontSize:11,color:C.muted,display:'block',marginBottom:7}}>🎥 Intro Video (optional — plays first for prospect)</label>
+          {introVideoUrl?(
+            <div style={{display:'flex',gap:10,alignItems:'center',padding:'10px 13px',background:C.card,border:`1px solid ${C.green}`,borderRadius:9}}>
+              <span style={{fontSize:18}}>✅</span>
+              <div style={{flex:1,fontSize:12,color:C.green,fontWeight:600}}>Intro video uploaded</div>
+              <button onClick={()=>setIntroVideoUrl('')} style={{background:'none',border:'none',color:C.muted,cursor:'pointer',fontSize:13}}>✕ Remove</button>
+            </div>
+          ):introUploading?(
+            <div style={{padding:'12px 13px',background:C.card,border:`1px solid ${C.border}`,borderRadius:9}}>
+              <div style={{display:'flex',justifyContent:'space-between',marginBottom:5}}>
+                <span style={{fontSize:11,color:C.muted}}>Uploading…</span>
+                <span style={{fontSize:11,color:C.accent,fontWeight:600}}>{introProgress}%</span>
+              </div>
+              <div style={{height:4,background:C.border,borderRadius:2}}><div style={{height:'100%',width:`${introProgress}%`,background:C.accent,borderRadius:2,transition:'width .3s'}}/></div>
+            </div>
+          ):(
+            <label style={{display:'flex',gap:11,alignItems:'center',padding:'13px 15px',background:C.card,border:`1.5px dashed ${C.border}`,borderRadius:9,cursor:'pointer',transition:'border-color .15s'}}
+              onMouseEnter={e=>e.currentTarget.style.borderColor=C.accent}
+              onMouseLeave={e=>e.currentTarget.style.borderColor=C.border}>
+              <span style={{fontSize:22}}>🎬</span>
+              <div>
+                <div style={{fontSize:12,fontWeight:600,marginBottom:2}}>Record or upload a personal greeting</div>
+                <div style={{fontSize:11,color:C.muted}}>30–60s video. MP4, MOV, WebM. Plays before the demo.</div>
+              </div>
+              <input type="file" accept="video/*" style={{display:'none'}} onChange={e=>uploadIntroVideo(e.target.files[0])}/>
+            </label>
+          )}
+        </div>
+
         <div style={{marginBottom:14}}>
           <label style={{fontSize:11,color:C.muted,display:'block',marginBottom:7}}>Demo Videos ({selVids.length} selected)</label>
           {videos.length===0?(
@@ -334,16 +387,19 @@ function BoardModal({boardId,onClose}){
               )}
 
               {/* Recipients quick view */}
-              {recipients.map(r=>{
+              {recipients.map((r,ri)=>{
                 const totalPct=r.videoStats?.length?Math.round(r.videoStats.reduce((s,vs)=>s+vs.maxPct,0)/r.videoStats.length):0;
                 const greenCount=Object.values(r.ratings||{}).filter(v=>v==='green').length;
                 const redCount=Object.values(r.ratings||{}).filter(v=>v==='red').length;
+                // Champion = highest engagement among viewed recipients
+                const isChampion=ri===0&&recipients.filter(x=>x.last_seen_at).length>0&&r.last_seen_at;
                 return(
-                  <div key={r.id} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:'13px 15px',marginBottom:9,display:'flex',gap:11,alignItems:'center'}}>
+                  <div key={r.id} style={{background:C.card,border:`1px solid ${isChampion?C.amber:C.border}`,borderRadius:12,padding:'13px 15px',marginBottom:9,display:'flex',gap:11,alignItems:'center'}}>
                     <Avatar name={r.name} size={36} color={accent}/>
                     <div style={{flex:1}}>
                       <div style={{display:'flex',gap:8,alignItems:'center',marginBottom:3}}>
                         <span style={{fontWeight:600,fontSize:13}}>{r.name}</span>
+                        {isChampion&&<span style={{fontSize:10,fontWeight:700,color:C.amber,padding:'2px 7px',borderRadius:5,background:`${C.amber}18`}}>🏆 Champion</span>}
                         {r.last_seen_at?<Tag color={C.green}>Viewed</Tag>:<Tag color={C.muted}>Unopened</Tag>}
                       </div>
                       <div style={{color:C.muted,fontSize:11}}>{r.role||r.email}</div>
