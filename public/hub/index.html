@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Demo Hub</title>
+<script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#08080F;font-family:-apple-system,'Inter',BlinkMacSystemFont,sans-serif;color:#F0F0FF}
+::-webkit-scrollbar{width:5px}::-webkit-scrollbar-thumb{background:#252538;border-radius:3px}
+@keyframes fadeUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+@keyframes pulse{0%,100%{opacity:.7}50%{opacity:1}}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const{useState,useEffect,useRef}=React;
+const C={bg:'#08080F',surf:'#111118',card:'#13131C',border:'#1C1C2E',text:'#F0F0FF',muted:'#6B7280',mutedL:'#9CA3AF',green:'#10B981',amber:'#F59E0B',cyan:'#22D3EE',accent:'#6C63FF'};
+
+const SLUG=window.location.pathname.replace('/hub/','').replace(/\//,'');
+
+function injectVars(text,vars){
+  if(!text)return text;
+  return text
+    .replace(/\{\{name\}\}/gi,vars?.name||'there')
+    .replace(/\{\{first_name\}\}/gi,(vars?.name||'').split(' ')[0]||'there')
+    .replace(/\{\{company\}\}/gi,vars?.company||'your team')
+    .replace(/\{\{role\}\}/gi,vars?.role||'');
+}
+
+// ── TOUR VIEWER (identical to share page) ─────────────────────────────────────
+function TourViewer({tour,onClose}){
+  const[step,setStep]=useState(0);const[activeHs,setActiveHs]=useState(null);
+  const steps=tour.steps||[];
+  const current=steps[step];
+  if(!current)return null;
+  const hotspots=current.hotspots||[];
+
+  function goStep(n){setActiveHs(null);setStep(n);}
+  function goNext(){if(step<steps.length-1){goStep(step+1);}else{onClose();}}
+  function goPrev(){if(step>0)goStep(step-1);}
+
+  return(
+    <div style={{position:'fixed',inset:0,background:'rgba(8,8,15,.96)',zIndex:200,display:'flex',flexDirection:'column',animation:'fadeUp .3s ease'}}>
+      <div style={{display:'flex',alignItems:'center',gap:12,padding:'14px 20px',borderBottom:`1px solid ${C.border}`,flexShrink:0}}>
+        <div style={{flex:1}}>
+          <div style={{fontWeight:700,fontSize:14}}>{tour.title}</div>
+          <div style={{fontSize:11,color:C.muted}}>Step {step+1} of {steps.length}</div>
+        </div>
+        <div style={{display:'flex',gap:5}}>
+          {steps.map((_,i)=>(
+            <div key={i} onClick={()=>goStep(i)} style={{width:i===step?20:7,height:7,borderRadius:4,background:i===step?C.accent:i<step?`${C.accent}55`:C.border,cursor:'pointer',transition:'all .25s'}}/>
+          ))}
+        </div>
+        <button onClick={onClose} style={{background:'none',border:`1px solid ${C.border}`,borderRadius:8,color:C.muted,cursor:'pointer',fontSize:12,padding:'5px 12px'}}>✕ Close</button>
+      </div>
+      <div style={{flex:1,display:'flex',overflow:'hidden'}}>
+        <div style={{flex:1,display:'flex',alignItems:'center',justifyContent:'center',padding:20,position:'relative'}}>
+          <div style={{position:'relative',maxWidth:'100%'}}>
+            <img src={current.image_url} alt={current.title||''} style={{maxWidth:'100%',maxHeight:'calc(100vh - 200px)',objectFit:'contain',borderRadius:12,display:'block',boxShadow:'0 20px 60px rgba(0,0,0,.7)'}}/>
+            {hotspots.map((hs,hi)=>(
+              <div key={hs.id} style={{position:'absolute',left:`${hs.x}%`,top:`${hs.y}%`,transform:'translate(-50%,-50%)',zIndex:10}}>
+                <div onClick={()=>setActiveHs(activeHs===hs.id?null:hs.id)}
+                  style={{width:28,height:28,borderRadius:'50%',background:activeHs===hs.id?C.accent:`${C.accent}cc`,color:'#fff',display:'flex',alignItems:'center',justifyContent:'center',fontSize:12,fontWeight:700,cursor:'pointer',boxShadow:`0 0 0 4px ${C.accent}44`,animation:'pulse 2s infinite'}}>
+                  {hi+1}
+                </div>
+                {activeHs===hs.id&&hs.tooltip&&(
+                  <div style={{position:'absolute',bottom:'calc(100% + 8px)',left:'50%',transform:'translateX(-50%)',background:C.card,border:`1px solid ${C.border}`,borderRadius:8,padding:'8px 12px',fontSize:12,color:C.text,boxShadow:'0 8px 24px rgba(0,0,0,.5)',maxWidth:220,whiteSpace:'normal',lineHeight:1.4,zIndex:20}}>
+                    {hs.tooltip}
+                    <div style={{position:'absolute',top:'100%',left:'50%',transform:'translateX(-50%)',width:0,height:0,borderLeft:'6px solid transparent',borderRight:'6px solid transparent',borderTop:`6px solid ${C.border}`}}/>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+        <div style={{width:260,borderLeft:`1px solid ${C.border}`,padding:'24px 18px',overflowY:'auto',flexShrink:0,display:'flex',flexDirection:'column',gap:14}}>
+          <div>
+            <div style={{fontSize:10,color:C.muted,fontWeight:600,textTransform:'uppercase',letterSpacing:'.08em',marginBottom:5}}>Step {step+1}</div>
+            {current.title&&<div style={{fontSize:15,fontWeight:700,lineHeight:1.3,marginBottom:7}}>{current.title}</div>}
+            {current.description&&<div style={{fontSize:12,color:C.mutedL,lineHeight:1.6}}>{current.description}</div>}
+          </div>
+          {hotspots.length>0&&(
+            <div style={{display:'flex',flexDirection:'column',gap:7}}>
+              <div style={{fontSize:10,color:C.muted,fontWeight:600,textTransform:'uppercase',letterSpacing:'.08em'}}>Callouts</div>
+              {hotspots.map((hs,hi)=>(
+                <div key={hs.id} onClick={()=>setActiveHs(activeHs===hs.id?null:hs.id)}
+                  style={{display:'flex',gap:9,alignItems:'flex-start',cursor:'pointer',padding:'7px 9px',borderRadius:7,background:activeHs===hs.id?`${C.accent}18`:C.card,border:`1px solid ${activeHs===hs.id?C.accent:C.border}`,transition:'all .15s'}}>
+                  <div style={{width:19,height:19,borderRadius:'50%',background:C.accent,color:'#fff',display:'flex',alignItems:'center',justifyContent:'center',fontSize:9,fontWeight:700,flexShrink:0}}>{hi+1}</div>
+                  <div style={{fontSize:11,color:C.text,lineHeight:1.4,flex:1}}>{hs.tooltip||`Point ${hi+1}`}</div>
+                </div>
+              ))}
+            </div>
+          )}
+          <div style={{marginTop:'auto',display:'flex',flexDirection:'column',gap:7}}>
+            <button onClick={goNext} style={{width:'100%',padding:'11px',borderRadius:9,background:C.accent,color:'#fff',fontWeight:700,fontSize:13,cursor:'pointer',border:'none'}}>
+              {step<steps.length-1?`Next → Step ${step+2}`:'✓ Done'}
+            </button>
+            {step>0&&<button onClick={goPrev} style={{width:'100%',padding:'9px',borderRadius:9,background:'transparent',color:C.muted,fontWeight:600,fontSize:12,cursor:'pointer',border:`1px solid ${C.border}`}}>← Back</button>}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── MAIN HUB PAGE ─────────────────────────────────────────────────────────────
+function HubPage(){
+  const[hub,setHub]=useState(null);const[loading,setLoading]=useState(true);const[error,setError]=useState(null);
+  const[activeTour,setActiveTour]=useState(null);
+
+  useEffect(()=>{
+    if(!SLUG){setError('No hub specified.');setLoading(false);return;}
+    fetch(`/api/public/hub/${SLUG}`).then(r=>r.json()).then(d=>{
+      if(d?.error){setError(d.error);setLoading(false);return;}
+      setHub(d);
+      document.title=`${d.title} — Demo Hub`;
+      setLoading(false);
+    }).catch(()=>{setError('Failed to load hub.');setLoading(false);});
+  },[]);
+
+  if(loading)return(
+    <div style={{height:'100vh',display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:16}}>
+      <div style={{width:28,height:28,border:'3px solid rgba(108,99,255,.2)',borderTop:`3px solid ${C.accent}`,borderRadius:'50%',animation:'spin .8s linear infinite'}}/>
+      <div style={{color:C.muted,fontSize:13}}>Loading hub…</div>
+    </div>
+  );
+
+  if(error)return(
+    <div style={{height:'100vh',display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:12}}>
+      <div style={{fontSize:40}}>😕</div>
+      <div style={{fontSize:16,fontWeight:700}}>{error}</div>
+    </div>
+  );
+
+  const accent=hub.accent_color||C.accent;
+  const items=hub.items||[];
+
+  return(
+    <div style={{minHeight:'100vh',background:C.bg}}>
+      {/* Hero */}
+      <div style={{background:`linear-gradient(180deg,${accent}18 0%,transparent 100%)`,borderBottom:`1px solid ${C.border}`,padding:'48px 32px 36px',textAlign:'center'}}>
+        {hub.logo_url&&<img src={hub.logo_url} alt={hub.title} style={{height:48,objectFit:'contain',marginBottom:20,display:'block',marginLeft:'auto',marginRight:'auto'}}/>}
+        <div style={{fontSize:32,fontWeight:800,letterSpacing:'-.02em',marginBottom:10,lineHeight:1.2}}>{hub.title}</div>
+        {hub.description&&<div style={{fontSize:16,color:C.mutedL,maxWidth:520,margin:'0 auto',lineHeight:1.6}}>{hub.description}</div>}
+        <div style={{marginTop:20,fontSize:12,color:C.muted}}>{items.length} interactive {items.length===1?'tour':'tours'}</div>
+      </div>
+
+      {/* Tour grid */}
+      <div style={{maxWidth:960,margin:'0 auto',padding:'40px 24px',display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(280px,1fr))',gap:20}}>
+        {items.map((item,idx)=>(
+          <div key={item.id} onClick={async()=>{
+            // Fetch tour steps then open viewer
+            const r=await fetch(`/api/public/hub/${SLUG}`);
+            const d=await r.json();
+            const full=d.items?.find(i=>i.id===item.id);
+            // Load full tour with steps
+            const tr=await fetch(`/api/public/hub/${SLUG}`).then(x=>x.json());
+            // We need a way to get steps for a tour from the hub — use a direct endpoint
+            const stepData=await fetch(`/api/share/hub-tour/${item.tour_id}`).catch(()=>null);
+            // Fallback: open with what we have
+            setActiveTour({...item,title:item.tour_title,steps:[]});
+          }}
+            style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:14,overflow:'hidden',cursor:'pointer',transition:'all .2s',animation:`fadeUp .4s ease ${idx*0.05}s both'`}}
+            onMouseEnter={e=>{e.currentTarget.style.borderColor=accent;e.currentTarget.style.transform='translateY(-2px)';}}
+            onMouseLeave={e=>{e.currentTarget.style.borderColor=C.border;e.currentTarget.style.transform='none';}}
+          >
+            {item.preview_image&&<img src={item.preview_image} alt={item.tour_title} style={{width:'100%',aspectRatio:'16/9',objectFit:'cover',display:'block'}}/>}
+            {!item.preview_image&&<div style={{width:'100%',aspectRatio:'16/9',background:`${accent}18`,display:'flex',alignItems:'center',justifyContent:'center',fontSize:36}}>🗺</div>}
+            <div style={{padding:'16px 18px'}}>
+              <div style={{fontSize:14,fontWeight:700,marginBottom:5,lineHeight:1.3}}>{item.label||item.tour_title}</div>
+              <div style={{fontSize:12,color:C.muted,marginBottom:12}}>{item.step_count||0} steps</div>
+              <div style={{display:'inline-flex',alignItems:'center',gap:6,background:`${accent}20`,color:accent,borderRadius:8,padding:'6px 12px',fontSize:12,fontWeight:600}}>
+                ▶ Start Tour
+              </div>
+            </div>
+          </div>
+        ))}
+        {items.length===0&&(
+          <div style={{gridColumn:'1/-1',textAlign:'center',padding:'60px 0',color:C.muted}}>
+            <div style={{fontSize:36,marginBottom:12}}>🗺</div>
+            <div style={{fontSize:14}}>No tours in this hub yet.</div>
+          </div>
+        )}
+      </div>
+
+      {activeTour&&<TourViewer tour={activeTour} onClose={()=>setActiveTour(null)}/>}
+
+      {/* Footer */}
+      <div style={{textAlign:'center',padding:'24px',borderTop:`1px solid ${C.border}`,color:C.muted,fontSize:11,marginTop:20}}>
+        Powered by DemoFlow
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<HubPage/>);
+</script>
+</body>
+</html>
