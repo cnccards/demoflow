@@ -85,6 +85,12 @@ app.get('/share/:token', (req, res) => {
 app.get('/room/:token', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'room', 'index.html'));
 });
+app.get('/hub/:slug', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'hub', 'index.html'));
+});
+app.get('/embed/tour/:id', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'embed', 'tour.html'));
+});
 app.use(express.static(path.join(__dirname, 'public')));
 
 // ── AUTH MIDDLEWARE ───────────────────────────────────────────────────────────
@@ -514,8 +520,9 @@ app.get('/api/boards/:id/demolytics', requireAuth, async (req, res) => {
     const uniqueViewers = new Set(events.map(e => e.recipient_id).filter(Boolean)).size;
     const lastSeen = [...events].sort((a,b) => new Date(b.created_at)-new Date(a.created_at))[0]?.created_at || null;
     const followupRequested = events.some(e => e.event_type === 'followup_request');
+    const agentQuestions = events.filter(e => e.event_type === 'agent_question').length;
 
-    res.json({ board, recipients, videoAnalytics, timeline, sessions, branchClicks, summary: { totalViews, uniqueViewers, lastSeen, followupRequested } });
+    res.json({ board, recipients, videoAnalytics, timeline, sessions, branchClicks, summary: { totalViews, uniqueViewers, lastSeen, followupRequested, agentQuestions } });
   } catch (err) {
     console.error('demolytics error:', err);
     res.status(500).json({ error: 'Failed to load demolytics' });
@@ -938,6 +945,65 @@ app.delete('/api/boards/:id/meetings/:mid', requireAuth, async (req, res) => {
     await sql`DELETE FROM meeting_notes WHERE id=${req.params.mid} AND board_id=${req.params.id}`;
     res.json({ ok: true });
   } catch { res.status(500).json({ error: 'Failed' }); }
+});
+
+// POST /api/share/:token/agent — Demo Agent (public, no auth)
+// Prospect asks questions on the share page; Claude responds with product knowledge
+app.post('/api/share/:token/agent', async (req, res) => {
+  const { message, history = [], recipientId, sessionId } = req.body;
+  if (!message) return res.status(400).json({ error: 'message required' });
+  try {
+    const [board] = await sql`
+      SELECT b.id, b.title, b.prospect_org, b.org_id,
+             u.full_name as rep_name, u.email as rep_email
+      FROM boards b JOIN users u ON u.id = b.created_by
+      WHERE b.share_token = ${req.params.token}`;
+    if (!board) return res.status(404).json({ error: 'Board not found' });
+
+    // Gather context: videos, meeting notes
+    const videos = await sql`SELECT title, description FROM videos WHERE id IN (SELECT video_id FROM board_videos WHERE board_id = ${board.id}) ORDER BY sort_order`.catch(() => []);
+    const meetings = await sql`SELECT title, ai_analysis FROM meeting_notes WHERE board_id = ${board.id} ORDER BY created_at DESC LIMIT 3`.catch(() => []);
+
+    const videoList = videos.map(v => `- ${v.title}${v.description ? ': ' + v.description : ''}`).join('\n');
+    const meetingContext = meetings.filter(m => m.ai_analysis).map(m => {
+      const a = m.ai_analysis;
+      return `Meeting: ${m.title}\n  Next steps: ${(a.nextSteps||[]).join(', ')}\n  Objections: ${(a.objections||[]).join(', ')}`;
+    }).join('\n');
+
+    const systemPrompt = `You are a friendly, knowledgeable Demo Agent for a sales demo sent to ${board.prospect_org}. You are helping the prospect understand the product being demonstrated.
+
+Demo: "${board.title}"
+Videos in this demo:
+${videoList || '(demo videos)'}
+${meetingContext ? '\nContext from previous meetings:\n' + meetingContext : ''}
+Rep: ${board.rep_name}
+
+Your role:
+- Answer questions about the product being demoed clearly and concisely
+- If asked something you don't know, say you'll flag it for ${board.rep_name} to follow up on
+- Be helpful, warm, and brief — 2-4 sentences max per response
+- If the prospect seems interested, encourage them to click "Request Follow-up" on the demo page
+- Never make up specific pricing, contracts, or guarantees
+- You are NOT a general AI assistant — stay focused on this demo and product`;
+
+    const messages = [
+      ...history.slice(-8).map(h => ({ role: h.role, content: h.content })),
+      { role: 'user', content: message }
+    ];
+
+    const aiReply = await callClaude(systemPrompt, messages);
+
+    // Log question as engagement event
+    if (sessionId || recipientId) {
+      await sql`INSERT INTO video_events (board_id, recipient_id, video_id, event_type, pct_watched, session_id)
+        VALUES (${board.id}, ${recipientId || null}, NULL, 'agent_question', 0, ${sessionId || null})`.catch(() => {});
+    }
+
+    res.json({ reply: aiReply });
+  } catch (err) {
+    console.error('Demo agent error:', err.message);
+    res.status(500).json({ error: 'Agent unavailable' });
+  }
 });
 
 // POST /api/webhooks/meeting-notes — open webhook any tool can POST to (Granola, Fireflies, Otter, etc.)
@@ -1979,6 +2045,406 @@ app.get('/api/analytics/buyer-group', requireAuth, async (req, res) => {
 
 app.get('/room/:token', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'room', 'index.html'));
+});
+
+// ── TOURS ─────────────────────────────────────────────────────────────────────
+// SQL migration needed in Neon:
+// CREATE TABLE IF NOT EXISTS tours (
+//   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+//   org_id UUID REFERENCES organizations(id) ON DELETE CASCADE,
+//   title TEXT NOT NULL,
+//   created_by UUID REFERENCES users(id),
+//   created_at TIMESTAMPTZ DEFAULT NOW()
+// );
+// CREATE TABLE IF NOT EXISTS tour_steps (
+//   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+//   tour_id UUID REFERENCES tours(id) ON DELETE CASCADE,
+//   sort_order INTEGER DEFAULT 0,
+//   image_url TEXT NOT NULL,
+//   title TEXT,
+//   description TEXT,
+//   hotspots JSONB DEFAULT '[]',
+//   created_at TIMESTAMPTZ DEFAULT NOW()
+// );
+// ALTER TABLE boards ADD COLUMN IF NOT EXISTS tour_id UUID REFERENCES tours(id);
+
+// GET /api/tours
+app.get('/api/tours', requireAuth, async (req, res) => {
+  try {
+    const tours = await sql`
+      SELECT t.*,
+        (SELECT COUNT(*) FROM tour_steps WHERE tour_id=t.id)::int AS step_count
+      FROM tours t
+      WHERE t.org_id=${req.user.orgId}
+      ORDER BY t.created_at DESC
+    `;
+    res.json(tours);
+  } catch (err) {
+    console.error('list tours error:', err);
+    res.status(500).json({ error: 'Failed to list tours' });
+  }
+});
+
+// POST /api/tours
+app.post('/api/tours', requireAuth, async (req, res) => {
+  const { title } = req.body;
+  if (!title) return res.status(400).json({ error: 'title required' });
+  try {
+    const id = uuidv4();
+    const [tour] = await sql`
+      INSERT INTO tours(id, org_id, title, created_by)
+      VALUES(${id}, ${req.user.orgId}, ${title}, ${req.user.id})
+      RETURNING *
+    `;
+    res.json({ ...tour, step_count: 0 });
+  } catch (err) {
+    console.error('create tour error:', err);
+    res.status(500).json({ error: 'Failed to create tour' });
+  }
+});
+
+// GET /api/tours/:id
+app.get('/api/tours/:id', requireAuth, async (req, res) => {
+  try {
+    const [tour] = await sql`SELECT * FROM tours WHERE id=${req.params.id} AND org_id=${req.user.orgId}`;
+    if (!tour) return res.status(404).json({ error: 'Not found' });
+    const steps = await sql`SELECT * FROM tour_steps WHERE tour_id=${req.params.id} ORDER BY sort_order`;
+    res.json({ ...tour, steps });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to get tour' });
+  }
+});
+
+// PATCH /api/tours/:id
+app.patch('/api/tours/:id', requireAuth, async (req, res) => {
+  const { title } = req.body;
+  try {
+    const [tour] = await sql`UPDATE tours SET title=${title} WHERE id=${req.params.id} AND org_id=${req.user.orgId} RETURNING *`;
+    res.json(tour);
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to update tour' });
+  }
+});
+
+// DELETE /api/tours/:id
+app.delete('/api/tours/:id', requireAuth, async (req, res) => {
+  try {
+    await sql`DELETE FROM tours WHERE id=${req.params.id} AND org_id=${req.user.orgId}`;
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to delete tour' });
+  }
+});
+
+// POST /api/tours/:id/steps
+app.post('/api/tours/:id/steps', requireAuth, async (req, res) => {
+  const { imageUrl, title, description, hotspots } = req.body;
+  if (!imageUrl) return res.status(400).json({ error: 'imageUrl required' });
+  try {
+    const [tour] = await sql`SELECT id FROM tours WHERE id=${req.params.id} AND org_id=${req.user.orgId}`;
+    if (!tour) return res.status(404).json({ error: 'Not found' });
+    const [maxRow] = await sql`SELECT COALESCE(MAX(sort_order),0) AS mx FROM tour_steps WHERE tour_id=${req.params.id}`;
+    const sort = (maxRow?.mx || 0) + 1;
+    const id = uuidv4();
+    const [step] = await sql`
+      INSERT INTO tour_steps(id, tour_id, sort_order, image_url, title, description, hotspots)
+      VALUES(${id}, ${req.params.id}, ${sort}, ${imageUrl}, ${title||null}, ${description||null}, ${JSON.stringify(hotspots||[])})
+      RETURNING *
+    `;
+    res.json(step);
+  } catch (err) {
+    console.error('add step error:', err);
+    res.status(500).json({ error: 'Failed to add step' });
+  }
+});
+
+// PATCH /api/tours/:tourId/steps/:stepId
+app.patch('/api/tours/:tourId/steps/:stepId', requireAuth, async (req, res) => {
+  const { title, description, hotspots, sort_order } = req.body;
+  try {
+    const [tour] = await sql`SELECT id FROM tours WHERE id=${req.params.tourId} AND org_id=${req.user.orgId}`;
+    if (!tour) return res.status(404).json({ error: 'Not found' });
+    const updates = [];
+    if (title !== undefined) updates.push(`title='${title.replace(/'/g,"''")}'`);
+    if (description !== undefined) updates.push(`description='${description.replace(/'/g,"''")}'`);
+    if (hotspots !== undefined) updates.push(`hotspots='${JSON.stringify(hotspots).replace(/'/g,"''")}'`);
+    if (sort_order !== undefined) updates.push(`sort_order=${parseInt(sort_order)}`);
+    if (!updates.length) return res.json({ ok: true });
+    const [step] = await sql`UPDATE tour_steps SET ${sql.unsafe(updates.join(','))} WHERE id=${req.params.stepId} AND tour_id=${req.params.tourId} RETURNING *`;
+    res.json(step);
+  } catch (err) {
+    console.error('update step error:', err);
+    res.status(500).json({ error: 'Failed to update step' });
+  }
+});
+
+// DELETE /api/tours/:tourId/steps/:stepId
+app.delete('/api/tours/:tourId/steps/:stepId', requireAuth, async (req, res) => {
+  try {
+    const [tour] = await sql`SELECT id FROM tours WHERE id=${req.params.tourId} AND org_id=${req.user.orgId}`;
+    if (!tour) return res.status(404).json({ error: 'Not found' });
+    await sql`DELETE FROM tour_steps WHERE id=${req.params.stepId} AND tour_id=${req.params.tourId}`;
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to delete step' });
+  }
+});
+
+// GET /api/share/:token/tours — public endpoint for share page
+app.get('/api/share/:token/tours', async (req, res) => {
+  try {
+    const [board] = await sql`SELECT * FROM boards WHERE share_token=${req.params.token}`;
+    if (!board) return res.status(404).json({ error: 'Not found' });
+    if (!board.tour_id) return res.json([]);
+    const [tour] = await sql`SELECT * FROM tours WHERE id=${board.tour_id}`;
+    if (!tour) return res.json([]);
+    const steps = await sql`SELECT * FROM tour_steps WHERE tour_id=${tour.id} ORDER BY sort_order`;
+    res.json([{ ...tour, steps }]);
+  } catch (err) {
+    console.error('public tours error:', err);
+    res.status(500).json({ error: 'Failed to load tours' });
+  }
+});
+
+// POST /api/share/:token/tour-lead — capture lead at tour end
+app.post('/api/share/:token/tour-lead', async (req, res) => {
+  try {
+    const [board] = await sql`SELECT * FROM boards WHERE share_token=${req.params.token}`;
+    if (!board) return res.status(404).json({ error: 'Not found' });
+    const { name, email, company, tourId, sessionId } = req.body;
+    if (!email) return res.status(400).json({ error: 'email required' });
+    // Upsert as a recipient
+    const existing = await sql`SELECT id FROM recipients WHERE board_id=${board.id} AND email=${email}`;
+    if (!existing.length) {
+      const id = uuidv4();
+      await sql`INSERT INTO recipients(id,board_id,name,email,company) VALUES(${id},${board.id},${name||null},${email},${company||null})`;
+    }
+    // Log event
+    await sql`INSERT INTO events(id,board_id,session_id,event_type,payload) VALUES(${uuidv4()},${board.id},${sessionId||null},'tour_lead_capture',${JSON.stringify({name,email,company,tourId})})`;
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('tour lead capture error:', err);
+    res.status(500).json({ error: 'Failed to capture lead' });
+  }
+});
+
+// POST /api/share/:token/tour-event — track tour interactions
+app.post('/api/share/:token/tour-event', async (req, res) => {
+  try {
+    const [board] = await sql`SELECT * FROM boards WHERE share_token=${req.params.token}`;
+    if (!board) return res.status(404).json({ error: 'Not found' });
+    const { eventType, stepIndex, tourId, sessionId, recipientId } = req.body;
+    await sql`
+      INSERT INTO events(id, board_id, recipient_id, session_id, event_type, payload)
+      VALUES(${uuidv4()}, ${board.id}, ${recipientId||null}, ${sessionId||null}, ${eventType}, ${JSON.stringify({stepIndex,tourId})})
+    `;
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to log tour event' });
+  }
+});
+
+// PATCH /api/boards/:id/tour — attach/detach tour from board
+app.patch('/api/boards/:id/tour', requireAuth, async (req, res) => {
+  const { tourId } = req.body;
+  try {
+    await sql`UPDATE boards SET tour_id=${tourId||null} WHERE id=${req.params.id} AND org_id=${req.user.orgId}`;
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to update board tour' });
+  }
+});
+
+// POST /api/tours/:tourId/steps/:stepId/ai-describe — AI generate title+desc from image URL
+app.post('/api/tours/:tourId/steps/:stepId/ai-describe', requireAuth, async (req, res) => {
+  try {
+    const [tour] = await sql`SELECT id FROM tours WHERE id=${req.params.tourId} AND org_id=${req.user.orgId}`;
+    if (!tour) return res.status(404).json({ error: 'Not found' });
+    const [step] = await sql`SELECT * FROM tour_steps WHERE id=${req.params.stepId} AND tour_id=${req.params.tourId}`;
+    if (!step) return res.status(404).json({ error: 'Step not found' });
+    const [tourRow] = await sql`SELECT title FROM tours WHERE id=${req.params.tourId}`;
+    const system = `You are helping write concise, benefit-oriented labels for interactive product demo tours. Given a screenshot from a B2B SaaS product demo, generate:
+1. A short step title (5-8 words, action-oriented, e.g. "Build your first automation in seconds")
+2. A 1-2 sentence prospect-facing description that highlights the value or capability shown
+
+The tour is titled: "${tourRow?.title || 'Product Demo'}".
+Reply in JSON: {"title":"...","description":"..."}`;
+    const apiKey = process.env.ANTHROPIC_API_KEY;
+    if (!apiKey) return res.status(503).json({ error: 'AI not configured' });
+    const response = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({
+        model: 'claude-haiku-4-5', max_tokens: 200,
+        system,
+        messages: [{ role: 'user', content: [
+          { type: 'image', source: { type: 'url', url: step.image_url } },
+          { type: 'text', text: 'Generate a title and description for this demo step.' }
+        ]}]
+      })
+    });
+    const data = await response.json();
+    const text = data.content?.[0]?.text || '{}';
+    let parsed = {};
+    try { parsed = JSON.parse(text); } catch { const m=text.match(/"title"\s*:\s*"([^"]+)"/); if(m)parsed.title=m[1]; const m2=text.match(/"description"\s*:\s*"([^"]+)"/); if(m2)parsed.description=m2[1]; }
+    // Save back to step
+    if (parsed.title || parsed.description) {
+      await sql`UPDATE tour_steps SET title=${parsed.title||step.title}, description=${parsed.description||step.description} WHERE id=${step.id}`;
+    }
+    res.json({ title: parsed.title || '', description: parsed.description || '' });
+  } catch (err) {
+    console.error('ai-describe error:', err);
+    res.status(500).json({ error: 'AI generation failed' });
+  }
+});
+
+// ── DEMO HUB ──────────────────────────────────────────────────────────────────
+// SQL migration needed:
+// CREATE TABLE IF NOT EXISTS demo_hubs (
+//   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+//   org_id UUID REFERENCES organizations(id) ON DELETE CASCADE,
+//   slug TEXT UNIQUE NOT NULL,
+//   title TEXT NOT NULL,
+//   description TEXT,
+//   logo_url TEXT,
+//   accent_color TEXT DEFAULT '#6C63FF',
+//   created_at TIMESTAMPTZ DEFAULT NOW()
+// );
+// CREATE TABLE IF NOT EXISTS hub_items (
+//   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+//   hub_id UUID REFERENCES demo_hubs(id) ON DELETE CASCADE,
+//   tour_id UUID REFERENCES tours(id) ON DELETE CASCADE,
+//   sort_order INTEGER DEFAULT 0,
+//   label TEXT,
+//   created_at TIMESTAMPTZ DEFAULT NOW()
+// );
+
+// GET /api/hub — list org hubs
+app.get('/api/hub', requireAuth, async (req, res) => {
+  try {
+    const hubs = await sql`SELECT h.*, (SELECT COUNT(*) FROM hub_items WHERE hub_id=h.id)::int AS item_count FROM demo_hubs h WHERE org_id=${req.user.orgId} ORDER BY created_at DESC`;
+    res.json(hubs);
+  } catch (err) { res.status(500).json({ error: 'Failed to list hubs' }); }
+});
+
+// POST /api/hub
+app.post('/api/hub', requireAuth, async (req, res) => {
+  const { title, description, slug, logoUrl, accentColor } = req.body;
+  if (!title || !slug) return res.status(400).json({ error: 'title and slug required' });
+  const cleanSlug = slug.toLowerCase().replace(/[^a-z0-9-]/g, '-').slice(0, 60);
+  try {
+    const id = uuidv4();
+    const [hub] = await sql`INSERT INTO demo_hubs(id,org_id,slug,title,description,logo_url,accent_color) VALUES(${id},${req.user.orgId},${cleanSlug},${title},${description||null},${logoUrl||null},${accentColor||'#6C63FF'}) RETURNING *`;
+    res.json({ ...hub, item_count: 0 });
+  } catch (err) {
+    console.error('create hub error:', err);
+    res.status(err.message?.includes('unique')||err.code==='23505' ? 409 : 500).json({ error: err.message?.includes('unique')||err.code==='23505' ? 'That URL is already taken' : 'Failed to create hub' });
+  }
+});
+
+// GET /api/hub/:id
+app.get('/api/hub/:id', requireAuth, async (req, res) => {
+  try {
+    const [hub] = await sql`SELECT * FROM demo_hubs WHERE id=${req.params.id} AND org_id=${req.user.orgId}`;
+    if (!hub) return res.status(404).json({ error: 'Not found' });
+    const items = await sql`
+      SELECT hi.*, t.title AS tour_title, (SELECT COUNT(*) FROM tour_steps WHERE tour_id=t.id)::int AS step_count
+      FROM hub_items hi JOIN tours t ON t.id=hi.tour_id
+      WHERE hi.hub_id=${hub.id} ORDER BY hi.sort_order
+    `;
+    res.json({ ...hub, items });
+  } catch (err) { res.status(500).json({ error: 'Failed to get hub' }); }
+});
+
+// PATCH /api/hub/:id
+app.patch('/api/hub/:id', requireAuth, async (req, res) => {
+  const { title, description, logoUrl, accentColor } = req.body;
+  try {
+    const [hub] = await sql`UPDATE demo_hubs SET title=${title},description=${description||null},logo_url=${logoUrl||null},accent_color=${accentColor||'#6C63FF'} WHERE id=${req.params.id} AND org_id=${req.user.orgId} RETURNING *`;
+    res.json(hub);
+  } catch (err) { res.status(500).json({ error: 'Failed to update hub' }); }
+});
+
+// DELETE /api/hub/:id
+app.delete('/api/hub/:id', requireAuth, async (req, res) => {
+  try {
+    await sql`DELETE FROM demo_hubs WHERE id=${req.params.id} AND org_id=${req.user.orgId}`;
+    res.json({ ok: true });
+  } catch (err) { res.status(500).json({ error: 'Failed to delete hub' }); }
+});
+
+// POST /api/hub/:id/items — add tour to hub
+app.post('/api/hub/:id/items', requireAuth, async (req, res) => {
+  const { tourId, label } = req.body;
+  if (!tourId) return res.status(400).json({ error: 'tourId required' });
+  try {
+    const [hub] = await sql`SELECT id FROM demo_hubs WHERE id=${req.params.id} AND org_id=${req.user.orgId}`;
+    if (!hub) return res.status(404).json({ error: 'Not found' });
+    const [mx] = await sql`SELECT COALESCE(MAX(sort_order),0) AS mx FROM hub_items WHERE hub_id=${req.params.id}`;
+    const id = uuidv4();
+    const [item] = await sql`INSERT INTO hub_items(id,hub_id,tour_id,sort_order,label) VALUES(${id},${req.params.id},${tourId},${(mx?.mx||0)+1},${label||null}) RETURNING *`;
+    res.json(item);
+  } catch (err) { res.status(500).json({ error: 'Failed to add item' }); }
+});
+
+// DELETE /api/hub/:hubId/items/:itemId
+app.delete('/api/hub/:hubId/items/:itemId', requireAuth, async (req, res) => {
+  try {
+    await sql`DELETE FROM hub_items WHERE id=${req.params.itemId} AND hub_id=${req.params.hubId}`;
+    res.json({ ok: true });
+  } catch (err) { res.status(500).json({ error: 'Failed to remove item' }); }
+});
+
+// GET /api/public/hub/:slug — public endpoint
+app.get('/api/public/hub/:slug', async (req, res) => {
+  try {
+    const [hub] = await sql`SELECT * FROM demo_hubs WHERE slug=${req.params.slug}`;
+    if (!hub) return res.status(404).json({ error: 'Hub not found' });
+    const items = await sql`
+      SELECT hi.*, t.title AS tour_title, (SELECT COUNT(*) FROM tour_steps WHERE tour_id=t.id)::int AS step_count,
+        (SELECT image_url FROM tour_steps WHERE tour_id=t.id ORDER BY sort_order LIMIT 1) AS preview_image
+      FROM hub_items hi JOIN tours t ON t.id=hi.tour_id
+      WHERE hi.hub_id=${hub.id} ORDER BY hi.sort_order
+    `;
+    res.json({ ...hub, items });
+  } catch (err) { res.status(500).json({ error: 'Failed to load hub' }); }
+});
+
+// GET /api/tours/:id/embed-data — PUBLIC endpoint for iFrame embed viewer
+app.get('/api/tours/:id/embed-data', async (req, res) => {
+  try {
+    const [tour] = await sql`SELECT id, title FROM tours WHERE id=${req.params.id}`;
+    if (!tour) return res.status(404).json({ error: 'Tour not found' });
+    const steps = await sql`SELECT id, sort_order, image_url, title, description, hotspots FROM tour_steps WHERE tour_id=${req.params.id} ORDER BY sort_order`;
+    res.json({ ...tour, steps });
+  } catch (err) { res.status(500).json({ error: 'Failed to load tour' }); }
+});
+
+// GET /api/tours/:id/embed — get embed snippet
+app.get('/api/tours/:id/embed', requireAuth, async (req, res) => {
+  try {
+    const [tour] = await sql`SELECT * FROM tours WHERE id=${req.params.id} AND org_id=${req.user.orgId}`;
+    if (!tour) return res.status(404).json({ error: 'Not found' });
+    const appUrl = process.env.APP_URL || 'https://demoflow.onrender.com';
+    const embedUrl = `${appUrl}/embed/tour/${req.params.id}`;
+    const snippet = `<iframe src="${embedUrl}" width="100%" height="600" frameborder="0" allowfullscreen style="border-radius:12px;border:1px solid #1C1C2E;"></iframe>`;
+    res.json({ embedUrl, snippet });
+  } catch (err) { res.status(500).json({ error: 'Failed to get embed code' }); }
+});
+
+// POST /api/tours/sign-image — Cloudinary sign for tour screenshot upload
+app.post('/api/tours/sign-image', requireAuth, async (req, res) => {
+  const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+  const apiKey = process.env.CLOUDINARY_API_KEY;
+  const apiSecret = process.env.CLOUDINARY_API_SECRET;
+  if (!cloudName || !apiKey || !apiSecret) {
+    return res.status(500).json({ error: 'Cloudinary not configured' });
+  }
+  const timestamp = Math.round(Date.now() / 1000);
+  const folder = `demoflow/${req.user.orgId}/tours`;
+  const paramsToSign = `folder=${folder}&timestamp=${timestamp}`;
+  const signature = crypto.createHash('sha1').update(paramsToSign + apiSecret).digest('hex');
+  res.json({ timestamp, signature, apiKey, cloudName, folder });
 });
 
 app.get('*', (req, res) => {
