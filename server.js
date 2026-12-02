@@ -78,6 +78,13 @@ app.use(cors());
 app.use('/api/stripe/webhook', express.raw({ type: 'application/json' }));
 
 app.use(express.json());
+// Serve share pages before static middleware so /share/:token isn't swallowed by index.html
+app.get('/share/:token', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'share', 'index.html'));
+});
+app.get('/room/:token', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'room', 'index.html'));
+});
 app.use(express.static(path.join(__dirname, 'public')));
 
 // ── AUTH MIDDLEWARE ───────────────────────────────────────────────────────────
