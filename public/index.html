@@ -1752,7 +1752,13 @@ function DemolyticPanel(){
 // ── INTEGRATIONS PANEL ──
 function IntegrationsPanel(){
   const[cfg,setCfg]=useState(null);const[saving,setSaving]=useState(false);const[saved,setSaved]=useState(false);const[newWebhook,setNewWebhook]=useState('');
-  useEffect(()=>{api('/integrations').then(d=>{setCfg(d||{});}).catch(()=>setCfg({}));},[]);
+  const[notifEmail,setNotifEmail]=useState('');const[notifMode,setNotifMode]=useState('first_recipient');
+  useEffect(()=>{api('/integrations').then(d=>{
+    setCfg(d||{});
+    const n=d?.emailNotifications||{};
+    setNotifEmail(n.overrideEmail||'');
+    setNotifMode(n.onView||'first_recipient');
+  }).catch(()=>setCfg({}));},[]);
   const save=async(patch)=>{
     setSaving(true);setSaved(false);
     const merged={...cfg,...patch};
@@ -1760,6 +1766,7 @@ function IntegrationsPanel(){
     if(d){setCfg(d);setSaved(true);setTimeout(()=>setSaved(false),2000);}
     setSaving(false);
   };
+  const saveNotifications=()=>save({emailNotifications:{onView:notifMode,overrideEmail:notifEmail||undefined}});
   const addWebhook=()=>{
     const url=newWebhook.trim();
     if(!url||!url.startsWith('http'))return;
@@ -1798,6 +1805,29 @@ function IntegrationsPanel(){
         <div style={{fontSize:12,color:C.muted}}>Connect DemoFlow to your existing stack. All settings are saved per-workspace.</div>
         {saved&&<span style={{fontSize:11,color:C.green,fontWeight:600}}>✓ Saved</span>}
       </div>
+
+      <IntCard icon="📧" name="Email Notifications" description="Get emailed when a prospect opens or watches your demo — no setup needed, works immediately">
+        <div style={{marginBottom:12}}>
+          <div style={{fontSize:11,color:C.muted,marginBottom:8}}>Notify me when…</div>
+          {[
+            {id:'first_recipient',label:'First time each person opens a demo',desc:'One email per prospect per board — the default'},
+            {id:'first_ever',label:'First open ever (one email per board)',desc:'Only the very first time anyone opens a board'},
+            {id:'every',label:'Every single view',desc:'Every play event — can be noisy on active deals'},
+            {id:'off',label:'Off — no view notifications',desc:'You can still get follow-up request emails'},
+          ].map(o=>(
+            <label key={o.id} style={{display:'flex',gap:10,alignItems:'flex-start',cursor:'pointer',marginBottom:8,padding:'10px 12px',background:notifMode===o.id?`${C.accent}0A`:C.surf,border:`1px solid ${notifMode===o.id?C.accent:C.border}`,borderRadius:9}}>
+              <input type="radio" name="notifMode" value={o.id} checked={notifMode===o.id} onChange={()=>setNotifMode(o.id)} style={{accentColor:C.accent,marginTop:2,flexShrink:0}}/>
+              <div>
+                <div style={{fontSize:12,fontWeight:600,color:C.text,marginBottom:1}}>{o.label}</div>
+                <div style={{fontSize:10,color:C.muted}}>{o.desc}</div>
+              </div>
+            </label>
+          ))}
+        </div>
+        <Field label="Send to (leave blank to use your account email)" value={notifEmail} onChange={setNotifEmail} placeholder="sales@yourcompany.com"/>
+        <div style={{fontSize:10,color:C.muted,marginBottom:12}}>Notifications always go to the rep who created the board. Optionally, also CC this address (e.g. a team inbox or manager).</div>
+        <Btn onClick={saveNotifications} disabled={saving} style={{fontSize:11,padding:'7px 14px'}}>{saving?'Saving…':'Save Notification Settings'}</Btn>
+      </IntCard>
 
       <IntCard icon="💬" name="Slack" description="Get notified in Slack when prospects watch or complete a demo">
         <Field label="Incoming Webhook URL" value={cfg.slackWebhookUrl} placeholder="https://hooks.slack.com/services/…"
