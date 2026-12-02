@@ -280,33 +280,81 @@ app.post('/api/tour-leads', async (req, res) => {
   const { name, email, company, source } = req.body;
   if (!email) return res.status(400).json({ error: 'email required' });
   try {
+    // Ensure table exists
     await sql`
       CREATE TABLE IF NOT EXISTS tour_leads (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         name TEXT, email TEXT NOT NULL, company TEXT,
         source TEXT DEFAULT 'tour_gate',
+        board_id UUID,
         created_at TIMESTAMPTZ DEFAULT NOW()
       )
     `;
+
+    // Save lead
     await sql`
       INSERT INTO tour_leads (name, email, company, source)
       VALUES (${name||''}, ${email.toLowerCase()}, ${company||''}, ${source||'tour_gate'})
       ON CONFLICT DO NOTHING
     `;
-    // Notify team via email
-    sendEmail({
-      to: process.env.NOTIFY_EMAIL || process.env.FROM_EMAIL || 'demos@demo.com',
-      subject: `🎬 New tour lead: ${name||email} ${company?'('+company+')':''}`,
-      html: `<div style="font-family:sans-serif;padding:24px;background:#0a0a12;color:#f0f0ff;border-radius:12px">
-        <h2 style="margin:0 0 16px">New Tour Lead 🎬</h2>
-        <p><strong>Name:</strong> ${name||'—'}</p>
-        <p><strong>Email:</strong> ${email}</p>
-        <p><strong>Company:</strong> ${company||'—'}</p>
-        <p><strong>Source:</strong> ${source||'tour_gate'}</p>
-        <p style="color:#9ca3af;font-size:12px;margin-top:16px">Watched the interactive tour at /tour</p>
-      </div>`
-    }).catch(()=>{});
-    res.json({ ok: true });
+
+    // Auto-create a DemoBoard for this prospect
+    // Use the first org (the account owner's org) as the sender
+    const boardId = uuidv4();
+    const prospectOrg = company || (email.split('@')[1] || 'your company');
+    const boardTitle = `${name || email} — ${prospectOrg}`;
+
+    // Find the owner org to attach the board to
+    const [ownerOrg] = await sql`SELECT o.id as org_id, u.id as user_id, u.email as rep_email, u.full_name as rep_name
+      FROM organizations o
+      JOIN memberships m ON m.org_id = o.id
+      JOIN users u ON u.id = m.user_id
+      WHERE m.role = 'owner'
+      ORDER BY o.created_at ASC
+      LIMIT 1
+    `.catch(() => [null]);
+
+    let shareUrl = null;
+    if (ownerOrg) {
+      const [board] = await sql`
+        INSERT INTO boards (id, org_id, created_by, title, prospect_org, prospect_color, resources)
+        VALUES (${boardId}, ${ownerOrg.org_id}, ${ownerOrg.user_id}, ${boardTitle}, ${prospectOrg}, '#7C3AED', '[]'::jsonb)
+        RETURNING *
+      `;
+
+      await sql`
+        INSERT INTO recipients (board_id, name, email, role)
+        VALUES (${boardId}, ${name||''}, ${email.toLowerCase()}, 'Prospect')
+      `.catch(()=>{});
+
+      shareUrl = \`\${process.env.APP_URL || 'https://demoflow.onrender.com'}/share/\${board.share_token}\`;
+
+      // Update lead with board_id
+      await sql`UPDATE tour_leads SET board_id = ${boardId} WHERE email = ${email.toLowerCase()}`.catch(()=>{});
+
+      // Email the prospect their board
+      sendEmail({
+        to: email,
+        subject: \`Your DemoFlow experience is ready\`,
+        html: boardEmailHtml({ recipientName: name || 'there', prospectOrg, shareUrl }),
+      }).catch(err => console.error('Prospect email error:', err));
+
+      // Notify team
+      sendEmail({
+        to: process.env.NOTIFY_EMAIL || ownerOrg.rep_email,
+        subject: \`🎬 New tour lead + board created: \${name||email}\${company?' ('+company+')':''}\`,
+        html: \`<div style="font-family:sans-serif;padding:24px;background:#0a0a12;color:#f0f0ff;border-radius:12px;max-width:500px">
+          <h2 style="margin:0 0 16px">New Tour Lead 🎬</h2>
+          <p><strong>Name:</strong> \${name||'—'}</p>
+          <p><strong>Email:</strong> \${email}</p>
+          <p><strong>Company:</strong> \${company||'—'}</p>
+          <p style="margin-top:16px">A DemoBoard was automatically created and sent to them.</p>
+          <div style="margin-top:20px"><a href="\${shareUrl}" style="background:#7C3AED;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:700;display:inline-block">View Their DemoBoard →</a></div>
+        </div>\`
+      }).catch(()=>{});
+    }
+
+    res.json({ ok: true, shareUrl });
   } catch (err) {
     console.error('tour-leads error:', err);
     res.json({ ok: true }); // Don't block the user
