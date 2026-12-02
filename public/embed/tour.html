@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tour</title>
+<script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body,#root{height:100%;overflow:hidden}
+body{background:#08080F;font-family:-apple-system,'Inter',BlinkMacSystemFont,sans-serif;color:#F0F0FF}
+::-webkit-scrollbar{width:4px}::-webkit-scrollbar-thumb{background:#252538;border-radius:3px}
+@keyframes fadeUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+@keyframes pulse{0%,100%{opacity:.7}50%{opacity:1}}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const{useState,useEffect,useRef}=React;
+const C={bg:'#08080F',surf:'#111118',card:'#13131C',border:'#1C1C2E',text:'#F0F0FF',muted:'#6B7280',mutedL:'#9CA3AF',accent:'#6C63FF'};
+
+// Tour ID from URL: /embed/tour/:id
+const TOUR_ID=window.location.pathname.split('/').pop();
+
+function EmbedViewer(){
+  const[tour,setTour]=useState(null);const[loading,setLoading]=useState(true);const[error,setError]=useState(null);
+  const[step,setStep]=useState(0);const[activeHs,setActiveHs]=useState(null);
+  const[done,setDone]=useState(false);
+
+  useEffect(()=>{
+    if(!TOUR_ID){setError('No tour ID.');setLoading(false);return;}
+    // Fetch tour publicly — the embed endpoint returns public tour data
+    fetch(`/api/tours/${TOUR_ID}/embed-data`).then(r=>r.json()).then(d=>{
+      if(d?.error){setError(d.error);setLoading(false);return;}
+      setTour(d);setLoading(false);
+    }).catch(()=>{setError('Failed to load tour.');setLoading(false);});
+  },[]);
+
+  if(loading)return(
+    <div style={{height:'100vh',display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:12}}>
+      <div style={{width:22,height:22,border:'2px solid rgba(108,99,255,.2)',borderTop:`2px solid ${C.accent}`,borderRadius:'50%',animation:'spin .8s linear infinite'}}/>
+    </div>
+  );
+
+  if(error)return(
+    <div style={{height:'100vh',display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:8}}>
+      <div style={{fontSize:28}}>😕</div>
+      <div style={{fontSize:12,color:C.muted}}>{error}</div>
+    </div>
+  );
+
+  if(done)return(
+    <div style={{height:'100vh',display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:12,animation:'fadeUp .3s ease'}}>
+      <div style={{fontSize:36}}>✅</div>
+      <div style={{fontSize:16,fontWeight:700}}>Tour complete</div>
+      <div style={{fontSize:12,color:C.muted}}>{tour?.title}</div>
+      <button onClick={()=>{setStep(0);setDone(false);}} style={{marginTop:8,padding:'8px 18px',borderRadius:8,background:C.accent,color:'#fff',fontWeight:600,fontSize:12,cursor:'pointer',border:'none'}}>
+        ↺ Replay
+      </button>
+    </div>
+  );
+
+  const steps=tour?.steps||[];
+  const current=steps[step];
+  if(!current)return null;
+  const hotspots=current.hotspots||[];
+  const isLast=step===steps.length-1;
+
+  function goStep(n){setActiveHs(null);setStep(n);}
+  function goNext(){if(isLast){setDone(true);}else{goStep(step+1);}}
+  function goPrev(){if(step>0)goStep(step-1);}
+
+  return(
+    <div style={{height:'100vh',display:'flex',flexDirection:'column',animation:'fadeUp .25s ease'}}>
+      {/* Top bar */}
+      <div style={{display:'flex',alignItems:'center',gap:10,padding:'10px 14px',borderBottom:`1px solid ${C.border}`,flexShrink:0}}>
+        <div style={{fontSize:12,fontWeight:700,flex:1,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{tour?.title}</div>
+        <div style={{display:'flex',gap:4,alignItems:'center'}}>
+          {steps.map((_,i)=>(
+            <div key={i} onClick={()=>goStep(i)}
+              style={{width:i===step?16:5,height:5,borderRadius:3,background:i===step?C.accent:i<step?`${C.accent}55`:C.border,cursor:'pointer',transition:'all .2s'}}/>
+          ))}
+        </div>
+        <div style={{fontSize:10,color:C.muted,flexShrink:0}}>{step+1}/{steps.length}</div>
+      </div>
+
+      {/* Main content */}
+      <div style={{flex:1,display:'flex',overflow:'hidden',minHeight:0}}>
+        {/* Image pane */}
+        <div style={{flex:1,display:'flex',alignItems:'center',justifyContent:'center',padding:12,position:'relative',overflow:'hidden'}}>
+          <div style={{position:'relative',maxWidth:'100%',maxHeight:'100%'}}>
+            <img src={current.image_url} alt={current.title||''} style={{maxWidth:'100%',maxHeight:'calc(100vh - 160px)',objectFit:'contain',borderRadius:8,display:'block',boxShadow:'0 8px 32px rgba(0,0,0,.6)'}}/>
+            {hotspots.map((hs,hi)=>(
+              <div key={hs.id} style={{position:'absolute',left:`${hs.x}%`,top:`${hs.y}%`,transform:'translate(-50%,-50%)',zIndex:10}}>
+                <div onClick={()=>setActiveHs(activeHs===hs.id?null:hs.id)}
+                  style={{width:22,height:22,borderRadius:'50%',background:activeHs===hs.id?C.accent:`${C.accent}cc`,color:'#fff',display:'flex',alignItems:'center',justifyContent:'center',fontSize:10,fontWeight:700,cursor:'pointer',boxShadow:`0 0 0 3px ${C.accent}44`,animation:'pulse 2s infinite'}}>
+                  {hi+1}
+                </div>
+                {activeHs===hs.id&&hs.tooltip&&(
+                  <div style={{position:'absolute',bottom:'calc(100% + 6px)',left:'50%',transform:'translateX(-50%)',background:C.card,border:`1px solid ${C.border}`,borderRadius:7,padding:'6px 10px',fontSize:11,color:C.text,boxShadow:'0 6px 20px rgba(0,0,0,.5)',maxWidth:180,whiteSpace:'normal',lineHeight:1.4,zIndex:20}}>
+                    {hs.tooltip}
+                    <div style={{position:'absolute',top:'100%',left:'50%',transform:'translateX(-50%)',width:0,height:0,borderLeft:'5px solid transparent',borderRight:'5px solid transparent',borderTop:`5px solid ${C.border}`}}/>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Side panel */}
+        <div style={{width:200,borderLeft:`1px solid ${C.border}`,padding:'16px 14px',overflowY:'auto',flexShrink:0,display:'flex',flexDirection:'column',gap:12}}>
+          <div>
+            {current.title&&<div style={{fontSize:13,fontWeight:700,lineHeight:1.3,marginBottom:6}}>{current.title}</div>}
+            {current.description&&<div style={{fontSize:11,color:C.mutedL,lineHeight:1.5}}>{current.description}</div>}
+          </div>
+          {hotspots.length>0&&(
+            <div style={{display:'flex',flexDirection:'column',gap:5}}>
+              {hotspots.map((hs,hi)=>(
+                <div key={hs.id} onClick={()=>setActiveHs(activeHs===hs.id?null:hs.id)}
+                  style={{display:'flex',gap:7,alignItems:'flex-start',cursor:'pointer',padding:'6px 8px',borderRadius:6,background:activeHs===hs.id?`${C.accent}18`:C.card,border:`1px solid ${activeHs===hs.id?C.accent:C.border}`,transition:'all .15s'}}>
+                  <div style={{width:16,height:16,borderRadius:'50%',background:C.accent,color:'#fff',display:'flex',alignItems:'center',justifyContent:'center',fontSize:8,fontWeight:700,flexShrink:0}}>{hi+1}</div>
+                  <div style={{fontSize:10,color:C.text,lineHeight:1.4,flex:1}}>{hs.tooltip||`Point ${hi+1}`}</div>
+                </div>
+              ))}
+            </div>
+          )}
+          <div style={{marginTop:'auto',display:'flex',flexDirection:'column',gap:6}}>
+            <button onClick={goNext} style={{width:'100%',padding:'9px 0',borderRadius:7,background:C.accent,color:'#fff',fontWeight:700,fontSize:12,cursor:'pointer',border:'none'}}>
+              {isLast?'✓ Done':`Next →`}
+            </button>
+            {step>0&&<button onClick={goPrev} style={{width:'100%',padding:'7px 0',borderRadius:7,background:'transparent',color:C.muted,fontWeight:600,fontSize:11,cursor:'pointer',border:`1px solid ${C.border}`}}>← Back</button>}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<EmbedViewer/>);
+</script>
+</body>
+</html>
