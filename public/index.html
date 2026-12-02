@@ -2017,6 +2017,50 @@ function ApiPanel(){
   );
 }
 
+// ── TOUR LEADS PANEL ──
+function LeadsPanel(){
+  const[leads,setLeads]=React.useState([]);
+  const[loading,setLoading]=React.useState(true);
+  React.useEffect(()=>{
+    api('/tour-leads').then(d=>{ setLeads(Array.isArray(d)?d:[]); setLoading(false); }).catch(()=>setLoading(false));
+  },[]);
+  if(loading)return<div style={{padding:40,color:C.muted,textAlign:'center'}}>Loading leads…</div>;
+  if(!leads.length)return(
+    <div style={{padding:48,textAlign:'center',color:C.muted}}>
+      <div style={{fontSize:40,marginBottom:16}}>🎬</div>
+      <div style={{fontWeight:700,marginBottom:8,color:C.text}}>No tour leads yet</div>
+      <div style={{fontSize:13}}>When someone fills out the gate on your /tour page, they'll appear here with their auto-created DemoBoard.</div>
+    </div>
+  );
+  return(
+    <div style={{padding:24}}>
+      <div style={{marginBottom:20,display:'flex',alignItems:'center',gap:12}}>
+        <div style={{fontSize:22,fontWeight:800}}>{leads.length}</div>
+        <div style={{color:C.muted,fontSize:13}}>tour leads captured</div>
+      </div>
+      <table style={{width:'100%',borderCollapse:'collapse'}}>
+        <thead>
+          <tr style={{borderBottom:`1px solid ${C.border}`}}>
+            {['Name','Email','Company','Date'].map(h=>(
+              <th key={h} style={{textAlign:'left',padding:'8px 12px',fontSize:11,color:C.muted,fontWeight:600,textTransform:'uppercase',letterSpacing:'0.05em'}}>{h}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {leads.map(l=>(
+            <tr key={l.id} style={{borderBottom:`1px solid ${C.border}22`}}>
+              <td style={{padding:'10px 12px',fontSize:13,fontWeight:600}}>{l.name||'—'}</td>
+              <td style={{padding:'10px 12px',fontSize:13,color:C.muted}}>{l.email}</td>
+              <td style={{padding:'10px 12px',fontSize:13,color:C.muted}}>{l.company||'—'}</td>
+              <td style={{padding:'10px 12px',fontSize:12,color:C.mutedL}}>{new Date(l.created_at).toLocaleDateString()}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 // ── DASHBOARD ──
 function Dashboard(){
   const[user,setUser]=useState(null);const[org,setOrg]=useState(null);
@@ -2042,7 +2086,7 @@ function Dashboard(){
 
   if(loading)return <div style={{height:'100vh',display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:16}}><Spinner/><div style={{color:C.muted,fontSize:13}}>Loading DemoFlow…</div></div>;
 
-  const NAV=[{id:'boards',icon:'⊞',label:'DemoBoards'},{id:'rooms',icon:'🏛',label:'Deal Rooms'},{id:'videos',icon:'▶',label:'Video Library'},{id:'tours',icon:'🗺',label:'Tours'},{id:'overview',icon:'▦',label:'Overview'},{id:'nerve',icon:'⚡',label:'Nerve Centre'},{id:'analytics',icon:'〜',label:'Demolytics'},{id:'team',icon:'👥',label:'Team Perf'},{id:'demos',icon:'📊',label:'Demo Perf'},{id:'buyers',icon:'🫂',label:'Buyer Groups'},{id:'integrations',icon:'🔗',label:'Integrations'},{id:'api',icon:'⚡',label:'Open API'}];
+  const NAV=[{id:'boards',icon:'⊞',label:'DemoBoards'},{id:'rooms',icon:'🏛',label:'Deal Rooms'},{id:'videos',icon:'▶',label:'Video Library'},{id:'tours',icon:'🗺',label:'Tours'},{id:'overview',icon:'▦',label:'Overview'},{id:'nerve',icon:'⚡',label:'Nerve Centre'},{id:'analytics',icon:'〜',label:'Demolytics'},{id:'team',icon:'👥',label:'Team Perf'},{id:'demos',icon:'📊',label:'Demo Perf'},{id:'buyers',icon:'🫂',label:'Buyer Groups'},{id:'integrations',icon:'🔗',label:'Integrations'},{id:'api',icon:'⚡',label:'Open API'},{id:'leads',icon:'🎬',label:'Tour Leads'}];
 
   return(
     <div style={{display:'flex',height:'100vh',background:C.bg,overflow:'hidden'}}>
@@ -2077,7 +2121,7 @@ function Dashboard(){
       <div style={{flex:1,display:'flex',flexDirection:'column',overflow:'hidden'}}>
         <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'14px 24px',borderBottom:`1px solid ${C.border}`,background:C.surf,flexShrink:0}}>
           <div>
-            <div style={{fontSize:16,fontWeight:700}}>{tab==='boards'?'DemoBoards':tab==='rooms'?'Deal Rooms':tab==='videos'?'Video Library':tab==='tours'?'Interactive Tours':tab==='overview'?'Overview':tab==='api'?'Open API':tab==='team'?'Team Performance':tab==='demos'?'Demo Performance':tab==='buyers'?'Buyer Groups':tab==='integrations'?'Integrations':tab==='nerve'?'Nerve Centre':'Demolytics'}</div>
+            <div style={{fontSize:16,fontWeight:700}}>{tab==='boards'?'DemoBoards':tab==='rooms'?'Deal Rooms':tab==='videos'?'Video Library':tab==='tours'?'Interactive Tours':tab==='overview'?'Overview':tab==='api'?'Open API':tab==='team'?'Team Performance':tab==='demos'?'Demo Performance':tab==='buyers'?'Buyer Groups':tab==='integrations'?'Integrations':tab==='nerve'?'Nerve Centre':tab==='leads'?'Tour Leads':'Demolytics'}</div>
             <div style={{color:C.muted,fontSize:11,marginTop:1}}>{tab==='rooms'?'Champion enablement — build the internal business case':tab==='videos'?'Upload, record and manage your demo videos':tab==='tours'?'No-code product tours — upload screenshots, add hotspots, attach to boards':tab==='api'?'Integrate DemoFlow with your CRM, Slack, or any tool':tab==='team'?'Per-rep boards sent, views, and engagement rates':tab==='demos'?'Per-video performance across all boards and deals':tab==='buyers'?'All stakeholders per deal with organic viewer discovery':tab==='integrations'?'Connect DemoFlow to Slack, HubSpot, Zapier, Google Tag Manager, and more':tab==='nerve'?'AI engagement scores and deal signals — your hottest deals, ranked':'AI-powered demo automation with real-time engagement'}</div>
           </div>
           <div style={{display:'flex',gap:9,alignItems:'center'}}>
@@ -2262,7 +2306,7 @@ function Dashboard(){
           {tab==='team'&&<TeamPerformancePanel/>}
           {tab==='demos'&&<DemoPerformancePanel/>}
           {tab==='buyers'&&<BuyerGroupPanel/>}
-          {tab==='integrations'&&<IntegrationsPanel/>}
+          {tab==='integrations'&&<IntegrationsPanel/>}{tab==='leads'&&<LeadsPanel/>}
           {tab==='api'&&<ApiPanel/>}
           {tab==='tours'&&<ToursPanel/>}
         </div>
