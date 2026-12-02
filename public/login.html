@@ -345,7 +345,7 @@
             type="password"
             id="password"
             name="password"
-            placeholder="••••••••"
+            placeholder="········"
             autocomplete="current-password"
             required
             minlength="6"
@@ -490,10 +490,10 @@
           }
 
           if (data.token) {
-            localStorage.setItem('token', data.token);
+            localStorage.setItem('df_token', data.token);
           }
           if (data.user) {
-            localStorage.setItem('user', JSON.stringify(data.user));
+            localStorage.setItem('df_user', JSON.stringify(data.user));
           }
 
           showSuccess(mode === 'signin' ? 'Signed in! Redirecting…' : 'Account created! Redirecting…');
