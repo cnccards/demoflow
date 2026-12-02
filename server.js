@@ -91,9 +91,9 @@ app.get('/hub/:slug', (req, res) => {
 app.get('/embed/tour/:id', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'embed', 'tour.html'));
 });
-// Marketing homepage — serve before static so / doesn't fall through to index.html (the app)
+// Marketing homepage — redirect to login until home page is ready
 app.get('/', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'home', 'index.html'));
+  res.redirect('/login');
 });
 // /login routes to the authenticated app shell
 app.get('/login', (req, res) => {
