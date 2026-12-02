@@ -1,1 +1,1073 @@
-FILECONTENT
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DemoFlow — Interactive Demo</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #08080F;
+      --card: #12121E;
+      --card2: #0E0E1A;
+      --border: #1E1E30;
+      --border2: #2A2A42;
+      --text: #F1F0FF;
+      --muted: #A1A1B5;
+      --dim: #6B6B80;
+      --accent: #7C3AED;
+      --accent2: #9D6EFF;
+      --glow: rgba(124,58,237,0.3);
+      --green: #34D399;
+      --amber: #FBBF24;
+      --red: #F87171;
+      --blue: #60A5FA;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ── TOP BAR ── */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 28px;
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: rgba(8,8,15,0.92);
+      backdrop-filter: blur(12px);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; }
+    .brand-icon {
+      width: 30px; height: 30px; border-radius: 8px;
+      background: linear-gradient(135deg,#8B5CF6,#6D28D9);
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 4px 14px -4px var(--glow);
+    }
+    .brand-icon svg { width: 13px; height: 13px; fill: white; }
+    .topbar-meta { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 10px; }
+    .badge-secure {
+      display: flex; align-items: center; gap: 5px;
+      background: rgba(52,211,153,0.08);
+      border: 1px solid rgba(52,211,153,0.2);
+      border-radius: 20px; padding: 3px 10px;
+      font-size: 11px; color: var(--green); font-weight: 600;
+    }
+
+    /* ── INTRO SCREEN ── */
+    #intro {
+      min-height: calc(100vh - 61px);
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      padding: 40px 20px; text-align: center;
+    }
+    #intro h1 {
+      font-size: clamp(28px,5vw,46px);
+      font-weight: 800; letter-spacing: -0.03em;
+      line-height: 1.1; margin-bottom: 8px;
+    }
+    #intro h1 span { color: var(--accent2); }
+    #intro .sub {
+      font-size: 15px; color: var(--muted); max-width: 480px;
+      margin: 0 auto 36px; line-height: 1.6;
+    }
+    .steps-preview {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      width: 100%; max-width: 540px;
+      overflow: hidden; margin-bottom: 32px;
+    }
+    .steps-preview-header {
+      display: flex; justify-content: space-between;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      font-size: 11px; color: var(--muted); font-weight: 600;
+      text-transform: uppercase; letter-spacing: 0.06em;
+    }
+    .step-row {
+      display: flex; align-items: center; gap: 14px;
+      padding: 13px 18px;
+      border-bottom: 1px solid var(--border);
+      cursor: pointer; transition: background 0.15s;
+    }
+    .step-row:last-child { border-bottom: none; }
+    .step-row:hover { background: rgba(124,58,237,0.06); }
+    .step-num {
+      width: 28px; height: 28px; border-radius: 50%;
+      border: 1.5px solid var(--border2);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 12px; font-weight: 700; color: var(--muted);
+      flex-shrink: 0;
+    }
+    .step-info { flex: 1; text-align: left; }
+    .step-info strong { display: block; font-size: 13.5px; font-weight: 600; }
+    .step-info span { font-size: 12px; color: var(--muted); }
+    .play-btn-sm {
+      width: 28px; height: 28px; border-radius: 50%;
+      background: rgba(124,58,237,0.15);
+      border: 1px solid rgba(124,58,237,0.3);
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+    }
+    .play-btn-sm svg { width: 10px; height: 10px; fill: var(--accent2); margin-left: 1px; }
+
+    .btn-start {
+      background: linear-gradient(135deg,#8B5CF6,#7C3AED);
+      color: white; border: none; border-radius: 12px;
+      padding: 14px 32px; font-size: 15px; font-weight: 700;
+      font-family: inherit; cursor: pointer;
+      box-shadow: 0 8px 32px -8px var(--glow);
+      transition: all 0.18s;
+      display: inline-flex; align-items: center; gap: 10px;
+    }
+    .btn-start:hover { filter: brightness(1.1); transform: translateY(-1px); }
+    .btn-start svg { width: 16px; height: 16px; fill: white; }
+    .est-time { font-size: 12px; color: var(--muted); margin-left: 2px; }
+
+    /* ── TOUR SCREEN ── */
+    #tour { display: none; }
+    .progress-bar-wrap {
+      padding: 0 28px;
+      background: var(--card2);
+      border-bottom: 1px solid var(--border);
+    }
+    .progress-steps {
+      display: flex; gap: 0;
+      max-width: 900px; margin: 0 auto;
+    }
+    .ps {
+      flex: 1; padding: 12px 0;
+      display: flex; align-items: center; gap: 8px;
+      font-size: 11.5px; font-weight: 600;
+      color: var(--dim); cursor: pointer;
+      border-bottom: 2px solid transparent;
+      transition: all 0.2s;
+      white-space: nowrap;
+    }
+    .ps.active { color: var(--accent2); border-bottom-color: var(--accent2); }
+    .ps.done { color: var(--muted); }
+    .ps-dot {
+      width: 20px; height: 20px; border-radius: 50%;
+      border: 1.5px solid currentColor;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 10px; font-weight: 700; flex-shrink: 0;
+    }
+    .ps.done .ps-dot {
+      background: var(--accent); border-color: var(--accent); color: white;
+    }
+
+    .tour-body {
+      max-width: 1000px; margin: 0 auto;
+      padding: 36px 24px 48px;
+      display: grid; grid-template-columns: 1fr 1.6fr;
+      gap: 40px; align-items: start;
+    }
+    @media (max-width: 720px) {
+      .tour-body { grid-template-columns: 1fr; gap: 24px; }
+      .progress-steps { overflow-x: auto; }
+      .ps span { display: none; }
+    }
+
+    .tour-left {}
+    .step-label {
+      font-size: 11px; font-weight: 700; letter-spacing: 0.08em;
+      text-transform: uppercase; color: var(--accent2);
+      margin-bottom: 10px;
+    }
+    .tour-left h2 {
+      font-size: 26px; font-weight: 800;
+      letter-spacing: -0.02em; line-height: 1.2;
+      margin-bottom: 14px;
+    }
+    .tour-left p {
+      font-size: 14px; color: var(--muted); line-height: 1.7;
+      margin-bottom: 24px;
+    }
+    .feature-list { list-style: none; display: flex; flex-direction: column; gap: 10px; }
+    .feature-list li {
+      display: flex; align-items: flex-start; gap: 10px;
+      font-size: 13.5px; color: var(--muted); line-height: 1.5;
+    }
+    .feature-list li::before {
+      content: '';
+      width: 18px; height: 18px; border-radius: 50%;
+      background: rgba(124,58,237,0.15);
+      border: 1px solid rgba(124,58,237,0.3);
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0; margin-top: 1px;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z' fill='%239D6EFF'/%3E%3C/svg%3E");
+      background-size: 11px; background-repeat: no-repeat; background-position: center;
+    }
+
+    .nav-row {
+      display: flex; align-items: center; gap: 12px; margin-top: 32px;
+    }
+    .btn-nav {
+      padding: 10px 20px; border-radius: 10px;
+      font-size: 13px; font-weight: 600; font-family: inherit;
+      cursor: pointer; transition: all 0.15s; border: none;
+    }
+    .btn-prev {
+      background: var(--card); border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .btn-prev:hover { color: var(--text); border-color: var(--border2); }
+    .btn-next {
+      background: linear-gradient(135deg,#8B5CF6,#7C3AED);
+      color: white; box-shadow: 0 4px 16px -4px var(--glow);
+    }
+    .btn-next:hover { filter: brightness(1.08); transform: translateY(-1px); }
+    .step-counter { font-size: 12px; color: var(--dim); margin-left: auto; }
+
+    /* ── MOCKUP PANEL ── */
+    .mockup-wrap {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px; overflow: hidden;
+      box-shadow: 0 24px 60px -20px rgba(0,0,0,0.5);
+    }
+    .mockup-chrome {
+      background: #0A0A14;
+      border-bottom: 1px solid var(--border);
+      padding: 10px 14px;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .chrome-dots { display: flex; gap: 5px; }
+    .chrome-dots span {
+      width: 10px; height: 10px; border-radius: 50%;
+    }
+    .chrome-dots span:nth-child(1) { background: #FF5F57; }
+    .chrome-dots span:nth-child(2) { background: #FEBC2E; }
+    .chrome-dots span:nth-child(3) { background: #28C840; }
+    .chrome-url {
+      flex: 1; background: #12121E;
+      border: 1px solid var(--border); border-radius: 6px;
+      padding: 4px 10px; font-size: 11px; color: var(--dim);
+      text-align: center;
+    }
+    .mockup-body { padding: 20px; min-height: 320px; }
+
+    /* step mockups */
+    .m-step { display: none; }
+    .m-step.active { display: block; }
+
+    /* ── HOTSPOTS ── */
+    .hotspot-layer {
+      position: absolute; inset: 0; pointer-events: none; z-index: 10;
+    }
+    .hotspot {
+      position: absolute;
+      pointer-events: all;
+      cursor: pointer;
+    }
+    .hs-dot {
+      width: 22px; height: 22px; border-radius: 50%;
+      background: var(--accent);
+      display: flex; align-items: center; justify-content: center;
+      position: relative; z-index: 2;
+      box-shadow: 0 0 0 0 var(--glow);
+      animation: hs-pulse 2.2s ease-out infinite;
+    }
+    .hs-dot svg { width: 10px; height: 10px; fill: white; flex-shrink: 0; }
+    @keyframes hs-pulse {
+      0%   { box-shadow: 0 0 0 0 rgba(124,58,237,0.7); }
+      60%  { box-shadow: 0 0 0 10px rgba(124,58,237,0); }
+      100% { box-shadow: 0 0 0 0 rgba(124,58,237,0); }
+    }
+    .hotspot.open .hs-dot { background: var(--accent2); animation: none; }
+    .hs-tooltip {
+      display: none;
+      position: absolute;
+      background: #1A1A2E;
+      border: 1px solid var(--border2);
+      border-radius: 12px;
+      padding: 12px 14px;
+      width: 200px;
+      box-shadow: 0 12px 32px -8px rgba(0,0,0,0.6);
+      z-index: 20;
+      pointer-events: none;
+    }
+    .hs-tooltip::before {
+      content: '';
+      position: absolute;
+      width: 8px; height: 8px;
+      background: #1A1A2E;
+      border: 1px solid var(--border2);
+      transform: rotate(45deg);
+    }
+    .hs-tooltip.up { bottom: calc(100% + 10px); left: 50%; transform: translateX(-50%); }
+    .hs-tooltip.up::before { bottom: -5px; left: calc(50% - 4px); border-top: none; border-left: none; }
+    .hs-tooltip.down { top: calc(100% + 10px); left: 50%; transform: translateX(-50%); }
+    .hs-tooltip.down::before { top: -5px; left: calc(50% - 4px); border-bottom: none; border-right: none; }
+    .hs-tooltip.right { left: calc(100% + 10px); top: 50%; transform: translateY(-50%); }
+    .hs-tooltip.right::before { left: -5px; top: calc(50% - 4px); border-top: none; border-right: none; }
+    .hs-tooltip.left { right: calc(100% + 10px); top: 50%; transform: translateY(-50%); }
+    .hs-tooltip.left::before { right: -5px; top: calc(50% - 4px); border-bottom: none; border-left: none; }
+    .hotspot.open .hs-tooltip { display: block; pointer-events: all; }
+    .hs-tooltip strong { display: block; font-size: 12.5px; font-weight: 700; margin-bottom: 4px; }
+    .hs-tooltip p { font-size: 11.5px; color: var(--muted); line-height: 1.55; }
+
+    .mockup-body { position: relative; }
+
+    /* Step 1 — Tour Builder */
+    .tb-layout { display: grid; grid-template-columns: 160px 1fr 150px; gap: 10px; height: 280px; }
+    .tb-sidebar {
+      background: #0A0A14; border-radius: 10px;
+      border: 1px solid var(--border); padding: 10px;
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .tb-sidebar-title { font-size: 10px; font-weight: 700; color: var(--dim); text-transform: uppercase; letter-spacing: 0.06em; padding: 4px 6px 8px; }
+    .tb-nav-item {
+      padding: 7px 8px; border-radius: 7px;
+      font-size: 11.5px; color: var(--muted); cursor: default;
+      display: flex; align-items: center; gap: 7px;
+    }
+    .tb-nav-item.active { background: rgba(124,58,237,0.15); color: var(--accent2); }
+    .tb-nav-item svg { width: 13px; height: 13px; }
+    .tb-main {
+      background: #0A0A14; border-radius: 10px;
+      border: 1px solid var(--border); padding: 12px;
+      display: flex; flex-direction: column; gap: 8px; overflow: hidden;
+    }
+    .tb-step-row {
+      display: flex; align-items: center; gap: 8px;
+      padding: 7px 10px; border-radius: 8px;
+      background: var(--card); border: 1px solid var(--border);
+      font-size: 11px;
+    }
+    .tb-step-row.active-step { border-color: var(--accent); background: rgba(124,58,237,0.08); }
+    .tb-step-num {
+      width: 20px; height: 20px; border-radius: 50%;
+      background: var(--accent); color: white;
+      font-size: 10px; font-weight: 700;
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .tb-step-info { flex: 1; }
+    .tb-step-info strong { display: block; font-size: 11px; color: var(--text); }
+    .tb-step-info span { font-size: 10px; color: var(--dim); }
+    .add-step {
+      display: flex; align-items: center; gap: 6px;
+      padding: 7px 10px; font-size: 11px; color: var(--dim);
+      border: 1px dashed var(--border2); border-radius: 8px;
+    }
+    .tb-panel {
+      background: #0A0A14; border-radius: 10px;
+      border: 1px solid var(--border); padding: 12px;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .panel-label { font-size: 10px; font-weight: 700; color: var(--dim); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 2px; }
+    .panel-input {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 7px; padding: 6px 8px;
+      font-size: 11px; color: var(--text); font-family: inherit;
+      width: 100%;
+    }
+    .panel-textarea {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 7px; padding: 6px 8px;
+      font-size: 10.5px; color: var(--muted); font-family: inherit;
+      width: 100%; resize: none; height: 60px; line-height: 1.5;
+    }
+    .ai-btn {
+      background: linear-gradient(135deg,#8B5CF6,#7C3AED);
+      border: none; border-radius: 7px; padding: 7px 10px;
+      font-size: 11px; font-weight: 600; color: white;
+      font-family: inherit; cursor: pointer; width: 100%;
+      display: flex; align-items: center; justify-content: center; gap: 5px;
+    }
+    .ai-btn svg { width: 11px; height: 11px; fill: white; }
+
+    /* Step 2 — Personalization */
+    .pers-layout { display: flex; flex-direction: column; gap: 10px; }
+    .pers-header {
+      background: #0A0A14; border-radius: 10px; border: 1px solid var(--border);
+      padding: 12px 14px; display: flex; align-items: center; gap: 10px;
+    }
+    .prospect-avatar {
+      width: 36px; height: 36px; border-radius: 50%;
+      background: linear-gradient(135deg,#8B5CF6,#4F46E5);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 14px; font-weight: 700; color: white; flex-shrink: 0;
+    }
+    .prospect-info strong { display: block; font-size: 13px; }
+    .prospect-info span { font-size: 11px; color: var(--muted); }
+    .pers-fields {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+    }
+    .pers-field {
+      background: #0A0A14; border-radius: 10px; border: 1px solid var(--border);
+      padding: 10px 12px;
+    }
+    .pers-field label { font-size: 10px; font-weight: 700; color: var(--dim); text-transform: uppercase; letter-spacing: 0.05em; display: block; margin-bottom: 4px; }
+    .pers-field .val { font-size: 12.5px; color: var(--text); font-weight: 600; }
+    .token { display: inline-block; background: rgba(124,58,237,0.2); border: 1px solid rgba(124,58,237,0.4); border-radius: 4px; padding: 1px 5px; font-size: 10.5px; color: var(--accent2); font-family: monospace; }
+    .pers-preview {
+      background: #0A0A14; border-radius: 10px; border: 1px solid var(--border);
+      padding: 12px 14px;
+    }
+    .pers-preview .preview-label { font-size: 10px; font-weight: 700; color: var(--dim); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 8px; }
+    .preview-msg {
+      background: var(--card); border-radius: 8px; padding: 10px 12px;
+      font-size: 12px; color: var(--muted); line-height: 1.6;
+    }
+    .preview-msg strong { color: var(--text); }
+    .preview-msg .hi-name { color: var(--accent2); font-weight: 700; }
+
+    /* Step 3 — Share */
+    .share-layout { display: flex; flex-direction: column; gap: 10px; }
+    .share-link-box {
+      background: #0A0A14; border-radius: 10px; border: 1px solid var(--border);
+      padding: 12px 14px;
+    }
+    .share-link-label { font-size: 10px; font-weight: 700; color: var(--dim); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 8px; }
+    .link-row {
+      display: flex; gap: 6px;
+    }
+    .link-input {
+      flex: 1; background: var(--card); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 10px;
+      font-size: 11.5px; color: var(--accent2); font-family: monospace;
+    }
+    .copy-btn {
+      background: var(--accent); border: none; border-radius: 8px;
+      padding: 8px 12px; font-size: 11px; font-weight: 600;
+      color: white; font-family: inherit; cursor: pointer; white-space: nowrap;
+    }
+    .share-options {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+    }
+    .share-opt {
+      background: #0A0A14; border-radius: 10px; border: 1px solid var(--border);
+      padding: 10px 12px; display: flex; align-items: center; gap: 8px;
+    }
+    .share-opt-icon {
+      width: 32px; height: 32px; border-radius: 8px;
+      background: rgba(124,58,237,0.15); border: 1px solid rgba(124,58,237,0.25);
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .share-opt-icon svg { width: 14px; height: 14px; fill: var(--accent2); }
+    .share-opt strong { display: block; font-size: 12px; }
+    .share-opt span { font-size: 10.5px; color: var(--dim); }
+    .embed-code {
+      background: #0A0A14; border-radius: 10px; border: 1px solid var(--border);
+      padding: 10px 14px; font-family: monospace; font-size: 10.5px;
+      color: var(--dim); line-height: 1.6;
+    }
+    .embed-code .kw { color: var(--accent2); }
+    .embed-code .str { color: var(--green); }
+
+    /* Step 4 — Analytics */
+    .analytics-layout { display: flex; flex-direction: column; gap: 10px; }
+    .stat-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+    .stat-card {
+      background: #0A0A14; border-radius: 10px; border: 1px solid var(--border);
+      padding: 10px 12px;
+    }
+    .stat-card .s-label { font-size: 10px; color: var(--dim); font-weight: 600; margin-bottom: 4px; }
+    .stat-card .s-val { font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
+    .stat-card .s-delta { font-size: 10.5px; color: var(--green); margin-top: 2px; }
+    .engagement-list { display: flex; flex-direction: column; gap: 6px; }
+    .eng-row { display: flex; align-items: center; gap: 10px; }
+    .eng-label { font-size: 11px; color: var(--muted); width: 120px; flex-shrink: 0; }
+    .eng-bar-wrap { flex: 1; background: var(--card); border-radius: 4px; height: 8px; overflow: hidden; }
+    .eng-bar { height: 100%; border-radius: 4px; background: linear-gradient(90deg,#7C3AED,#9D6EFF); }
+    .eng-pct { font-size: 11px; color: var(--muted); width: 36px; text-align: right; }
+    .viewers {
+      background: #0A0A14; border-radius: 10px; border: 1px solid var(--border);
+      padding: 10px 14px; display: flex; flex-direction: column; gap: 6px;
+    }
+    .viewer-row { display: flex; align-items: center; gap: 8px; }
+    .viewer-av {
+      width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 10px; font-weight: 700; color: white;
+    }
+    .viewer-info strong { display: block; font-size: 11.5px; }
+    .viewer-info span { font-size: 10.5px; color: var(--dim); }
+    .viewer-time { margin-left: auto; font-size: 10.5px; color: var(--dim); }
+    .dot-live { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--green); margin-right: 3px; animation: pulse 1.5s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+    /* Step 5 — Deal Room */
+    .deal-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; height: 280px; }
+    .deal-left {
+      background: #0A0A14; border-radius: 10px; border: 1px solid var(--border);
+      padding: 12px; display: flex; flex-direction: column; gap: 6px; overflow: hidden;
+    }
+    .deal-title { font-size: 12px; font-weight: 700; margin-bottom: 4px; }
+    .deal-task {
+      display: flex; align-items: center; gap: 8px; padding: 7px 8px;
+      border-radius: 7px; background: var(--card); border: 1px solid var(--border);
+    }
+    .deal-check {
+      width: 16px; height: 16px; border-radius: 50%; flex-shrink: 0;
+      border: 1.5px solid var(--border2); display: flex; align-items: center; justify-content: center;
+    }
+    .deal-check.done { background: var(--accent); border-color: var(--accent); }
+    .deal-check.done::after { content: '\2713'; font-size: 9px; color: white; }
+    .deal-task-info strong { display: block; font-size: 11px; }
+    .deal-task-info span { font-size: 10px; color: var(--dim); }
+    .deal-right { display: flex; flex-direction: column; gap: 8px; }
+    .stakeholder-card {
+      background: #0A0A14; border-radius: 10px; border: 1px solid var(--border);
+      padding: 10px 12px; flex: 1;
+    }
+    .stakeholder-title { font-size: 10.5px; font-weight: 700; color: var(--dim); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 8px; }
+    .sh-row { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; }
+    .sh-av {
+      width: 24px; height: 24px; border-radius: 50%; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 9px; font-weight: 700; color: white;
+    }
+    .sh-info strong { font-size: 11px; display: block; }
+    .sh-info span { font-size: 10px; color: var(--dim); }
+    .sh-badge {
+      margin-left: auto; font-size: 9.5px; font-weight: 700;
+      padding: 2px 7px; border-radius: 20px;
+    }
+    .badge-champion { background: rgba(124,58,237,0.2); color: var(--accent2); }
+    .badge-decision { background: rgba(251,191,36,0.15); color: var(--amber); }
+    .badge-eval { background: rgba(96,165,250,0.15); color: var(--blue); }
+    .progress-card {
+      background: #0A0A14; border-radius: 10px; border: 1px solid var(--border);
+      padding: 10px 12px;
+    }
+    .prog-label { font-size: 10.5px; font-weight: 700; color: var(--dim); margin-bottom: 6px; }
+    .prog-bar-wrap { background: var(--card); border-radius: 4px; height: 8px; overflow: hidden; margin-bottom: 6px; }
+    .prog-bar { height: 100%; width: 60%; background: linear-gradient(90deg,#7C3AED,#9D6EFF); border-radius: 4px; }
+    .prog-meta { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--dim); }
+
+    /* Step 6 — CTA */
+    .cta-layout { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 280px; gap: 16px; text-align: center; }
+    .cta-icon {
+      width: 64px; height: 64px; border-radius: 18px;
+      background: linear-gradient(135deg,#8B5CF6,#6D28D9);
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 12px 32px -8px var(--glow);
+    }
+    .cta-icon svg { width: 28px; height: 28px; fill: white; }
+    .cta-layout h3 { font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
+    .cta-layout p { font-size: 13px; color: var(--muted); max-width: 260px; line-height: 1.6; }
+    .cta-layout a {
+      background: linear-gradient(135deg,#8B5CF6,#7C3AED);
+      color: white; border-radius: 10px; padding: 12px 28px;
+      font-size: 14px; font-weight: 700; text-decoration: none;
+      box-shadow: 0 6px 24px -6px var(--glow);
+      display: inline-flex; align-items: center; gap: 8px;
+      transition: all 0.18s;
+    }
+    .cta-layout a:hover { filter: brightness(1.1); transform: translateY(-1px); }
+    .cta-checks { display: flex; gap: 18px; flex-wrap: wrap; justify-content: center; }
+    .cta-check { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 5px; }
+    .cta-check::before { content: '\2713'; color: var(--green); font-weight: 700; }
+  </style>
+</head>
+<body>
+
+<!-- TOP BAR -->
+<div class="topbar">
+  <div class="brand">
+    <div class="brand-icon"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div>
+    DemoFlow
+  </div>
+  <div class="topbar-meta">
+    <span class="badge-secure">
+      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 2l7 4v6c0 5-7 10-7 10S5 17 5 12V6l7-4z"/></svg>
+      Secure · Private
+    </span>
+    <span>Estimated time: 8–10 min</span>
+  </div>
+</div>
+
+<!-- INTRO SCREEN -->
+<div id="intro">
+  <h1>See <span>DemoFlow</span> in action.</h1>
+  <p class="sub">Walk through how DemoFlow helps B2B teams build personalized interactive demos that engage buyers and close deals faster.</p>
+
+  <div class="steps-preview">
+    <div class="steps-preview-header">
+      <span>DEMO STEPS</span>
+      <span>6 steps · Self-paced</span>
+    </div>
+    <div class="step-row" onclick="startTour(0)">
+      <div class="step-num">1</div>
+      <div class="step-info"><strong>Build your first tour</strong><span>Create a guided walkthrough in minutes</span></div>
+      <div class="play-btn-sm"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div>
+    </div>
+    <div class="step-row" onclick="startTour(1)">
+      <div class="step-num">2</div>
+      <div class="step-info"><strong>Personalize for every prospect</strong><span>AI tailors each demo automatically</span></div>
+      <div class="play-btn-sm"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div>
+    </div>
+    <div class="step-row" onclick="startTour(2)">
+      <div class="step-num">3</div>
+      <div class="step-info"><strong>Share a link or embed anywhere</strong><span>One click to send, embed on any site</span></div>
+      <div class="play-btn-sm"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div>
+    </div>
+    <div class="step-row" onclick="startTour(3)">
+      <div class="step-num">4</div>
+      <div class="step-info"><strong>See exactly what buyers care about</strong><span>Real-time engagement analytics</span></div>
+      <div class="play-btn-sm"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div>
+    </div>
+    <div class="step-row" onclick="startTour(4)">
+      <div class="step-num">5</div>
+      <div class="step-info"><strong>Manage deals with shared workspaces</strong><span>Mutual action plans, stakeholders, progress</span></div>
+      <div class="play-btn-sm"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div>
+    </div>
+    <div class="step-row" onclick="startTour(5)">
+      <div class="step-num">6</div>
+      <div class="step-info"><strong>Get started free</strong><span>No credit card required</span></div>
+      <div class="play-btn-sm"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div>
+    </div>
+  </div>
+
+  <button class="btn-start" onclick="startTour(0)">
+    <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+    Start the demo
+    <span class="est-time">· 8 min</span>
+  </button>
+</div>
+
+<!-- TOUR SCREEN -->
+<div id="tour">
+  <div class="progress-bar-wrap">
+    <div class="progress-steps" id="progress-steps"></div>
+  </div>
+  <div class="tour-body">
+    <div class="tour-left">
+      <div class="step-label" id="step-label">Step 1 of 6</div>
+      <h2 id="step-title"></h2>
+      <p id="step-desc"></p>
+      <ul class="feature-list" id="feature-list"></ul>
+      <div class="nav-row">
+        <button class="btn-nav btn-prev" id="btn-prev" onclick="navigate(-1)">← Back</button>
+        <button class="btn-nav btn-next" id="btn-next" onclick="navigate(1)">Next →</button>
+        <span class="step-counter" id="step-counter"></span>
+      </div>
+    </div>
+    <div class="mockup-wrap">
+      <div class="mockup-chrome">
+        <div class="chrome-dots"><span></span><span></span><span></span></div>
+        <div class="chrome-url" id="chrome-url">app.demoflow.com</div>
+      </div>
+      <div class="mockup-body">
+
+        <!-- Step 1: Tour Builder -->
+        <div class="m-step active" id="m-0">
+          <div class="hotspot-layer">
+            <div class="hotspot" style="top:52%;left:65%;" onclick="toggleHotspot(this)">
+              <div class="hs-dot"><svg viewBox="0 0 24 24"><path d="M19 13H13v6h-2v-6H5v-2h6V5h2v6h6z"/></svg></div>
+              <div class="hs-tooltip up"><strong>Add a Step</strong><p>Click to insert a new step anywhere in your tour. Drag to reorder.</p></div>
+            </div>
+            <div class="hotspot" style="top:34%;left:38%;" onclick="toggleHotspot(this)">
+              <div class="hs-dot"><svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z"/></svg></div>
+              <div class="hs-tooltip right"><strong>Active Step</strong><p>The highlighted step is what your buyer currently sees. Click any step to edit it inline.</p></div>
+            </div>
+            <div class="hotspot" style="top:78%;left:85%;" onclick="toggleHotspot(this)">
+              <div class="hs-dot"><svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z"/></svg></div>
+              <div class="hs-tooltip up"><strong>AI Assist</strong><p>Generate a step title and description from a one-line prompt. Works in any language.</p></div>
+            </div>
+          </div>
+          <div class="tb-layout">
+            <div class="tb-sidebar">
+              <div class="tb-sidebar-title">Tours</div>
+              <div class="tb-nav-item active">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 14l-5-5 1.41-1.41L12 14.17l7.59-7.59L21 8l-9 9z"/></svg>
+                Tour Builder
+              </div>
+              <div class="tb-nav-item">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg>
+                Steps
+              </div>
+              <div class="tb-nav-item">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z"/></svg>
+                Content
+              </div>
+              <div class="tb-nav-item">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2.05v2.02c3.95.49 7 3.85 7 7.93 0 3.21-1.81 6-4.72 7.72L13 17v5h5l-1.22-1.22C19.91 19.07 22 15.76 22 12c0-5.18-3.95-9.45-9-9.95zM11 2.05C5.95 2.55 2 6.82 2 12c0 3.76 2.09 7.07 5.22 8.78L6 22h5V2.05z"/></svg>
+                Analytics
+              </div>
+            </div>
+            <div class="tb-main">
+              <div style="font-size:11px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px;">FLOW STEPS</div>
+              <div class="tb-step-row"><div class="tb-step-num">1</div><div class="tb-step-info"><strong>Welcome Screen</strong><span>Personalized intro</span></div></div>
+              <div class="tb-step-row"><div class="tb-step-num" style="background:var(--accent2);">2</div><div class="tb-step-info"><strong>Problem Statement</strong><span>Identify pain points</span></div></div>
+              <div class="tb-step-row active-step"><div class="tb-step-num">3</div><div class="tb-step-info"><strong>Product Tour</strong><span>Interactive walkthrough</span></div></div>
+              <div class="tb-step-row"><div class="tb-step-num" style="background:var(--dim);">4</div><div class="tb-step-info"><strong>ROI Impact</strong><span>Show value &amp; outcomes</span></div></div>
+              <div class="tb-step-row"><div class="tb-step-num" style="background:var(--dim);">5</div><div class="tb-step-info"><strong>Next Steps</strong><span>CTA &amp; contact</span></div></div>
+              <div class="add-step">+ Add Step</div>
+            </div>
+            <div class="tb-panel">
+              <div class="panel-label">Step Title</div>
+              <input class="panel-input" value="Product Tour" readonly />
+              <div class="panel-label">Description</div>
+              <textarea class="panel-textarea" readonly>Walk through the key features relevant to your use case.</textarea>
+              <div class="panel-label">AI Assist</div>
+              <button class="ai-btn"><svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z"/></svg>Generate with AI</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Step 2: Personalization -->
+        <div class="m-step" id="m-1">
+          <div class="hotspot-layer">
+            <div class="hotspot" style="top:12%;left:12%;" onclick="toggleHotspot(this)">
+              <div class="hs-dot"><svg viewBox="0 0 24 24"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg></div>
+              <div class="hs-tooltip down"><strong>Prospect Card</strong><p>Load from your CRM or paste manually. DemoFlow reads name, company, role and industry automatically.</p></div>
+            </div>
+            <div class="hotspot" style="top:52%;left:18%;" onclick="toggleHotspot(this)">
+              <div class="hs-dot"><svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 14l-5-5 1.41-1.41L12 14.17l7.59-7.59L21 8l-9 9z"/></svg></div>
+              <div class="hs-tooltip right"><strong>Token Variables</strong><p>Insert {{first_name}} anywhere in your demo text. It swaps in the real value at view time.</p></div>
+            </div>
+            <div class="hotspot" style="top:72%;left:60%;" onclick="toggleHotspot(this)">
+              <div class="hs-dot"><svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z"/></svg></div>
+              <div class="hs-tooltip up"><strong>AI Preview</strong><p>See exactly what your buyer will read before you send. Adjust the tone or regenerate with one click.</p></div>
+            </div>
+          </div>
+          <div class="pers-layout">
+            <div class="pers-header">
+              <div class="prospect-avatar">SC</div>
+              <div class="prospect-info"><strong>Sarah Chen</strong><span>VP of Sales · Acme Corp</span></div>
+              <div style="margin-left:auto;font-size:11px;color:var(--green);font-weight:600;">✓ Loaded</div>
+            </div>
+            <div class="pers-fields">
+              <div class="pers-field"><label>Name</label><div class="val">Sarah Chen</div></div>
+              <div class="pers-field"><label>Company</label><div class="val">Acme Corp</div></div>
+              <div class="pers-field"><label>Industry</label><div class="val">SaaS / B2B</div></div>
+              <div class="pers-field"><label>Use Case</label><div class="val">Sales Enablement</div></div>
+            </div>
+            <div class="pers-preview">
+              <div class="preview-label">AI-Generated Preview</div>
+              <div class="preview-msg">Hi <span class="hi-name">Sarah</span>, this demo is built specifically for <strong>Acme Corp</strong>. We'll walk through how DemoFlow helps <strong>SaaS sales teams</strong> like yours reduce demo prep time and close deals faster.</div>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <div class="token">{{first_name}}</div>
+              <div class="token">{{company}}</div>
+              <div class="token">{{industry}}</div>
+              <div class="token">{{use_case}}</div>
+              <div style="font-size:10.5px;color:var(--dim);margin-left:4px;">+ Add variable</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Step 3: Share -->
+        <div class="m-step" id="m-2">
+          <div class="hotspot-layer">
+            <div class="hotspot" style="top:12%;left:72%;" onclick="toggleHotspot(this)">
+              <div class="hs-dot"><svg viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg></div>
+              <div class="hs-tooltip down"><strong>Copy Link</strong><p>Each prospect gets a unique URL. Tracking is tied to that link so you know exactly who viewed it.</p></div>
+            </div>
+            <div class="hotspot" style="top:46%;left:20%;" onclick="toggleHotspot(this)">
+              <div class="hs-dot"><svg viewBox="0 0 24 24"><path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z"/></svg></div>
+              <div class="hs-tooltip right"><strong>Send via Email</strong><p>Personalised outreach sequence built in. The email pre-fills with the prospect's name and your demo link.</p></div>
+            </div>
+            <div class="hotspot" style="top:78%;left:50%;" onclick="toggleHotspot(this)">
+              <div class="hs-dot"><svg viewBox="0 0 24 24"><path d="M14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3m-2 16H5V5h7V3H5a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7h-2v7z"/></svg></div>
+              <div class="hs-tooltip up"><strong>Embed Code</strong><p>Drop the iframe snippet into any webpage, Notion doc, or help centre. The demo renders inline.</p></div>
+            </div>
+          </div>
+          <div class="share-layout">
+            <div class="share-link-box">
+              <div class="share-link-label">Your Demo Link</div>
+              <div class="link-row">
+                <div class="link-input">demoflow.com/d/acme-corp-sarah</div>
+                <button class="copy-btn">Copy link</button>
+              </div>
+            </div>
+            <div class="share-options">
+              <div class="share-opt"><div class="share-opt-icon"><svg viewBox="0 0 24 24"><path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z"/></svg></div><div><strong>Send via Email</strong><span>Personalized outreach</span></div></div>
+              <div class="share-opt"><div class="share-opt-icon"><svg viewBox="0 0 24 24"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg></div><div><strong>Share to Slack</strong><span>Direct to their channel</span></div></div>
+              <div class="share-opt"><div class="share-opt-icon"><svg viewBox="0 0 24 24"><path d="M14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3m-2 16H5V5h7V3H5a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7h-2v7z"/></svg></div><div><strong>Embed on Site</strong><span>Add to any webpage</span></div></div>
+              <div class="share-opt"><div class="share-opt-icon"><svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z"/></svg></div><div><strong>Record Walkthrough</strong><span>Add your own voiceover</span></div></div>
+            </div>
+            <div class="embed-code"><span class="kw">&lt;iframe</span> src=<span class="str">"https://demoflow.com/embed/acme-corp"</span><br>&nbsp;&nbsp;width=<span class="str">"100%"</span> height=<span class="str">"600"</span> frameborder=<span class="str">"0"</span><span class="kw">&gt;&lt;/iframe&gt;</span></div>
+          </div>
+        </div>
+
+        <!-- Step 4: Analytics -->
+        <div class="m-step" id="m-3">
+          <div class="hotspot-layer">
+            <div class="hotspot" style="top:8%;left:18%;" onclick="toggleHotspot(this)">
+              <div class="hs-dot"><svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 14l-5-5 1.41-1.41L12 14.17l7.59-7.59L21 8l-9 9z"/></svg></div>
+              <div class="hs-tooltip down"><strong>Total Views</strong><p>Counts every unique viewer session. Revisits are tracked separately so you can spot high-intent buyers.</p></div>
+            </div>
+            <div class="hotspot" style="top:34%;left:8%;" onclick="toggleHotspot(this)">
+              <div class="hs-dot"><svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z"/></svg></div>
+              <div class="hs-tooltip right"><strong>Live Viewer</strong><p>The green dot means Sarah is in your demo right now. You'll get a Slack or email ping the moment someone opens it.</p></div>
+            </div>
+            <div class="hotspot" style="top:68%;left:50%;" onclick="toggleHotspot(this)">
+              <div class="hs-dot"><svg viewBox="0 0 24 24"><path d="M5 9.2h3V19H5V9.2zM10.6 5h2.8v14h-2.8V5zm5.6 8H19v6h-2.8v-6z"/></svg></div>
+              <div class="hs-tooltip up"><strong>Section Engagement</strong><p>See which steps got the most attention. Use this to sharpen your follow-up — lead with what they cared about.</p></div>
+            </div>
+          </div>
+          <div class="analytics-layout">
+            <div class="stat-row">
+              <div class="stat-card"><div class="s-label">Total Views</div><div class="s-val">342</div><div class="s-delta">↑ 18% this week</div></div>
+              <div class="stat-card"><div class="s-label">Avg Engagement</div><div class="s-val">76%</div><div class="s-delta">↑ 12% vs last week</div></div>
+              <div class="stat-card"><div class="s-label">Demos Shared</div><div class="s-val">28</div><div class="s-delta">↑ 5 new this week</div></div>
+            </div>
+            <div class="viewers">
+              <div style="font-size:11px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px;">RECENT VIEWERS</div>
+              <div class="viewer-row"><div class="viewer-av" style="background:linear-gradient(135deg,#8B5CF6,#4F46E5);">SC</div><div class="viewer-info"><strong>Sarah Chen</strong><span><span class="dot-live"></span>Viewing now · Step 3 of 5</span></div><div class="viewer-time" style="color:var(--green);">Live</div></div>
+              <div class="viewer-row"><div class="viewer-av" style="background:linear-gradient(135deg,#F59E0B,#D97706);">JL</div><div class="viewer-info"><strong>James Lee</strong><span>Completed · 8 min ago</span></div><div class="viewer-time">100%</div></div>
+              <div class="viewer-row"><div class="viewer-av" style="background:linear-gradient(135deg,#10B981,#059669);">AK</div><div class="viewer-info"><strong>Aisha Khan</strong><span>Completed · 2h ago</span></div><div class="viewer-time">94%</div></div>
+            </div>
+            <div>
+              <div style="font-size:11px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px;">TOP ENGAGED SECTIONS</div>
+              <div class="engagement-list">
+                <div class="eng-row"><div class="eng-label">Pain Points</div><div class="eng-bar-wrap"><div class="eng-bar" style="width:92%"></div></div><div class="eng-pct">92%</div></div>
+                <div class="eng-row"><div class="eng-label">Solution Overview</div><div class="eng-bar-wrap"><div class="eng-bar" style="width:81%"></div></div><div class="eng-pct">81%</div></div>
+                <div class="eng-row"><div class="eng-label">ROI &amp; Results</div><div class="eng-bar-wrap"><div class="eng-bar" style="width:74%"></div></div><div class="eng-pct">74%</div></div>
+                <div class="eng-row"><div class="eng-label">Implementation</div><div class="eng-bar-wrap"><div class="eng-bar" style="width:53%"></div></div><div class="eng-pct">53%</div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Step 5: Deal Room -->
+        <div class="m-step" id="m-4">
+          <div class="hotspot-layer">
+            <div class="hotspot" style="top:28%;left:38%;" onclick="toggleHotspot(this)">
+              <div class="hs-dot"><svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 14l-5-5 1.41-1.41L12 14.17l7.59-7.59L21 8l-9 9z"/></svg></div>
+              <div class="hs-tooltip right"><strong>Mutual Action Plan</strong><p>Both you and your buyer can check off tasks. Everyone stays accountable without a single follow-up email.</p></div>
+            </div>
+            <div class="hotspot" style="top:28%;left:72%;" onclick="toggleHotspot(this)">
+              <div class="hs-dot"><svg viewBox="0 0 24 24"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg></div>
+              <div class="hs-tooltip left"><strong>Stakeholder Map</strong><p>Tag each contact as Champion, Decision Maker, or Evaluator. Know who to influence and when.</p></div>
+            </div>
+            <div class="hotspot" style="top:78%;left:72%;" onclick="toggleHotspot(this)">
+              <div class="hs-dot"><svg viewBox="0 0 24 24"><path d="M5 9.2h3V19H5V9.2zM10.6 5h2.8v14h-2.8V5zm5.6 8H19v6h-2.8v-6z"/></svg></div>
+              <div class="hs-tooltip up"><strong>Deal Progress</strong><p>A live tracker both sides can see. Buyer confidence goes up when they see the deal moving forward.</p></div>
+            </div>
+          </div>
+          <div class="deal-layout">
+            <div class="deal-left">
+              <div class="deal-title">Mutual Action Plan</div>
+              <div style="font-size:10.5px;color:var(--dim);margin-bottom:6px;">6 of 10 tasks complete</div>
+              <div class="deal-task"><div class="deal-check done"></div><div class="deal-task-info"><strong>Discovery call</strong><span>May 10 · Sarah Kim</span></div></div>
+              <div class="deal-task"><div class="deal-check done"></div><div class="deal-task-info"><strong>Technical demo</strong><span>May 14 · Matt Brown</span></div></div>
+              <div class="deal-task"><div class="deal-check"></div><div class="deal-task-info"><strong>Stakeholder workshop</strong><span style="color:var(--amber);">May 21 · James Lee</span></div></div>
+              <div class="deal-task"><div class="deal-check"></div><div class="deal-task-info"><strong>ROI analysis delivered</strong><span>May 28 · Aisha Khan</span></div></div>
+              <div class="deal-task"><div class="deal-check"></div><div class="deal-task-info"><strong>Proposal review</strong><span>Jun 4 · Sarah Kim</span></div></div>
+            </div>
+            <div class="deal-right">
+              <div class="stakeholder-card">
+                <div class="stakeholder-title">Stakeholders</div>
+                <div class="sh-row"><div class="sh-av" style="background:linear-gradient(135deg,#8B5CF6,#4F46E5);">SK</div><div class="sh-info"><strong>Sarah Kim</strong><span>VP of Operations</span></div><div class="sh-badge badge-champion">Champion</div></div>
+                <div class="sh-row"><div class="sh-av" style="background:linear-gradient(135deg,#F59E0B,#D97706);">PP</div><div class="sh-info"><strong>Priya Patel</strong><span>CFO</span></div><div class="sh-badge badge-decision">Decision Maker</div></div>
+                <div class="sh-row"><div class="sh-av" style="background:linear-gradient(135deg,#60A5FA,#2563EB);">JL</div><div class="sh-info"><strong>James Lee</strong><span>Director of IT</span></div><div class="sh-badge badge-eval">Evaluator</div></div>
+              </div>
+              <div class="progress-card">
+                <div class="prog-label">Deal Progress — 60%</div>
+                <div class="prog-bar-wrap"><div class="prog-bar"></div></div>
+                <div class="prog-meta"><span>Tasks: 6 / 10</span><span>Next: May 21</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Step 6: CTA -->
+        <div class="m-step" id="m-5">
+          <div class="hotspot-layer">
+            <div class="hotspot" style="top:18%;left:72%;" onclick="toggleHotspot(this)">
+              <div class="hs-dot"><svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z"/></svg></div>
+              <div class="hs-tooltip left"><strong>Free Plan</strong><p>Start with unlimited demos at no cost. Upgrade only when you need advanced analytics or custom branding.</p></div>
+            </div>
+          </div>
+          <div class="cta-layout">
+            <div class="cta-icon"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div>
+            <h3>Ready to build your first demo?</h3>
+            <p>Join the waitlist and be first to build personalized demos that close deals faster.</p>
+            <div class="cta-checks">
+              <div class="cta-check">Free plan available</div>
+              <div class="cta-check">No credit card required</div>
+              <div class="cta-check">Set up in minutes</div>
+            </div>
+            <a href="/login">Get started free →</a>
+          </div>
+        </div>
+
+      </div><!-- /mockup-body -->
+    </div><!-- /mockup-wrap -->
+  </div><!-- /tour-body -->
+</div><!-- /tour -->
+
+<script>
+  var steps = [
+    {
+      label: 'Step 1 of 6',
+      title: 'Build a guided tour in minutes',
+      desc: 'The Tour Builder lets you create step-by-step interactive walkthroughs of your product — no engineers needed. Add steps, write descriptions, and drop hotspots exactly where you want buyer attention.',
+      features: [
+        'Drag-and-drop step editor with live preview',
+        'Hotspot targeting — highlight any element on screen',
+        'AI Assist generates titles and descriptions for you',
+        'Publish instantly with one click'
+      ],
+      url: 'app.demoflow.com/tour-builder'
+    },
+    {
+      label: 'Step 2 of 6',
+      title: 'AI personalizes every demo automatically',
+      desc: "Connect your CRM or paste a prospect's details and DemoFlow's AI tailors the entire demo — their name, company, industry, and specific use case — before you hit send.",
+      features: [
+        'Auto-fills name, company, role and industry',
+        'Rewrites messaging to match their use case',
+        'Custom variables: add any field you track',
+        'Preview exactly what your buyer will see'
+      ],
+      url: 'app.demoflow.com/personalize'
+    },
+    {
+      label: 'Step 3 of 6',
+      title: 'Share a link or embed anywhere',
+      desc: 'Share your demo with one link via email, Slack, or LinkedIn. Or embed it directly on your website, in a landing page, or inside your outreach sequences.',
+      features: [
+        'One-click shareable link per prospect',
+        'Embed code for any website or app',
+        'Send direct to Slack or via email',
+        'Password protection and expiry controls'
+      ],
+      url: 'app.demoflow.com/share'
+    },
+    {
+      label: 'Step 4 of 6',
+      title: 'See exactly what buyers care about',
+      desc: "Know the moment a prospect opens your demo, which steps they spent the most time on, and where they dropped off — so your follow-up hits exactly the right note.",
+      features: [
+        'Real-time notifications when a demo is opened',
+        'Per-step engagement and time-on-screen',
+        'Top engaged sections across all demos',
+        'Full viewer history with timestamps'
+      ],
+      url: 'app.demoflow.com/analytics'
+    },
+    {
+      label: 'Step 5 of 6',
+      title: 'Manage the whole deal in one place',
+      desc: 'The Deal Room gives both sides a shared workspace — mutual action plans, stakeholder maps, milestones, and next steps — so deals move forward without the email back-and-forth.',
+      features: [
+        'Mutual action plan with owners and due dates',
+        'Stakeholder map with roles and influence level',
+        'Deal progress tracker visible to both sides',
+        'Private buyer portal — always up to date'
+      ],
+      url: 'app.demoflow.com/deal-room'
+    },
+    {
+      label: 'Step 6 of 6',
+      title: "You're ready to close more deals.",
+      desc: "That's DemoFlow — build a demo, personalize it for every prospect, share it in one click, and track engagement from first view to closed deal. Free to start, no credit card needed.",
+      features: [
+        'Free plan with unlimited demos',
+        'Setup takes less than 10 minutes',
+        'Works with your existing sales tools',
+        'Upgrade when you need more power'
+      ],
+      url: 'app.demoflow.com'
+    }
+  ];
+
+  var current = 0;
+
+  function buildProgressBar() {
+    var el = document.getElementById('progress-steps');
+    el.innerHTML = '';
+    steps.forEach(function(s, i) {
+      var div = document.createElement('div');
+      div.className = 'ps' + (i === current ? ' active' : (i < current ? ' done' : ''));
+      div.innerHTML = '<div class="ps-dot">' + (i < current ? '✓' : (i + 1)) + '</div><span>' + s.title.split(' ').slice(0,3).join(' ') + '…</span>';
+      div.onclick = (function(idx){ return function(){ goTo(idx); }; })(i);
+      el.appendChild(div);
+    });
+  }
+
+  function render() {
+    var s = steps[current];
+    document.getElementById('step-label').textContent = s.label;
+    document.getElementById('step-title').textContent = s.title;
+    document.getElementById('step-desc').textContent = s.desc;
+    document.getElementById('chrome-url').textContent = s.url;
+    document.getElementById('step-counter').textContent = (current + 1) + ' / ' + steps.length;
+
+    var fl = document.getElementById('feature-list');
+    fl.innerHTML = '';
+    s.features.forEach(function(f) {
+      var li = document.createElement('li');
+      li.textContent = f;
+      fl.appendChild(li);
+    });
+
+    document.querySelectorAll('.m-step').forEach(function(el, i) {
+      el.classList.toggle('active', i === current);
+    });
+
+    document.getElementById('btn-prev').style.display = current === 0 ? 'none' : '';
+    document.getElementById('btn-next').textContent = current === steps.length - 1 ? 'Back to start' : 'Next →';
+
+    buildProgressBar();
+  }
+
+  function goTo(idx) {
+    current = idx;
+    render();
+    document.getElementById('tour').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function navigate(dir) {
+    if (dir === 1 && current === steps.length - 1) {
+      document.getElementById('tour').style.display = 'none';
+      document.getElementById('intro').style.display = 'flex';
+      current = 0;
+      return;
+    }
+    current = Math.max(0, Math.min(steps.length - 1, current + dir));
+    render();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function startTour(idx) {
+    current = idx || 0;
+    document.getElementById('intro').style.display = 'none';
+    document.getElementById('tour').style.display = 'block';
+    render();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  var openHotspot = null;
+
+  function toggleHotspot(el) {
+    if (openHotspot && openHotspot !== el) {
+      openHotspot.classList.remove('open');
+    }
+    el.classList.toggle('open');
+    openHotspot = el.classList.contains('open') ? el : null;
+  }
+
+  document.addEventListener('click', function(e) {
+    if (openHotspot && !openHotspot.contains(e.target)) {
+      openHotspot.classList.remove('open');
+      openHotspot = null;
+    }
+  });
+
+  var _origRender = render;
+  render = function() {
+    if (openHotspot) {
+      openHotspot.classList.remove('open');
+      openHotspot = null;
+    }
+    _origRender();
+  };
+</script>
+</body>
+</html>
