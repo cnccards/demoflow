@@ -834,6 +834,115 @@ function BoardView({board,recipient,ratings}){
 }
 
 // ── ROOT ──
+// ── DEMO AGENT ──────────────────────────────────────────────────────────────
+function DemoAgent({board,recipient}){
+  const[open,setOpen]=useState(false);
+  const[messages,setMessages]=useState([{role:'assistant',content:`Hi${recipient?.name?' '+recipient.name.split(' ')[0]:''}! 👋 I'm your Demo Agent — ask me anything about what you just saw, pricing, integrations, or how this fits your team.`}]);
+  const[input,setInput]=useState('');
+  const[loading,setLoading]=useState(false);
+  const bottomRef=useRef(null);
+  const inputRef=useRef(null);
+  const sessionId=useRef(`agent_${Date.now()}`);
+
+  useEffect(()=>{if(open&&inputRef.current)inputRef.current.focus();},[open]);
+  useEffect(()=>{if(bottomRef.current)bottomRef.current.scrollIntoView({behavior:'smooth'});},[messages]);
+
+  const send=async()=>{
+    const text=input.trim();
+    if(!text||loading)return;
+    const userMsg={role:'user',content:text};
+    setMessages(p=>[...p,userMsg]);
+    setInput('');
+    setLoading(true);
+    try{
+      const d=await api(`/share/${TOKEN}/agent`,{method:'POST',body:JSON.stringify({
+        message:text,
+        history:messages.slice(-6),
+        recipientId:recipient?.id||null,
+        sessionId:sessionId.current,
+      })});
+      setMessages(p=>[...p,{role:'assistant',content:d.reply||"Sorry, I couldn't get a response. Try asking again!"}]);
+    }catch{
+      setMessages(p=>[...p,{role:'assistant',content:"I'm having trouble connecting right now. Try again in a moment!"}]);
+    }
+    setLoading(false);
+  };
+
+  const onKey=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}};
+
+  const SUGGESTIONS=['How does pricing work?','How long does onboarding take?','What integrations do you support?','How is data kept secure?'];
+
+  return(
+    <div style={{position:'fixed',bottom:24,right:24,zIndex:1000,display:'flex',flexDirection:'column',alignItems:'flex-end',gap:12}}>
+      {open&&(
+        <div style={{width:340,height:480,background:'#13131C',border:'1px solid #2D2D4A',borderRadius:20,display:'flex',flexDirection:'column',overflow:'hidden',boxShadow:'0 20px 60px rgba(0,0,0,.7)',animation:'fadeUp .2s ease'}}>
+          {/* Header */}
+          <div style={{background:'linear-gradient(135deg,#1a1a2e,#16213e)',padding:'14px 16px',display:'flex',alignItems:'center',gap:10,borderBottom:'1px solid #2D2D4A'}}>
+            <div style={{width:34,height:34,borderRadius:'50%',background:'linear-gradient(135deg,#6C63FF,#4ECDC4)',display:'flex',alignItems:'center',justifyContent:'center',fontSize:16,flexShrink:0}}>🤖</div>
+            <div style={{flex:1}}>
+              <div style={{fontSize:13,fontWeight:700,color:'#F0F0FF'}}>Demo Agent</div>
+              <div style={{fontSize:10,color:'#6C63FF'}}>● Online — ask me anything</div>
+            </div>
+            <button onClick={()=>setOpen(false)} style={{background:'none',border:'none',color:'#6B7280',cursor:'pointer',fontSize:18,lineHeight:1,padding:4}}>×</button>
+          </div>
+          {/* Messages */}
+          <div style={{flex:1,overflowY:'auto',padding:'14px 14px 8px',display:'flex',flexDirection:'column',gap:10}}>
+            {messages.map((m,i)=>(
+              <div key={i} style={{display:'flex',justifyContent:m.role==='user'?'flex-end':'flex-start'}}>
+                <div style={{maxWidth:'82%',padding:'9px 13px',borderRadius:m.role==='user'?'16px 16px 4px 16px':'16px 16px 16px 4px',
+                  background:m.role==='user'?'linear-gradient(135deg,#6C63FF,#5A52E0)':'#1C1C2E',
+                  fontSize:12,lineHeight:1.5,color:'#F0F0FF',wordBreak:'break-word'}}>
+                  {m.content}
+                </div>
+              </div>
+            ))}
+            {loading&&(
+              <div style={{display:'flex',justifyContent:'flex-start'}}>
+                <div style={{padding:'9px 14px',borderRadius:'16px 16px 16px 4px',background:'#1C1C2E',display:'flex',gap:4,alignItems:'center'}}>
+                  {[0,1,2].map(i=><div key={i} style={{width:6,height:6,borderRadius:'50%',background:'#6C63FF',animation:`pulse 1.2s ease ${i*0.2}s infinite`}}/>)}
+                </div>
+              </div>
+            )}
+            {/* Suggestions shown when only 1 message (intro) */}
+            {messages.length===1&&!loading&&(
+              <div style={{display:'flex',flexWrap:'wrap',gap:6,marginTop:4}}>
+                {SUGGESTIONS.map(s=>(
+                  <button key={s} onClick={()=>{setInput(s);setTimeout(()=>send(),0);setInput(s);}}
+                    style={{fontSize:10,padding:'5px 10px',borderRadius:20,border:'1px solid #2D2D4A',background:'#1C1C2E',color:'#9CA3AF',cursor:'pointer',textAlign:'left',transition:'all .15s'}}
+                    onMouseOver={e=>e.currentTarget.style.borderColor='#6C63FF'}
+                    onMouseOut={e=>e.currentTarget.style.borderColor='#2D2D4A'}>
+                    {s}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div ref={bottomRef}/>
+          </div>
+          {/* Input */}
+          <div style={{padding:'10px 12px',borderTop:'1px solid #2D2D4A',display:'flex',gap:8,alignItems:'flex-end'}}>
+            <textarea ref={inputRef} value={input} onChange={e=>setInput(e.target.value)} onKeyDown={onKey}
+              placeholder="Ask a question…" rows={1}
+              style={{flex:1,background:'#1C1C2E',border:'1px solid #2D2D4A',borderRadius:12,padding:'8px 12px',color:'#F0F0FF',fontSize:12,outline:'none',resize:'none',lineHeight:1.4,maxHeight:80,overflow:'auto'}}/>
+            <button onClick={send} disabled={!input.trim()||loading}
+              style={{width:34,height:34,borderRadius:'50%',background:input.trim()&&!loading?'linear-gradient(135deg,#6C63FF,#5A52E0)':'#2D2D4A',border:'none',cursor:input.trim()&&!loading?'pointer':'default',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0,transition:'all .2s'}}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      )}
+      {/* Floating button */}
+      <button onClick={()=>setOpen(o=>!o)}
+        style={{width:54,height:54,borderRadius:'50%',background:'linear-gradient(135deg,#6C63FF,#4ECDC4)',border:'none',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',boxShadow:'0 4px 20px rgba(108,99,255,.5)',fontSize:22,transition:'transform .2s',transform:open?'rotate(0deg)':'rotate(0deg)'}}
+        onMouseOver={e=>e.currentTarget.style.transform='scale(1.1)'}
+        onMouseOut={e=>e.currentTarget.style.transform='scale(1)'}>
+        {open?'×':'🤖'}
+      </button>
+    </div>
+  );
+}
+
 function App(){
   const[stage,setStage]=useState('loading');
   const[board,setBoard]=useState(null);const[recipient,setRecipient]=useState(null);const[ratings,setRatings]=useState({});const[error,setError]=useState('');
@@ -883,7 +992,204 @@ function App(){
   if(stage==='identify')return <IdentifyGate board={board} knownName={board.recipient_name||''} knownEmail={board.recipient_email||''} onIdentified={(rec)=>{setRecipient(rec);localStorage.setItem(`df_rec_${TOKEN}`,JSON.stringify(rec));const hasRatings=localStorage.getItem(`df_ratings_${TOKEN}`);const introSeen=sessionStorage.getItem(`df_intro_${TOKEN}`);if(board.intro_video_url&&!introSeen){setStage('intro');}else if(hasRatings){setRatings(JSON.parse(hasRatings));setStage('board');}else{setStage('trafficlight');}}}/>;
   if(stage==='intro')return <IntroScreen board={board} recipient={recipient} onContinue={()=>{sessionStorage.setItem(`df_intro_${TOKEN}`,'1');const cachedRatings=localStorage.getItem(`df_ratings_${TOKEN}`);if(cachedRatings){setRatings(JSON.parse(cachedRatings));setStage('board');}else setStage('trafficlight');}}/>;
   if(stage==='trafficlight')return <TrafficLightPicker board={board} recipient={recipient} onDone={r=>{setRatings(r);localStorage.setItem(`df_ratings_${TOKEN}`,JSON.stringify(r));setStage('board');}}/>;
-  return <BoardView board={board} recipient={recipient} ratings={ratings}/>;
+  return(
+    <>
+      <BoardView board={board} recipient={recipient} ratings={ratings}/>
+      <DemoAgent board={board} recipient={recipient}/>
+      <TourLauncher recipientId={recipient?.id} recipient={recipient}/>
+    </>
+  );
+}
+
+// ── TOUR VIEWER ───────────────────────────────────────────────────────────────
+// Replace {{name}}, {{company}}, {{role}} with recipient data
+function injectVars(text,recipient){
+  if(!text)return text;
+  return text
+    .replace(/\{\{name\}\}/gi,recipient?.name||'there')
+    .replace(/\{\{first_name\}\}/gi,(recipient?.name||'').split(' ')[0]||'there')
+    .replace(/\{\{company\}\}/gi,recipient?.company||recipient?.prospect_org||'your team')
+    .replace(/\{\{role\}\}/gi,recipient?.role||'');
+}
+
+function TourViewer({tour,sessionId,recipientId,recipient,onClose}){
+  const[step,setStep]=useState(0);const[activeHs,setActiveHs]=useState(null);
+  const[showLeadCapture,setShowLeadCapture]=useState(false);
+  const[leadEmail,setLeadEmail]=useState('');const[leadName,setLeadName]=useState(recipient?.name||'');const[leadCompany,setLeadCompany]=useState(recipient?.company||'');
+  const[leadSent,setLeadSent]=useState(false);const[leadSending,setLeadSending]=useState(false);
+  const steps=tour.steps||[];
+  const current=steps[step];
+
+  function trackEvent(type,idx){
+    fetch(`/api/share/${TOKEN}/tour-event`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({eventType:type,stepIndex:idx,tourId:tour.id,sessionId,recipientId})}).catch(()=>{});
+  }
+
+  useEffect(()=>{trackEvent('tour_start',0);},[]);
+
+  function goStep(n){
+    setActiveHs(null);
+    setStep(n);
+    trackEvent('tour_step',n);
+  }
+
+  async function captureLeadAndClose(){
+    if(!leadEmail){onClose();return;}
+    setLeadSending(true);
+    await fetch(`/api/share/${TOKEN}/tour-lead`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:leadName,email:leadEmail,company:leadCompany,tourId:tour.id,sessionId})}).catch(()=>{});
+    setLeadSent(true);setLeadSending(false);
+    setTimeout(onClose,1800);
+  }
+
+  function goNext(){
+    if(step<steps.length-1){goStep(step+1);}
+    else{
+      trackEvent('tour_complete',step);
+      // Show lead capture if no recipient email
+      if(!recipient?.email&&!leadSent){setShowLeadCapture(true);}
+      else{onClose();}
+    }
+  }
+  function goPrev(){if(step>0)goStep(step-1);}
+
+  if(!current)return null;
+  const hotspots=current.hotspots||[];
+
+  // Lead capture overlay (shown when anon user finishes tour)
+  if(showLeadCapture){
+    return(
+      <div style={{position:'fixed',inset:0,background:'rgba(8,8,15,.97)',zIndex:1001,display:'flex',alignItems:'center',justifyContent:'center'}}>
+        <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:16,padding:'36px 32px',maxWidth:360,width:'100%',textAlign:'center',animation:'fadeUp .3s ease'}}>
+          {leadSent?(
+            <>
+              <div style={{fontSize:36,marginBottom:12}}>✅</div>
+              <div style={{fontSize:16,fontWeight:700,marginBottom:6}}>Thanks! We'll be in touch.</div>
+              <div style={{color:C.muted,fontSize:12}}>Closing tour…</div>
+            </>
+          ):(
+            <>
+              <div style={{fontSize:32,marginBottom:12}}>🎉</div>
+              <div style={{fontSize:18,fontWeight:700,marginBottom:8}}>You finished the tour!</div>
+              <div style={{color:C.muted,fontSize:13,marginBottom:24,lineHeight:1.5}}>Want to learn more? Drop your email and we'll reach out.</div>
+              <div style={{display:'flex',flexDirection:'column',gap:10,marginBottom:16}}>
+                <input value={leadName} onChange={e=>setLeadName(e.target.value)} placeholder='Your name'
+                  style={{background:C.surf,border:`1px solid ${C.border}`,borderRadius:9,padding:'10px 14px',color:C.text,fontSize:13,outline:'none',textAlign:'left'}}/>
+                <input value={leadEmail} onChange={e=>setLeadEmail(e.target.value)} placeholder='Work email *' type='email'
+                  style={{background:C.surf,border:`1px solid ${C.border}`,borderRadius:9,padding:'10px 14px',color:C.text,fontSize:13,outline:'none',textAlign:'left'}}/>
+                <input value={leadCompany} onChange={e=>setLeadCompany(e.target.value)} placeholder='Company'
+                  style={{background:C.surf,border:`1px solid ${C.border}`,borderRadius:9,padding:'10px 14px',color:C.text,fontSize:13,outline:'none',textAlign:'left'}}/>
+              </div>
+              <button onClick={captureLeadAndClose} disabled={leadSending||!leadEmail}
+                style={{width:'100%',padding:'12px',borderRadius:10,background:C.accent,color:'#fff',fontWeight:700,fontSize:14,cursor:leadEmail?'pointer':'not-allowed',border:'none',opacity:leadEmail?1:.5}}>
+                {leadSending?'Sending…':'Get in touch →'}
+              </button>
+              <button onClick={onClose} style={{background:'none',border:'none',color:C.muted,cursor:'pointer',fontSize:12,marginTop:12,display:'block',width:'100%'}}>No thanks, skip</button>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return(
+    <div style={{position:'fixed',inset:0,background:'rgba(8,8,15,.95)',zIndex:1000,display:'flex',flexDirection:'column',animation:'fadeUp .3s ease'}}>
+      {/* Header */}
+      <div style={{display:'flex',alignItems:'center',gap:12,padding:'14px 20px',borderBottom:`1px solid ${C.border}`,flexShrink:0}}>
+        <div style={{width:28,height:28,borderRadius:'50%',background:`${C.accent}22`,border:`1.5px solid ${C.accent}44`,display:'flex',alignItems:'center',justifyContent:'center',fontSize:12}}>🗺</div>
+        <div style={{flex:1}}>
+          <div style={{fontWeight:700,fontSize:14}}>{injectVars(tour.title,recipient)}</div>
+          <div style={{fontSize:11,color:C.muted}}>Step {step+1} of {steps.length}</div>
+        </div>
+        <div style={{display:'flex',gap:5,alignItems:'center'}}>
+          {steps.map((_,i)=>(
+            <div key={i} onClick={()=>goStep(i)} style={{width:i===step?20:7,height:7,borderRadius:4,background:i===step?C.accent:i<step?`${C.accent}55`:C.border,cursor:'pointer',transition:'all .25s'}}/>
+          ))}
+        </div>
+        <button onClick={onClose} style={{background:'none',border:`1px solid ${C.border}`,borderRadius:8,color:C.muted,cursor:'pointer',fontSize:12,padding:'5px 12px'}}>✕ Close</button>
+      </div>
+
+      {/* Content */}
+      <div style={{flex:1,display:'flex',overflow:'hidden',gap:0}}>
+        {/* Screenshot area */}
+        <div style={{flex:1,position:'relative',overflow:'hidden',display:'flex',alignItems:'center',justifyContent:'center',padding:20}}>
+          <div style={{position:'relative',maxWidth:'100%',maxHeight:'100%'}}>
+            <img src={current.image_url} alt={injectVars(current.title,recipient)||`Step ${step+1}`}
+              style={{maxWidth:'100%',maxHeight:'calc(100vh - 200px)',objectFit:'contain',borderRadius:12,display:'block',boxShadow:'0 20px 60px rgba(0,0,0,.7)'}}/>
+            {hotspots.map((hs,hi)=>(
+              <div key={hs.id} style={{position:'absolute',left:`${hs.x}%`,top:`${hs.y}%`,transform:'translate(-50%,-50%)',zIndex:10}}>
+                <div onClick={()=>setActiveHs(activeHs===hs.id?null:hs.id)}
+                  style={{width:28,height:28,borderRadius:'50%',background:activeHs===hs.id?C.accent:`${C.accent}cc`,color:'#fff',display:'flex',alignItems:'center',justifyContent:'center',fontSize:12,fontWeight:700,cursor:'pointer',boxShadow:`0 0 0 4px ${C.accent}44`,animation:'pulse 2s infinite',transition:'all .2s'}}>
+                  {hi+1}
+                </div>
+                {activeHs===hs.id&&hs.tooltip&&(
+                  <div style={{position:'absolute',bottom:'calc(100% + 8px)',left:'50%',transform:'translateX(-50%)',background:C.card,border:`1px solid ${C.border}`,borderRadius:8,padding:'8px 12px',fontSize:12,color:C.text,boxShadow:'0 8px 24px rgba(0,0,0,.5)',maxWidth:220,whiteSpace:'normal',lineHeight:1.4,zIndex:20}}>
+                    {injectVars(hs.tooltip,recipient)}
+                    <div style={{position:'absolute',top:'100%',left:'50%',transform:'translateX(-50%)',width:0,height:0,borderLeft:'6px solid transparent',borderRight:'6px solid transparent',borderTop:`6px solid ${C.border}`}}/>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Right panel */}
+        <div style={{width:280,borderLeft:`1px solid ${C.border}`,padding:'24px 20px',overflowY:'auto',flexShrink:0,display:'flex',flexDirection:'column',gap:16}}>
+          <div>
+            <div style={{fontSize:10,color:C.muted,fontWeight:600,textTransform:'uppercase',letterSpacing:'.08em',marginBottom:6}}>Step {step+1}</div>
+            {current.title&&<div style={{fontSize:16,fontWeight:700,lineHeight:1.3,marginBottom:8}}>{injectVars(current.title,recipient)}</div>}
+            {current.description&&<div style={{fontSize:13,color:C.mutedL,lineHeight:1.6}}>{injectVars(current.description,recipient)}</div>}
+          </div>
+          {hotspots.length>0&&(
+            <div style={{display:'flex',flexDirection:'column',gap:8}}>
+              <div style={{fontSize:10,color:C.muted,fontWeight:600,textTransform:'uppercase',letterSpacing:'.08em'}}>Callouts</div>
+              {hotspots.map((hs,hi)=>(
+                <div key={hs.id} onClick={()=>setActiveHs(activeHs===hs.id?null:hs.id)}
+                  style={{display:'flex',gap:10,alignItems:'flex-start',cursor:'pointer',padding:'8px 10px',borderRadius:8,background:activeHs===hs.id?`${C.accent}18`:C.card,border:`1px solid ${activeHs===hs.id?C.accent:C.border}`,transition:'all .15s'}}>
+                  <div style={{width:20,height:20,borderRadius:'50%',background:C.accent,color:'#fff',display:'flex',alignItems:'center',justifyContent:'center',fontSize:10,fontWeight:700,flexShrink:0}}>{hi+1}</div>
+                  <div style={{fontSize:12,color:C.text,lineHeight:1.4,flex:1}}>{injectVars(hs.tooltip,recipient)||`Point ${hi+1}`}</div>
+                </div>
+              ))}
+            </div>
+          )}
+          <div style={{marginTop:'auto',display:'flex',flexDirection:'column',gap:8}}>
+            <button onClick={goNext}
+              style={{width:'100%',padding:'12px',borderRadius:10,background:C.accent,color:'#fff',fontWeight:700,fontSize:13,cursor:'pointer',border:'none',outline:'none'}}>
+              {step<steps.length-1?`Next → Step ${step+2}`:'✓ Finish Tour'}
+            </button>
+            {step>0&&<button onClick={goPrev}
+              style={{width:'100%',padding:'10px',borderRadius:10,background:'transparent',color:C.muted,fontWeight:600,fontSize:12,cursor:'pointer',border:`1px solid ${C.border}`}}>
+              ← Back
+            </button>}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── TOUR LAUNCH BUTTON ────────────────────────────────────────────────────────
+function TourLauncher({recipientId,recipient}){
+  const[tours,setTours]=useState([]);const[active,setActive]=useState(null);const[loaded,setLoaded]=useState(false);
+  const sessionId=useRef(`tour_${Date.now()}_${Math.random().toString(36).slice(2)}`);
+
+  useEffect(()=>{
+    fetch(`/api/share/${TOKEN}/tours`).then(r=>r.json()).then(d=>{
+      if(Array.isArray(d)&&d.length>0){setTours(d);setLoaded(true);}
+    }).catch(()=>{});
+  },[]);
+
+  if(!loaded||tours.length===0)return null;
+
+  return(
+    <>
+      {!active&&(
+        <button onClick={()=>setActive(tours[0])}
+          style={{position:'fixed',bottom:88,right:20,zIndex:100,background:`linear-gradient(135deg,${C.accent},#8B5CF6)`,color:'#fff',border:'none',borderRadius:14,padding:'10px 16px',cursor:'pointer',boxShadow:'0 4px 20px rgba(108,99,255,.5)',fontWeight:700,fontSize:12,display:'flex',alignItems:'center',gap:7,animation:'fadeUp .4s ease'}}>
+          <span style={{fontSize:18}}>🗺</span> Take a Product Tour
+        </button>
+      )}
+      {active&&<TourViewer tour={active} sessionId={sessionId.current} recipientId={recipientId} recipient={recipient} onClose={()=>setActive(null)}/>}
+    </>
+  );
 }
 
 ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
