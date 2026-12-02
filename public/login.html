@@ -12,14 +12,15 @@
       --bg: #08080F;
       --card: #12121E;
       --border: #1E1E30;
+      --border-light: #2A2A42;
       --text: #F1F0FF;
       --text-muted: #A1A1B5;
       --text-dim: #6B6B80;
       --accent: #7C3AED;
       --accent-light: #A78BFA;
       --accent-glow: rgba(124, 58, 237, 0.35);
-      --success: #34D399;
       --error: #F87171;
+      --success: #34D399;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -34,80 +35,71 @@
       -webkit-font-smoothing: antialiased;
     }
 
-    a { color: inherit; text-decoration: none; }
-
-    /* Background glow */
-    .bg-glow {
+    body::before {
+      content: '';
       position: fixed;
       top: -20%;
       left: 50%;
       transform: translateX(-50%);
       width: 800px;
       height: 600px;
-      background: radial-gradient(ellipse, rgba(124, 58, 237, 0.15) 0%, transparent 70%);
+      background: radial-gradient(ellipse, rgba(124, 58, 237, 0.18) 0%, transparent 70%);
       pointer-events: none;
       z-index: 0;
     }
 
-    /* Top bar */
     .topbar {
       position: relative;
-      z-index: 10;
+      z-index: 2;
       display: flex;
       align-items: center;
       justify-content: space-between;
       padding: 20px 28px;
-      max-width: 1100px;
-      margin: 0 auto;
-      width: 100%;
     }
 
-    .logo {
+    .brand {
       display: flex;
       align-items: center;
       gap: 10px;
-      font-weight: 800;
-      font-size: 17px;
-      letter-spacing: -0.02em;
+      font-weight: 700;
+      font-size: 16px;
+      color: var(--text);
+      text-decoration: none;
     }
 
-    .logo-icon {
+    .brand-icon {
       width: 32px;
       height: 32px;
-      border-radius: 8px;
+      border-radius: 9px;
       background: linear-gradient(135deg, #8B5CF6, #6D28D9);
       display: flex;
       align-items: center;
       justify-content: center;
-      box-shadow: 0 0 20px var(--accent-glow);
+      box-shadow: 0 4px 16px -4px var(--accent-glow);
     }
 
-    .logo-icon svg {
-      width: 13px;
-      height: 13px;
+    .brand-icon svg {
+      width: 14px;
+      height: 14px;
       fill: white;
     }
 
     .back-link {
       font-size: 13px;
       color: var(--text-muted);
-      font-weight: 500;
-      display: flex;
-      align-items: center;
-      gap: 6px;
+      text-decoration: none;
       transition: color 0.15s;
     }
     .back-link:hover { color: var(--text); }
 
-    /* Main */
     .main {
+      position: relative;
+      z-index: 1;
       flex: 1;
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 20px;
-      position: relative;
-      z-index: 1;
+      padding: 24px 16px 48px;
     }
 
     .card {
@@ -116,32 +108,30 @@
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 18px;
-      padding: 36px 32px;
-      box-shadow: 0 20px 60px -20px rgba(0,0,0,0.6);
+      padding: 36px 32px 32px;
+      box-shadow: 0 24px 64px -24px rgba(0,0,0,0.6);
     }
 
-    .card-header {
-      text-align: center;
-      margin-bottom: 28px;
-    }
-
-    .card-header h1 {
+    .card h1 {
       font-size: 22px;
       font-weight: 800;
       letter-spacing: -0.02em;
+      text-align: center;
       margin-bottom: 6px;
     }
 
-    .card-header p {
-      font-size: 14px;
+    .card .subtitle {
+      text-align: center;
+      font-size: 13.5px;
       color: var(--text-muted);
+      margin-bottom: 28px;
     }
 
     .tabs {
       display: flex;
       background: #0A0A14;
       border-radius: 10px;
-      padding: 4px;
+      padding: 3px;
       margin-bottom: 24px;
       border: 1px solid var(--border);
     }
@@ -152,70 +142,73 @@
       padding: 9px 12px;
       font-size: 13px;
       font-weight: 600;
+      color: var(--text-muted);
       border-radius: 8px;
       cursor: pointer;
-      color: var(--text-muted);
-      transition: all 0.15s;
       border: none;
       background: transparent;
+      transition: all 0.15s;
+      font-family: inherit;
     }
 
     .tab.active {
       background: var(--accent);
       color: white;
-      box-shadow: 0 2px 12px rgba(124, 58, 237, 0.35);
+      box-shadow: 0 2px 10px -2px var(--accent-glow);
     }
 
     .form-group {
       margin-bottom: 16px;
     }
 
-    .form-group label {
+    label {
       display: block;
-      font-size: 12px;
+      font-size: 12.5px;
       font-weight: 600;
       color: var(--text-muted);
       margin-bottom: 6px;
     }
 
-    .form-group input {
+    input {
       width: 100%;
+      padding: 11px 14px;
       background: #0A0A14;
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 12px 14px;
       color: var(--text);
       font-size: 14px;
+      font-family: inherit;
       outline: none;
       transition: border-color 0.15s, box-shadow 0.15s;
     }
 
-    .form-group input:focus {
+    input::placeholder { color: var(--text-dim); }
+
+    input:focus {
       border-color: var(--accent);
-      box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.2);
+      box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.15);
     }
 
-    .form-group input::placeholder {
-      color: var(--text-dim);
+    .forgot {
+      display: block;
+      text-align: right;
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: -8px;
+      margin-bottom: 20px;
+      text-decoration: none;
     }
-
-    .error-msg {
-      font-size: 13px;
-      color: var(--error);
-      margin-bottom: 12px;
-      display: none;
-    }
-
-    .error-msg.show { display: block; }
+    .forgot:hover { color: var(--accent-light); }
 
     .btn {
       width: 100%;
-      padding: 13px 18px;
-      border-radius: 11px;
+      padding: 12px 16px;
+      border: none;
+      border-radius: 10px;
       font-size: 14px;
       font-weight: 600;
+      font-family: inherit;
       cursor: pointer;
-      border: none;
       transition: all 0.18s;
       display: flex;
       align-items: center;
@@ -227,71 +220,58 @@
       background: linear-gradient(135deg, #8B5CF6, #7C3AED);
       color: white;
       box-shadow: 0 4px 20px -4px var(--accent-glow);
-      margin-top: 8px;
     }
 
-    .btn-primary:hover {
+    .btn-primary:hover:not(:disabled) {
       filter: brightness(1.08);
       transform: translateY(-1px);
-      box-shadow: 0 8px 28px -4px var(--accent-glow);
     }
 
     .btn-primary:disabled {
-      opacity: 0.6;
+      opacity: 0.65;
       cursor: not-allowed;
       transform: none;
     }
 
-    .divider {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      margin: 20px 0;
-      color: var(--text-dim);
-      font-size: 12px;
-    }
-
-    .divider::before,
-    .divider::after {
-      content: '';
-      flex: 1;
-      height: 1px;
-      background: var(--border);
-    }
-
-    .footer-links {
+    .footer-text {
       text-align: center;
-      margin-top: 20px;
       font-size: 13px;
       color: var(--text-muted);
+      margin-top: 22px;
     }
 
-    .footer-links a {
+    .footer-text a {
       color: var(--accent-light);
+      text-decoration: none;
       font-weight: 600;
     }
+    .footer-text a:hover { text-decoration: underline; }
 
-    .footer-links a:hover {
-      text-decoration: underline;
+    .alert {
+      padding: 10px 14px;
+      border-radius: 9px;
+      font-size: 13px;
+      margin-bottom: 18px;
+      display: none;
     }
 
-    .forgot {
-      text-align: right;
-      margin-top: -8px;
-      margin-bottom: 16px;
+    .alert.error {
+      background: rgba(248, 113, 113, 0.1);
+      color: var(--error);
+      border: 1px solid rgba(248, 113, 113, 0.25);
     }
 
-    .forgot a {
-      font-size: 12px;
-      color: var(--text-muted);
+    .alert.success {
+      background: rgba(52, 211, 153, 0.1);
+      color: var(--success);
+      border: 1px solid rgba(52, 211, 153, 0.25);
     }
-    .forgot a:hover { color: var(--accent-light); }
 
-    .hidden { display: none !important; }
+    .alert.show { display: block; }
 
     .spinner {
-      width: 18px;
-      height: 18px;
+      width: 16px;
+      height: 16px;
       border: 2px solid rgba(255,255,255,0.3);
       border-top-color: white;
       border-radius: 50%;
@@ -302,18 +282,23 @@
       to { transform: rotate(360deg); }
     }
 
+    .name-row {
+      display: none;
+      gap: 12px;
+    }
+    .name-row.show { display: flex; }
+    .name-row .form-group { flex: 1; margin-bottom: 16px; }
+
     @media (max-width: 480px) {
-      .card { padding: 28px 22px; }
-      .topbar { padding: 16px 20px; }
+      .card { padding: 28px 20px 24px; }
+      .topbar { padding: 16px 18px; }
     }
   </style>
 </head>
 <body>
-  <div class="bg-glow"></div>
-
   <div class="topbar">
-    <a href="/" class="logo">
-      <div class="logo-icon">
+    <a href="/" class="brand">
+      <div class="brand-icon">
         <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
       </div>
       DemoFlow
@@ -323,152 +308,202 @@
 
   <div class="main">
     <div class="card">
-      <div class="card-header">
-        <h1 id="cardTitle">Welcome back</h1>
-        <p id="cardSubtitle">Sign in to your DemoFlow account</p>
-      </div>
+      <h1 id="title">Welcome back</h1>
+      <p class="subtitle" id="subtitle">Sign in to your DemoFlow account</p>
 
       <div class="tabs">
-        <button class="tab active" data-tab="login" onclick="switchTab('login')">Sign in</button>
-        <button class="tab" data-tab="signup" onclick="switchTab('signup')">Create account</button>
+        <button class="tab active" id="tab-signin" type="button">Sign in</button>
+        <button class="tab" id="tab-signup" type="button">Create account</button>
       </div>
 
-      <div id="errorMsg" class="error-msg"></div>
+      <div class="alert error" id="error-alert"></div>
+      <div class="alert success" id="success-alert"></div>
 
-      <!-- LOGIN FORM -->
-      <form id="loginForm" onsubmit="handleLogin(event)">
+      <form id="auth-form" autocomplete="on">
+        <div class="name-row" id="name-row">
+          <div class="form-group">
+            <label for="name">Full name</label>
+            <input type="text" id="name" name="name" placeholder="Sarah Chen" autocomplete="name" />
+          </div>
+        </div>
+
         <div class="form-group">
-          <label>Work Email</label>
-          <input type="email" id="loginEmail" placeholder="you@company.com" required autocomplete="email" />
+          <label for="email">Work Email</label>
+          <input
+            type="email"
+            id="email"
+            name="email"
+            placeholder="you@company.com"
+            autocomplete="email"
+            required
+          />
         </div>
+
         <div class="form-group">
-          <label>Password</label>
-          <input type="password" id="loginPassword" placeholder="••••••••" required autocomplete="current-password" />
+          <label for="password">Password</label>
+          <input
+            type="password"
+            id="password"
+            name="password"
+            placeholder="••••••••"
+            autocomplete="current-password"
+            required
+            minlength="6"
+          />
         </div>
-        <div class="forgot">
-          <a href="#" onclick="alert('Password reset coming soon'); return false;">Forgot password?</a>
-        </div>
-        <button type="submit" class="btn btn-primary" id="loginBtn">
-          <span>Sign in →</span>
+
+        <a href="#" class="forgot" id="forgot-link" onclick="return false;">Forgot password?</a>
+
+        <button type="submit" class="btn btn-primary" id="submit-btn">
+          <span id="btn-text">Sign in →</span>
+          <span class="spinner" id="btn-spinner" style="display:none;"></span>
         </button>
       </form>
 
-      <!-- SIGNUP FORM -->
-      <form id="signupForm" class="hidden" onsubmit="handleSignup(event)">
-        <div class="form-group">
-          <label>Full Name</label>
-          <input type="text" id="signupName" placeholder="Jane Smith" required />
-        </div>
-        <div class="form-group">
-          <label>Work Email</label>
-          <input type="email" id="signupEmail" placeholder="you@company.com" required autocomplete="email" />
-        </div>
-        <div class="form-group">
-          <label>Company Name</label>
-          <input type="text" id="signupOrg" placeholder="Acme Inc" required />
-        </div>
-        <div class="form-group">
-          <label>Password</label>
-          <input type="password" id="signupPassword" placeholder="Min. 8 characters" required minlength="8" autocomplete="new-password" />
-        </div>
-        <button type="submit" class="btn btn-primary" id="signupBtn">
-          <span>Create free account →</span>
-        </button>
-      </form>
-
-      <div class="footer-links" id="footerText">
-        Don’t have an account? <a href="#" onclick="switchTab('signup'); return false;">Start for free</a>
-      </div>
+      <p class="footer-text" id="footer-text">
+        Don’t have an account? <a href="#" id="switch-link">Start for free</a>
+      </p>
     </div>
   </div>
 
   <script>
-    function switchTab(tab) {
-      const isLogin = tab === 'login';
-      document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
-      document.getElementById('loginForm').classList.toggle('hidden', !isLogin);
-      document.getElementById('signupForm').classList.toggle('hidden', isLogin);
-      document.getElementById('cardTitle').textContent = isLogin ? 'Welcome back' : 'Create your account';
-      document.getElementById('cardSubtitle').textContent = isLogin ? 'Sign in to your DemoFlow account' : 'Start building interactive demos for free';
-      document.getElementById('footerText').innerHTML = isLogin
-        ? `Don’t have an account? <a href="#" onclick="switchTab('signup'); return false;">Start for free</a>`
-        : `Already have an account? <a href="#" onclick="switchTab('login'); return false;">Sign in</a>`;
-      document.getElementById('errorMsg').classList.remove('show');
-    }
+    (function () {
+      let mode = 'signin';
 
-    function showError(msg) {
-      const el = document.getElementById('errorMsg');
-      el.textContent = msg;
-      el.classList.add('show');
-    }
+      const tabSignin = document.getElementById('tab-signin');
+      const tabSignup = document.getElementById('tab-signup');
+      const title = document.getElementById('title');
+      const subtitle = document.getElementById('subtitle');
+      const nameRow = document.getElementById('name-row');
+      const forgotLink = document.getElementById('forgot-link');
+      const submitBtn = document.getElementById('submit-btn');
+      const btnText = document.getElementById('btn-text');
+      const btnSpinner = document.getElementById('btn-spinner');
+      const footerText = document.getElementById('footer-text');
+      const form = document.getElementById('auth-form');
+      const errorAlert = document.getElementById('error-alert');
+      const successAlert = document.getElementById('success-alert');
+      const passwordInput = document.getElementById('password');
 
-    function setLoading(btnId, loading) {
-      const btn = document.getElementById(btnId);
-      if (loading) {
-        btn.disabled = true;
-        btn.innerHTML = '<div class="spinner"></div>';
-      } else {
-        btn.disabled = false;
-        btn.innerHTML = btnId === 'loginBtn' ? '<span>Sign in →</span>' : '<span>Create free account →</span>';
+      function setMode(next) {
+        mode = next;
+        hideAlerts();
+
+        if (mode === 'signin') {
+          tabSignin.classList.add('active');
+          tabSignup.classList.remove('active');
+          title.textContent = 'Welcome back';
+          subtitle.textContent = 'Sign in to your DemoFlow account';
+          nameRow.classList.remove('show');
+          forgotLink.style.display = 'block';
+          btnText.textContent = 'Sign in →';
+          passwordInput.autocomplete = 'current-password';
+          footerText.innerHTML = 'Don’t have an account? <a href="#" id="switch-link">Start for free</a>';
+        } else {
+          tabSignup.classList.add('active');
+          tabSignin.classList.remove('active');
+          title.textContent = 'Create your account';
+          subtitle.textContent = 'Start sending personalized demos in minutes';
+          nameRow.classList.add('show');
+          forgotLink.style.display = 'none';
+          btnText.textContent = 'Create account →';
+          passwordInput.autocomplete = 'new-password';
+          footerText.innerHTML = 'Already have an account? <a href="#" id="switch-link">Sign in</a>';
+        }
+
+        document.getElementById('switch-link').onclick = function (e) {
+          e.preventDefault();
+          setMode(mode === 'signin' ? 'signup' : 'signin');
+        };
       }
-    }
 
-    async function handleLogin(e) {
-      e.preventDefault();
-      setLoading('loginBtn', true);
-      document.getElementById('errorMsg').classList.remove('show');
+      tabSignin.onclick = function () { setMode('signin'); };
+      tabSignup.onclick = function () { setMode('signup'); };
+      document.getElementById('switch-link').onclick = function (e) {
+        e.preventDefault();
+        setMode(mode === 'signin' ? 'signup' : 'signin');
+      };
 
-      try {
-        const res = await fetch('/api/auth/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            email: document.getElementById('loginEmail').value.trim(),
-            password: document.getElementById('loginPassword').value
-          })
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Login failed');
-
-        localStorage.setItem('df_token', data.token);
-        window.location.href = '/app';
-      } catch (err) {
-        showError(err.message || 'Invalid email or password');
-        setLoading('loginBtn', false);
+      function hideAlerts() {
+        errorAlert.classList.remove('show');
+        successAlert.classList.remove('show');
       }
-    }
 
-    async function handleSignup(e) {
-      e.preventDefault();
-      setLoading('signupBtn', true);
-      document.getElementById('errorMsg').classList.remove('show');
-
-      try {
-        const res = await fetch('/api/auth/signup', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            fullName: document.getElementById('signupName').value.trim(),
-            email: document.getElementById('signupEmail').value.trim(),
-            orgName: document.getElementById('signupOrg').value.trim(),
-            password: document.getElementById('signupPassword').value
-          })
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Signup failed');
-
-        localStorage.setItem('df_token', data.token);
-        window.location.href = '/app';
-      } catch (err) {
-        showError(err.message || 'Could not create account');
-        setLoading('signupBtn', false);
+      function showError(msg) {
+        successAlert.classList.remove('show');
+        errorAlert.textContent = msg;
+        errorAlert.classList.add('show');
       }
-    }
 
-    // If already logged in, redirect
-    if (localStorage.getItem('df_token')) {
-      window.location.href = '/app';
-    }
+      function showSuccess(msg) {
+        errorAlert.classList.remove('show');
+        successAlert.textContent = msg;
+        successAlert.classList.add('show');
+      }
+
+      function setLoading(loading) {
+        submitBtn.disabled = loading;
+        btnSpinner.style.display = loading ? 'inline-block' : 'none';
+        btnText.style.display = loading ? 'none' : 'inline';
+      }
+
+      form.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        hideAlerts();
+
+        const email = document.getElementById('email').value.trim();
+        const password = document.getElementById('password').value;
+        const name = document.getElementById('name').value.trim();
+
+        if (!email || !password) {
+          showError('Please fill in all required fields.');
+          return;
+        }
+
+        if (mode === 'signup' && !name) {
+          showError('Please enter your name.');
+          return;
+        }
+
+        setLoading(true);
+
+        try {
+          const endpoint = mode === 'signin' ? '/api/auth/login' : '/api/auth/register';
+          const body = mode === 'signin'
+            ? { email: email, password: password }
+            : { email: email, password: password, name: name };
+
+          const res = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+          });
+
+          const data = await res.json().catch(function () { return {}; });
+
+          if (!res.ok) {
+            throw new Error(data.error || data.message || 'Something went wrong. Please try again.');
+          }
+
+          if (data.token) {
+            localStorage.setItem('token', data.token);
+          }
+          if (data.user) {
+            localStorage.setItem('user', JSON.stringify(data.user));
+          }
+
+          showSuccess(mode === 'signin' ? 'Signed in! Redirecting…' : 'Account created! Redirecting…');
+
+          setTimeout(function () {
+            window.location.href = '/app';
+          }, 600);
+
+        } catch (err) {
+          showError(err.message || 'Network error. Please try again.');
+          setLoading(false);
+        }
+      });
+    })();
   </script>
 </body>
 </html>
