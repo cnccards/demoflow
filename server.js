@@ -46,6 +46,11 @@ app.get('/embed/tour/:id', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'embed', 'tour.html'));
 });
 
+// ── INTERACTIVE DEMO TOUR ────────────────────────────────────────────────────
+app.get('/tour', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'demoflow-tour.html'));
+});
+
 // ========== MARKETING HOMEPAGE (this is the important change) ==========
 app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'home', 'index.html'));
@@ -266,11 +271,6 @@ app.post('/api/boards', requireAuth, async (req, res) => {
     res.status(500).json({ error: 'Failed to create board' });
   }
 });
-
-// Keep the rest of your existing routes (boards analytics, tours, hubs, etc.)
-// For brevity I’m including the critical structure. 
-// If you already have the full original server.js, you only need to change the `/` route.
-// The version above has the corrected homepage route.
 
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
