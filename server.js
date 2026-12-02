@@ -671,11 +671,12 @@ app.post('/api/share/:token/event', async (req, res) => {
       const notifyPrefs = orgRow?.integrations?.emailNotifications || {};
       // Determine if this is first-ever play for this board (or first by this recipient)
       const totalPlays = await sql`SELECT COUNT(*) as c FROM video_events WHERE board_id = ${board.id} AND event_type = 'play'`;
-      const recipientPlays = recipientId ? await sql`SELECT COUNT(*) as c FROM video_events WHERE board_id = ${board.id} AND recipient_id = ${recipientId} AND event_type = 'play'` : [{c:'2'}];
+      const recipientPlays = recipientId ? await sql`SELECT COUNT(*) as c FROM video_events WHERE board_id = ${board.id} AND recipient_id = ${recipientId} AND event_type = 'play'` : [{c:'1'}];
       const isFirstEver = parseInt(totalPlays[0]?.c) <= 1;
       const isFirstByRecipient = parseInt(recipientPlays[0]?.c) <= 1;
       // Notify based on preferences: 'every' = every play, 'first_ever' = first open ever, 'first_recipient' (default) = first time each person views
       const shouldNotify = notifyPrefs.onView === 'every' || (notifyPrefs.onView === 'first_ever' && isFirstEver) || ((!notifyPrefs.onView || notifyPrefs.onView === 'first_recipient') && isFirstByRecipient);
+      console.log(`[notify] shouldNotify=${shouldNotify} isFirstEver=${isFirstEver} isFirstByRecipient=${isFirstByRecipient} recipientId=${recipientId} rep=${board.rep_email}`);
       if (shouldNotify) {
         const timeStr = new Date().toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
         sendEmail({
