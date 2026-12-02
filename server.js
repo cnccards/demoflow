@@ -91,6 +91,18 @@ app.get('/hub/:slug', (req, res) => {
 app.get('/embed/tour/:id', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'embed', 'tour.html'));
 });
+// Marketing homepage — serve before static so / doesn't fall through to index.html (the app)
+app.get('/', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'home', 'index.html'));
+});
+// /login routes to the authenticated app shell
+app.get('/login', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
+// /app also works as an entry point to the dashboard
+app.get('/app', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
 app.use(express.static(path.join(__dirname, 'public')));
 
 // ── AUTH MIDDLEWARE ───────────────────────────────────────────────────────────
