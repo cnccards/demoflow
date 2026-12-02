@@ -304,18 +304,23 @@
       border: 1px solid var(--border2);
       transform: rotate(45deg);
     }
+    /* tooltip above */
     .hs-tooltip.up { bottom: calc(100% + 10px); left: 50%; transform: translateX(-50%); }
     .hs-tooltip.up::before { bottom: -5px; left: calc(50% - 4px); border-top: none; border-left: none; }
+    /* tooltip below */
     .hs-tooltip.down { top: calc(100% + 10px); left: 50%; transform: translateX(-50%); }
     .hs-tooltip.down::before { top: -5px; left: calc(50% - 4px); border-bottom: none; border-right: none; }
+    /* tooltip right */
     .hs-tooltip.right { left: calc(100% + 10px); top: 50%; transform: translateY(-50%); }
     .hs-tooltip.right::before { left: -5px; top: calc(50% - 4px); border-top: none; border-right: none; }
+    /* tooltip left */
     .hs-tooltip.left { right: calc(100% + 10px); top: 50%; transform: translateY(-50%); }
     .hs-tooltip.left::before { right: -5px; top: calc(50% - 4px); border-bottom: none; border-left: none; }
     .hotspot.open .hs-tooltip { display: block; pointer-events: all; }
     .hs-tooltip strong { display: block; font-size: 12.5px; font-weight: 700; margin-bottom: 4px; }
     .hs-tooltip p { font-size: 11.5px; color: var(--muted); line-height: 1.55; }
 
+    /* make mockup-body relative so hotspots position correctly */
     .mockup-body { position: relative; }
 
     /* Step 1 — Tour Builder */
@@ -513,7 +518,7 @@
       border: 1.5px solid var(--border2); display: flex; align-items: center; justify-content: center;
     }
     .deal-check.done { background: var(--accent); border-color: var(--accent); }
-    .deal-check.done::after { content: '\2713'; font-size: 9px; color: white; }
+    .deal-check.done::after { content: '✓'; font-size: 9px; color: white; }
     .deal-task-info strong { display: block; font-size: 11px; }
     .deal-task-info span { font-size: 10px; color: var(--dim); }
     .deal-right { display: flex; flex-direction: column; gap: 8px; }
@@ -568,7 +573,7 @@
     .cta-layout a:hover { filter: brightness(1.1); transform: translateY(-1px); }
     .cta-checks { display: flex; gap: 18px; flex-wrap: wrap; justify-content: center; }
     .cta-check { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 5px; }
-    .cta-check::before { content: '\2713'; color: var(--green); font-weight: 700; }
+    .cta-check::before { content: '✓'; color: var(--green); font-weight: 700; }
   </style>
 </head>
 <body>
@@ -639,10 +644,14 @@
 
 <!-- TOUR SCREEN -->
 <div id="tour">
+  <!-- Progress Steps -->
   <div class="progress-bar-wrap">
     <div class="progress-steps" id="progress-steps"></div>
   </div>
+
+  <!-- Tour Body -->
   <div class="tour-body">
+    <!-- Left: Text -->
     <div class="tour-left">
       <div class="step-label" id="step-label">Step 1 of 6</div>
       <h2 id="step-title"></h2>
@@ -654,6 +663,8 @@
         <span class="step-counter" id="step-counter"></span>
       </div>
     </div>
+
+    <!-- Right: Mockup -->
     <div class="mockup-wrap">
       <div class="mockup-chrome">
         <div class="chrome-dots"><span></span><span></span><span></span></div>
@@ -663,6 +674,7 @@
 
         <!-- Step 1: Tour Builder -->
         <div class="m-step active" id="m-0">
+          <!-- Hotspots -->
           <div class="hotspot-layer">
             <div class="hotspot" style="top:52%;left:65%;" onclick="toggleHotspot(this)">
               <div class="hs-dot"><svg viewBox="0 0 24 24"><path d="M19 13H13v6h-2v-6H5v-2h6V5h2v6h6z"/></svg></div>
@@ -699,11 +711,26 @@
             </div>
             <div class="tb-main">
               <div style="font-size:11px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px;">FLOW STEPS</div>
-              <div class="tb-step-row"><div class="tb-step-num">1</div><div class="tb-step-info"><strong>Welcome Screen</strong><span>Personalized intro</span></div></div>
-              <div class="tb-step-row"><div class="tb-step-num" style="background:var(--accent2);">2</div><div class="tb-step-info"><strong>Problem Statement</strong><span>Identify pain points</span></div></div>
-              <div class="tb-step-row active-step"><div class="tb-step-num">3</div><div class="tb-step-info"><strong>Product Tour</strong><span>Interactive walkthrough</span></div></div>
-              <div class="tb-step-row"><div class="tb-step-num" style="background:var(--dim);">4</div><div class="tb-step-info"><strong>ROI Impact</strong><span>Show value &amp; outcomes</span></div></div>
-              <div class="tb-step-row"><div class="tb-step-num" style="background:var(--dim);">5</div><div class="tb-step-info"><strong>Next Steps</strong><span>CTA &amp; contact</span></div></div>
+              <div class="tb-step-row">
+                <div class="tb-step-num">1</div>
+                <div class="tb-step-info"><strong>Welcome Screen</strong><span>Personalized intro</span></div>
+              </div>
+              <div class="tb-step-row">
+                <div class="tb-step-num" style="background:var(--accent2);">2</div>
+                <div class="tb-step-info"><strong>Problem Statement</strong><span>Identify pain points</span></div>
+              </div>
+              <div class="tb-step-row active-step">
+                <div class="tb-step-num">3</div>
+                <div class="tb-step-info"><strong>Product Tour</strong><span>Interactive walkthrough</span></div>
+              </div>
+              <div class="tb-step-row">
+                <div class="tb-step-num" style="background:var(--dim);">4</div>
+                <div class="tb-step-info"><strong>ROI Impact</strong><span>Show value & outcomes</span></div>
+              </div>
+              <div class="tb-step-row">
+                <div class="tb-step-num" style="background:var(--dim);">5</div>
+                <div class="tb-step-info"><strong>Next Steps</strong><span>CTA &amp; contact</span></div>
+              </div>
               <div class="add-step">+ Add Step</div>
             </div>
             <div class="tb-panel">
@@ -712,7 +739,10 @@
               <div class="panel-label">Description</div>
               <textarea class="panel-textarea" readonly>Walk through the key features relevant to your use case.</textarea>
               <div class="panel-label">AI Assist</div>
-              <button class="ai-btn"><svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z"/></svg>Generate with AI</button>
+              <button class="ai-btn">
+                <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z"/></svg>
+                Generate with AI
+              </button>
             </div>
           </div>
         </div>
@@ -726,7 +756,7 @@
             </div>
             <div class="hotspot" style="top:52%;left:18%;" onclick="toggleHotspot(this)">
               <div class="hs-dot"><svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 14l-5-5 1.41-1.41L12 14.17l7.59-7.59L21 8l-9 9z"/></svg></div>
-              <div class="hs-tooltip right"><strong>Token Variables</strong><p>Insert {{first_name}} anywhere in your demo text. It swaps in the real value at view time.</p></div>
+              <div class="hs-tooltip right"><strong>Token Variables</strong><p>Insert <code style="font-family:monospace;color:var(--accent2);">{{first_name}}</code> anywhere in your demo text. It swaps in the real value at view time.</p></div>
             </div>
             <div class="hotspot" style="top:72%;left:60%;" onclick="toggleHotspot(this)">
               <div class="hs-dot"><svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z"/></svg></div>
@@ -736,18 +766,35 @@
           <div class="pers-layout">
             <div class="pers-header">
               <div class="prospect-avatar">SC</div>
-              <div class="prospect-info"><strong>Sarah Chen</strong><span>VP of Sales · Acme Corp</span></div>
+              <div class="prospect-info">
+                <strong>Sarah Chen</strong>
+                <span>VP of Sales · Acme Corp</span>
+              </div>
               <div style="margin-left:auto;font-size:11px;color:var(--green);font-weight:600;">✓ Loaded</div>
             </div>
             <div class="pers-fields">
-              <div class="pers-field"><label>Name</label><div class="val">Sarah Chen</div></div>
-              <div class="pers-field"><label>Company</label><div class="val">Acme Corp</div></div>
-              <div class="pers-field"><label>Industry</label><div class="val">SaaS / B2B</div></div>
-              <div class="pers-field"><label>Use Case</label><div class="val">Sales Enablement</div></div>
+              <div class="pers-field">
+                <label>Name</label>
+                <div class="val">Sarah Chen</div>
+              </div>
+              <div class="pers-field">
+                <label>Company</label>
+                <div class="val">Acme Corp</div>
+              </div>
+              <div class="pers-field">
+                <label>Industry</label>
+                <div class="val">SaaS / B2B</div>
+              </div>
+              <div class="pers-field">
+                <label>Use Case</label>
+                <div class="val">Sales Enablement</div>
+              </div>
             </div>
             <div class="pers-preview">
               <div class="preview-label">AI-Generated Preview</div>
-              <div class="preview-msg">Hi <span class="hi-name">Sarah</span>, this demo is built specifically for <strong>Acme Corp</strong>. We'll walk through how DemoFlow helps <strong>SaaS sales teams</strong> like yours reduce demo prep time and close deals faster.</div>
+              <div class="preview-msg">
+                Hi <span class="hi-name">Sarah</span>, this demo is built specifically for <strong>Acme Corp</strong>. We'll walk through how DemoFlow helps <strong>SaaS sales teams</strong> like yours reduce demo prep time and close deals faster.
+              </div>
             </div>
             <div style="display:flex;gap:6px;align-items:center;">
               <div class="token">{{first_name}}</div>
@@ -784,12 +831,47 @@
               </div>
             </div>
             <div class="share-options">
-              <div class="share-opt"><div class="share-opt-icon"><svg viewBox="0 0 24 24"><path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z"/></svg></div><div><strong>Send via Email</strong><span>Personalized outreach</span></div></div>
-              <div class="share-opt"><div class="share-opt-icon"><svg viewBox="0 0 24 24"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg></div><div><strong>Share to Slack</strong><span>Direct to their channel</span></div></div>
-              <div class="share-opt"><div class="share-opt-icon"><svg viewBox="0 0 24 24"><path d="M14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3m-2 16H5V5h7V3H5a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7h-2v7z"/></svg></div><div><strong>Embed on Site</strong><span>Add to any webpage</span></div></div>
-              <div class="share-opt"><div class="share-opt-icon"><svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z"/></svg></div><div><strong>Record Walkthrough</strong><span>Add your own voiceover</span></div></div>
+              <div class="share-opt">
+                <div class="share-opt-icon">
+                  <svg viewBox="0 0 24 24"><path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z"/></svg>
+                </div>
+                <div>
+                  <strong>Send via Email</strong>
+                  <span>Personalized outreach</span>
+                </div>
+              </div>
+              <div class="share-opt">
+                <div class="share-opt-icon">
+                  <svg viewBox="0 0 24 24"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>
+                </div>
+                <div>
+                  <strong>Share to Slack</strong>
+                  <span>Direct to their channel</span>
+                </div>
+              </div>
+              <div class="share-opt">
+                <div class="share-opt-icon">
+                  <svg viewBox="0 0 24 24"><path d="M14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3m-2 16H5V5h7V3H5a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7h-2v7z"/></svg>
+                </div>
+                <div>
+                  <strong>Embed on Site</strong>
+                  <span>Add to any webpage</span>
+                </div>
+              </div>
+              <div class="share-opt">
+                <div class="share-opt-icon">
+                  <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z"/></svg>
+                </div>
+                <div>
+                  <strong>Record Walkthrough</strong>
+                  <span>Add your own voiceover</span>
+                </div>
+              </div>
             </div>
-            <div class="embed-code"><span class="kw">&lt;iframe</span> src=<span class="str">"https://demoflow.com/embed/acme-corp"</span><br>&nbsp;&nbsp;width=<span class="str">"100%"</span> height=<span class="str">"600"</span> frameborder=<span class="str">"0"</span><span class="kw">&gt;&lt;/iframe&gt;</span></div>
+            <div class="embed-code">
+              <span class="kw">&lt;iframe</span> src=<span class="str">"https://demoflow.com/embed/acme-corp"</span><br>
+              &nbsp;&nbsp;width=<span class="str">"100%"</span> height=<span class="str">"600"</span> frameborder=<span class="str">"0"</span><span class="kw">&gt;&lt;/iframe&gt;</span>
+            </div>
           </div>
         </div>
 
@@ -817,9 +899,21 @@
             </div>
             <div class="viewers">
               <div style="font-size:11px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px;">RECENT VIEWERS</div>
-              <div class="viewer-row"><div class="viewer-av" style="background:linear-gradient(135deg,#8B5CF6,#4F46E5);">SC</div><div class="viewer-info"><strong>Sarah Chen</strong><span><span class="dot-live"></span>Viewing now · Step 3 of 5</span></div><div class="viewer-time" style="color:var(--green);">Live</div></div>
-              <div class="viewer-row"><div class="viewer-av" style="background:linear-gradient(135deg,#F59E0B,#D97706);">JL</div><div class="viewer-info"><strong>James Lee</strong><span>Completed · 8 min ago</span></div><div class="viewer-time">100%</div></div>
-              <div class="viewer-row"><div class="viewer-av" style="background:linear-gradient(135deg,#10B981,#059669);">AK</div><div class="viewer-info"><strong>Aisha Khan</strong><span>Completed · 2h ago</span></div><div class="viewer-time">94%</div></div>
+              <div class="viewer-row">
+                <div class="viewer-av" style="background:linear-gradient(135deg,#8B5CF6,#4F46E5);">SC</div>
+                <div class="viewer-info"><strong>Sarah Chen</strong><span><span class="dot-live"></span>Viewing now · Step 3 of 5</span></div>
+                <div class="viewer-time" style="color:var(--green);">Live</div>
+              </div>
+              <div class="viewer-row">
+                <div class="viewer-av" style="background:linear-gradient(135deg,#F59E0B,#D97706);">JL</div>
+                <div class="viewer-info"><strong>James Lee</strong><span>Completed · 8 min ago</span></div>
+                <div class="viewer-time">100%</div>
+              </div>
+              <div class="viewer-row">
+                <div class="viewer-av" style="background:linear-gradient(135deg,#10B981,#059669);">AK</div>
+                <div class="viewer-info"><strong>Aisha Khan</strong><span>Completed · 2h ago</span></div>
+                <div class="viewer-time">94%</div>
+              </div>
             </div>
             <div>
               <div style="font-size:11px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px;">TOP ENGAGED SECTIONS</div>
@@ -853,18 +947,45 @@
             <div class="deal-left">
               <div class="deal-title">Mutual Action Plan</div>
               <div style="font-size:10.5px;color:var(--dim);margin-bottom:6px;">6 of 10 tasks complete</div>
-              <div class="deal-task"><div class="deal-check done"></div><div class="deal-task-info"><strong>Discovery call</strong><span>May 10 · Sarah Kim</span></div></div>
-              <div class="deal-task"><div class="deal-check done"></div><div class="deal-task-info"><strong>Technical demo</strong><span>May 14 · Matt Brown</span></div></div>
-              <div class="deal-task"><div class="deal-check"></div><div class="deal-task-info"><strong>Stakeholder workshop</strong><span style="color:var(--amber);">May 21 · James Lee</span></div></div>
-              <div class="deal-task"><div class="deal-check"></div><div class="deal-task-info"><strong>ROI analysis delivered</strong><span>May 28 · Aisha Khan</span></div></div>
-              <div class="deal-task"><div class="deal-check"></div><div class="deal-task-info"><strong>Proposal review</strong><span>Jun 4 · Sarah Kim</span></div></div>
+              <div class="deal-task">
+                <div class="deal-check done"></div>
+                <div class="deal-task-info"><strong>Discovery call</strong><span>May 10 · Sarah Kim</span></div>
+              </div>
+              <div class="deal-task">
+                <div class="deal-check done"></div>
+                <div class="deal-task-info"><strong>Technical demo</strong><span>May 14 · Matt Brown</span></div>
+              </div>
+              <div class="deal-task">
+                <div class="deal-check"></div>
+                <div class="deal-task-info"><strong>Stakeholder workshop</strong><span style="color:var(--amber);">May 21 · James Lee</span></div>
+              </div>
+              <div class="deal-task">
+                <div class="deal-check"></div>
+                <div class="deal-task-info"><strong>ROI analysis delivered</strong><span>May 28 · Aisha Khan</span></div>
+              </div>
+              <div class="deal-task">
+                <div class="deal-check"></div>
+                <div class="deal-task-info"><strong>Proposal review</strong><span>Jun 4 · Sarah Kim</span></div>
+              </div>
             </div>
             <div class="deal-right">
               <div class="stakeholder-card">
                 <div class="stakeholder-title">Stakeholders</div>
-                <div class="sh-row"><div class="sh-av" style="background:linear-gradient(135deg,#8B5CF6,#4F46E5);">SK</div><div class="sh-info"><strong>Sarah Kim</strong><span>VP of Operations</span></div><div class="sh-badge badge-champion">Champion</div></div>
-                <div class="sh-row"><div class="sh-av" style="background:linear-gradient(135deg,#F59E0B,#D97706);">PP</div><div class="sh-info"><strong>Priya Patel</strong><span>CFO</span></div><div class="sh-badge badge-decision">Decision Maker</div></div>
-                <div class="sh-row"><div class="sh-av" style="background:linear-gradient(135deg,#60A5FA,#2563EB);">JL</div><div class="sh-info"><strong>James Lee</strong><span>Director of IT</span></div><div class="sh-badge badge-eval">Evaluator</div></div>
+                <div class="sh-row">
+                  <div class="sh-av" style="background:linear-gradient(135deg,#8B5CF6,#4F46E5);">SK</div>
+                  <div class="sh-info"><strong>Sarah Kim</strong><span>VP of Operations</span></div>
+                  <div class="sh-badge badge-champion">Champion</div>
+                </div>
+                <div class="sh-row">
+                  <div class="sh-av" style="background:linear-gradient(135deg,#F59E0B,#D97706);">PP</div>
+                  <div class="sh-info"><strong>Priya Patel</strong><span>CFO</span></div>
+                  <div class="sh-badge badge-decision">Decision Maker</div>
+                </div>
+                <div class="sh-row">
+                  <div class="sh-av" style="background:linear-gradient(135deg,#60A5FA,#2563EB);">JL</div>
+                  <div class="sh-info"><strong>James Lee</strong><span>Director of IT</span></div>
+                  <div class="sh-badge badge-eval">Evaluator</div>
+                </div>
               </div>
               <div class="progress-card">
                 <div class="prog-label">Deal Progress — 60%</div>
@@ -884,9 +1005,11 @@
             </div>
           </div>
           <div class="cta-layout">
-            <div class="cta-icon"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div>
+            <div class="cta-icon">
+              <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+            </div>
             <h3>Ready to build your first demo?</h3>
-            <p>Join the waitlist and be first to build personalized demos that close deals faster.</p>
+            <p>Join thousands of B2B teams closing deals faster with personalized interactive demos.</p>
             <div class="cta-checks">
               <div class="cta-check">Free plan available</div>
               <div class="cta-check">No credit card required</div>
@@ -1025,6 +1148,7 @@
 
   function navigate(dir) {
     if (dir === 1 && current === steps.length - 1) {
+      // last step — go back to intro
       document.getElementById('tour').style.display = 'none';
       document.getElementById('intro').style.display = 'flex';
       current = 0;
@@ -1043,6 +1167,7 @@
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
+  // ── HOTSPOTS ──
   var openHotspot = null;
 
   function toggleHotspot(el) {
@@ -1053,6 +1178,7 @@
     openHotspot = el.classList.contains('open') ? el : null;
   }
 
+  // Click-away dismissal
   document.addEventListener('click', function(e) {
     if (openHotspot && !openHotspot.contains(e.target)) {
       openHotspot.classList.remove('open');
@@ -1060,6 +1186,7 @@
     }
   });
 
+  // Close open hotspot when navigating steps
   var _origRender = render;
   render = function() {
     if (openHotspot) {
@@ -1068,6 +1195,125 @@
     }
     _origRender();
   };
+</script>
+
+<!-- ── GATE OVERLAY ──────────────────────────────────────────────────────── -->
+<div id="tour-gate" style="
+  position:fixed;inset:0;z-index:9999;
+  background:rgba(8,8,15,0.97);
+  display:flex;align-items:center;justify-content:center;
+  backdrop-filter:blur(8px);
+  font-family:'Inter',sans-serif;
+">
+  <div style="
+    background:#12121E;border:1px solid #1E1E30;border-radius:20px;
+    padding:40px 36px;max-width:420px;width:90%;
+    box-shadow:0 32px 80px -24px rgba(0,0,0,0.7);
+    position:relative;overflow:hidden;
+  ">
+    <!-- glow -->
+    <div style="position:absolute;top:-60px;left:50%;transform:translateX(-50%);width:300px;height:200px;background:radial-gradient(ellipse,rgba(124,58,237,0.25),transparent 70%);pointer-events:none"></div>
+
+    <!-- logo -->
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:28px">
+      <div style="width:32px;height:32px;border-radius:9px;background:linear-gradient(135deg,#8B5CF6,#6D28D9);display:flex;align-items:center;justify-content:center">
+        <svg width="14" height="14" fill="white" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+      </div>
+      <span style="font-weight:800;font-size:15px;color:#F1F0FF">DemoFlow</span>
+    </div>
+
+    <h2 style="font-size:22px;font-weight:800;letter-spacing:-0.02em;color:#F1F0FF;margin-bottom:8px;line-height:1.2">
+      See DemoFlow in action
+    </h2>
+    <p style="color:#A1A1B5;font-size:13.5px;line-height:1.6;margin-bottom:28px">
+      Get instant access to the interactive tour — no install needed.
+    </p>
+
+    <div id="gate-error" style="display:none;background:rgba(248,113,113,0.1);border:1px solid rgba(248,113,113,0.25);color:#F87171;border-radius:8px;padding:10px 14px;font-size:13px;margin-bottom:16px"></div>
+
+    <form id="gate-form" autocomplete="on">
+      <div style="margin-bottom:14px">
+        <label style="display:block;font-size:12px;font-weight:600;color:#A1A1B5;margin-bottom:5px">Your name</label>
+        <input id="gate-name" type="text" placeholder="Sarah Chen" autocomplete="name" required style="
+          width:100%;padding:11px 14px;background:#0A0A14;border:1px solid #1E1E30;
+          border-radius:10px;color:#F1F0FF;font-size:14px;font-family:inherit;
+          outline:none;transition:border-color .15s;box-sizing:border-box;
+        " onfocus="this.style.borderColor='#7C3AED'" onblur="this.style.borderColor='#1E1E30'"/>
+      </div>
+      <div style="margin-bottom:14px">
+        <label style="display:block;font-size:12px;font-weight:600;color:#A1A1B5;margin-bottom:5px">Work email</label>
+        <input id="gate-email" type="email" placeholder="you@company.com" autocomplete="email" required style="
+          width:100%;padding:11px 14px;background:#0A0A14;border:1px solid #1E1E30;
+          border-radius:10px;color:#F1F0FF;font-size:14px;font-family:inherit;
+          outline:none;transition:border-color .15s;box-sizing:border-box;
+        " onfocus="this.style.borderColor='#7C3AED'" onblur="this.style.borderColor='#1E1E30'"/>
+      </div>
+      <div style="margin-bottom:20px">
+        <label style="display:block;font-size:12px;font-weight:600;color:#A1A1B5;margin-bottom:5px">Company</label>
+        <input id="gate-company" type="text" placeholder="Acme Corp" autocomplete="organization" style="
+          width:100%;padding:11px 14px;background:#0A0A14;border:1px solid #1E1E30;
+          border-radius:10px;color:#F1F0FF;font-size:14px;font-family:inherit;
+          outline:none;transition:border-color .15s;box-sizing:border-box;
+        " onfocus="this.style.borderColor='#7C3AED'" onblur="this.style.borderColor='#1E1E30'"/>
+      </div>
+      <button type="submit" id="gate-btn" style="
+        width:100%;padding:13px;border:none;border-radius:10px;
+        background:linear-gradient(135deg,#8B5CF6,#7C3AED);color:white;
+        font-size:14px;font-weight:700;font-family:inherit;cursor:pointer;
+        box-shadow:0 4px 20px -4px rgba(124,58,237,0.5);
+        transition:filter .15s,transform .15s;
+      " onmouseover="this.style.filter='brightness(1.08)'" onmouseout="this.style.filter=''">
+        Watch the Demo →
+      </button>
+    </form>
+    <p style="text-align:center;font-size:11px;color:#6B6B80;margin-top:14px">No spam. Unsubscribe anytime.</p>
+  </div>
+</div>
+
+<script>
+(function() {
+  var gate = document.getElementById('tour-gate');
+  var form = document.getElementById('gate-form');
+  var btn  = document.getElementById('gate-btn');
+  var errEl = document.getElementById('gate-error');
+
+  // If already unlocked this session, skip gate
+  try { if (sessionStorage.getItem('df_tour_unlocked')) { gate.style.display='none'; } } catch(e) {}
+
+  form.addEventListener('submit', async function(e) {
+    e.preventDefault();
+    var name    = document.getElementById('gate-name').value.trim();
+    var email   = document.getElementById('gate-email').value.trim();
+    var company = document.getElementById('gate-company').value.trim();
+
+    if (!name || !email) {
+      errEl.textContent = 'Please fill in your name and email.';
+      errEl.style.display = 'block';
+      return;
+    }
+
+    btn.textContent = 'Loading…';
+    btn.disabled = true;
+    errEl.style.display = 'none';
+
+    try {
+      await fetch('/api/tour-leads', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: name, email: email, company: company, source: 'tour_gate' })
+      });
+    } catch(err) {
+      // Don't block on API error — still show tour
+      console.warn('Tour lead capture failed:', err);
+    }
+
+    // Unlock tour
+    try { sessionStorage.setItem('df_tour_unlocked', '1'); } catch(e) {}
+    gate.style.opacity = '0';
+    gate.style.transition = 'opacity 0.4s';
+    setTimeout(function() { gate.style.display = 'none'; }, 400);
+  });
+})();
 </script>
 </body>
 </html>
