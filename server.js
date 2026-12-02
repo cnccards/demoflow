@@ -272,6 +272,113 @@ app.post('/api/boards', requireAuth, async (req, res) => {
   }
 });
 
+// ═══════════════════════════════════════════════════════════════════════════════
+// TOUR LEADS — gated demo gate captures
+// ═══════════════════════════════════════════════════════════════════════════════
+
+app.post('/api/tour-leads', async (req, res) => {
+  const { name, email, company, source } = req.body;
+  if (!email) return res.status(400).json({ error: 'email required' });
+  try {
+    await sql`
+      CREATE TABLE IF NOT EXISTS tour_leads (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        name TEXT, email TEXT NOT NULL, company TEXT,
+        source TEXT DEFAULT 'tour_gate',
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      )
+    `;
+    await sql`
+      INSERT INTO tour_leads (name, email, company, source)
+      VALUES (${name||''}, ${email.toLowerCase()}, ${company||''}, ${source||'tour_gate'})
+      ON CONFLICT DO NOTHING
+    `;
+    // Notify team via email
+    sendEmail({
+      to: process.env.NOTIFY_EMAIL || process.env.FROM_EMAIL || 'demos@demo.com',
+      subject: `🎬 New tour lead: ${name||email} ${company?'('+company+')':''}`,
+      html: `<div style="font-family:sans-serif;padding:24px;background:#0a0a12;color:#f0f0ff;border-radius:12px">
+        <h2 style="margin:0 0 16px">New Tour Lead 🎬</h2>
+        <p><strong>Name:</strong> ${name||'—'}</p>
+        <p><strong>Email:</strong> ${email}</p>
+        <p><strong>Company:</strong> ${company||'—'}</p>
+        <p><strong>Source:</strong> ${source||'tour_gate'}</p>
+        <p style="color:#9ca3af;font-size:12px;margin-top:16px">Watched the interactive tour at /tour</p>
+      </div>`
+    }).catch(()=>{});
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('tour-leads error:', err);
+    res.json({ ok: true }); // Don't block the user
+  }
+});
+
+app.get('/api/tour-leads', requireAuth, async (req, res) => {
+  try {
+    await sql`CREATE TABLE IF NOT EXISTS tour_leads (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), name TEXT, email TEXT NOT NULL, company TEXT, source TEXT DEFAULT 'tour_gate', created_at TIMESTAMPTZ DEFAULT NOW())`;
+    const leads = await sql`SELECT * FROM tour_leads ORDER BY created_at DESC LIMIT 500`;
+    res.json(leads);
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to load leads' });
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// NO-VIEW NOTIFICATIONS — alert rep if prospect hasn't opened board in 48h
+// ═══════════════════════════════════════════════════════════════════════════════
+
+async function checkUnviewedBoards() {
+  if (!process.env.RESEND_API_KEY) return; // email not configured, skip
+  try {
+    // Find boards sent 48h ago with a recipient email but zero views
+    const unviewed = await sql`
+      SELECT b.id, b.title, b.prospect_org, b.share_token, b.created_at,
+             r.name as rec_name, r.email as rec_email,
+             u.email as rep_email, u.full_name as rep_name,
+             COALESCE(bs.views, 0) as views
+      FROM boards b
+      JOIN recipients r ON r.board_id = b.id
+      JOIN users u ON u.id = b.created_by
+      LEFT JOIN board_summary bs ON bs.id = b.id
+      WHERE b.created_at < NOW() - INTERVAL '48 hours'
+        AND b.created_at > NOW() - INTERVAL '72 hours'
+        AND COALESCE(bs.views, 0) = 0
+        AND b.no_view_notified IS NULL
+    `.catch(() => []);
+
+    for (const board of unviewed) {
+      const shareUrl = \`\${process.env.APP_URL || 'http://localhost:3000'}/share/\${board.share_token}\`;
+      await sendEmail({
+        to: board.rep_email,
+        subject: \`👀 \${board.rec_name||board.rec_email} hasn't viewed their demo yet\`,
+        html: \`<div style="font-family:sans-serif;padding:24px;background:#0a0a12;color:#f0f0ff;border-radius:12px">
+          <h2 style="margin:0 0 8px">Follow-up reminder 👀</h2>
+          <p style="color:#9ca3af;margin-bottom:20px">\${board.rec_name||board.rec_email} from \${board.prospect_org} hasn't opened their DemoBoard yet.</p>
+          <p><strong>Board:</strong> \${board.title}</p>
+          <p><strong>Sent to:</strong> \${board.rec_email}</p>
+          <p><strong>Sent:</strong> \${new Date(board.created_at).toLocaleDateString()}</p>
+          <div style="margin-top:20px">
+            <a href="\${shareUrl}" style="background:#7C3AED;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:700;display:inline-block">View Their DemoBoard →</a>
+          </div>
+          <p style="color:#6b7280;font-size:11px;margin-top:16px">Consider sending them a quick follow-up. This is a one-time reminder.</p>
+        </div>\`
+      }).catch(err => console.error('no-view email error:', err));
+
+      // Mark notified so we don't spam
+      await sql`UPDATE boards SET no_view_notified = NOW() WHERE id = \${board.id}`.catch(()=>{});
+    }
+
+    if (unviewed.length > 0) console.log(\`No-view notifications sent for \${unviewed.length} boards\`);
+  } catch (err) {
+    console.error('checkUnviewedBoards error:', err);
+  }
+}
+
+// Run no-view check every hour
+setInterval(checkUnviewedBoards, 60 * 60 * 1000);
+// Also run once at startup (after 5 min delay to let server settle)
+setTimeout(checkUnviewedBoards, 5 * 60 * 1000);
+
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
