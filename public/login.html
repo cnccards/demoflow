@@ -361,7 +361,7 @@
       </form>
 
       <p class="footer-text" id="footer-text">
-        Don’t have an account? <a href="#" id="switch-link">Start for free</a>
+        Don't have an account? <a href="#" id="switch-link">Start for free</a>
       </p>
     </div>
   </div>
@@ -385,6 +385,16 @@
       const successAlert = document.getElementById('success-alert');
       const passwordInput = document.getElementById('password');
 
+      function attachSwitchLink() {
+        var link = document.getElementById('switch-link');
+        if (link) {
+          link.onclick = function (e) {
+            e.preventDefault();
+            setMode(mode === 'signin' ? 'signup' : 'signin');
+          };
+        }
+      }
+
       function setMode(next) {
         mode = next;
         hideAlerts();
@@ -398,7 +408,7 @@
           forgotLink.style.display = 'block';
           btnText.textContent = 'Sign in →';
           passwordInput.autocomplete = 'current-password';
-          footerText.innerHTML = 'Don’t have an account? <a href="#" id="switch-link">Start for free</a>';
+          footerText.innerHTML = "Don't have an account? <a href=\"#\" id=\"switch-link\">Start for free</a>";
         } else {
           tabSignup.classList.add('active');
           tabSignin.classList.remove('active');
@@ -408,21 +418,15 @@
           forgotLink.style.display = 'none';
           btnText.textContent = 'Create account →';
           passwordInput.autocomplete = 'new-password';
-          footerText.innerHTML = 'Already have an account? <a href="#" id="switch-link">Sign in</a>';
+          footerText.innerHTML = "Already have an account? <a href=\"#\" id=\"switch-link\">Sign in</a>";
         }
 
-        document.getElementById('switch-link').onclick = function (e) {
-          e.preventDefault();
-          setMode(mode === 'signin' ? 'signup' : 'signin');
-        };
+        attachSwitchLink();
       }
 
       tabSignin.onclick = function () { setMode('signin'); };
       tabSignup.onclick = function () { setMode('signup'); };
-      document.getElementById('switch-link').onclick = function (e) {
-        e.preventDefault();
-        setMode(mode === 'signin' ? 'signup' : 'signin');
-      };
+      attachSwitchLink();
 
       function hideAlerts() {
         errorAlert.classList.remove('show');
@@ -451,9 +455,9 @@
         e.preventDefault();
         hideAlerts();
 
-        const email = document.getElementById('email').value.trim();
-        const password = document.getElementById('password').value;
-        const name = document.getElementById('name').value.trim();
+        var email = document.getElementById('email').value.trim();
+        var password = document.getElementById('password').value;
+        var name = document.getElementById('name').value.trim();
 
         if (!email || !password) {
           showError('Please fill in all required fields.');
@@ -468,18 +472,18 @@
         setLoading(true);
 
         try {
-          const endpoint = mode === 'signin' ? '/api/auth/login' : '/api/auth/register';
-          const body = mode === 'signin'
+          var endpoint = mode === 'signin' ? '/api/auth/login' : '/api/auth/register';
+          var body = mode === 'signin'
             ? { email: email, password: password }
             : { email: email, password: password, name: name };
 
-          const res = await fetch(endpoint, {
+          var res = await fetch(endpoint, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body)
           });
 
-          const data = await res.json().catch(function () { return {}; });
+          var data = await res.json().catch(function () { return {}; });
 
           if (!res.ok) {
             throw new Error(data.error || data.message || 'Something went wrong. Please try again.');
