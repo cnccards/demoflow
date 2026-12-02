@@ -1,280 +1,474 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>DemoFlow — Sign In</title>
-<style>
-*{box-sizing:border-box;margin:0;padding:0}
-body{background:#08080F;font-family:-apple-system,'Inter',BlinkMacSystemFont,sans-serif;color:#F0F0FF;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px}
-input{width:100%;background:#13131C;border:1px solid #1C1C2E;border-radius:9px;padding:11px 14px;color:#F0F0FF;font-size:13px;outline:none;font-family:inherit;transition:border .15s}
-input:focus{border-color:#6C63FF;box-shadow:0 0 0 3px rgba(108,99,255,.12)}
-input.invalid{border-color:#EF4444}
-button{font-family:inherit;cursor:pointer;border:none;border-radius:9px;font-weight:600;transition:all .2s}
-button:disabled{opacity:.5;cursor:not-allowed}
-button:not(:disabled):hover{opacity:.9}
-@keyframes fadeUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
-@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
-.top-bar{width:100%;max-width:420px;display:flex;align-items:center;justify-content:space-between;margin-bottom:20px}
-.back-link{display:flex;align-items:center;gap:5px;font-size:12px;color:#6B7280;text-decoration:none;transition:color .15s}
-.back-link:hover{color:#F0F0FF}
-.logo-link{display:flex;align-items:center;gap:8px;font-weight:800;font-size:15px;text-decoration:none;color:#F0F0FF}
-.logo-mark{width:28px;height:28px;border-radius:7px;background:#6C63FF;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:800;color:#fff}
-.card{background:#111118;border:1px solid #1C1C2E;border-radius:18px;padding:30px 28px;width:100%;max-width:420px;animation:fadeUp .35s ease}
-.label{font-size:11px;color:#6B7280;display:block;margin-bottom:5px;font-weight:600;letter-spacing:.03em}
-.field{margin-bottom:14px}
-.hint{font-size:11px;color:#EF4444;margin-top:5px;display:none}
-.error{background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.3);border-radius:8px;padding:9px 13px;font-size:12px;color:#EF4444;margin-bottom:14px;display:flex;align-items:center;gap:7px}
-.success{background:rgba(16,185,129,.1);border:1px solid rgba(16,185,129,.25);border-radius:8px;padding:9px 13px;font-size:12px;color:#10B981;margin-bottom:14px}
-.link{color:#6C63FF;cursor:pointer;font-size:12px;text-decoration:none;font-weight:500}
-.link:hover{text-decoration:underline}
-.divider{display:flex;align-items:center;gap:12px;margin:16px 0;color:#374151;font-size:11px}
-.divider::before,.divider::after{content:'';flex:1;height:1px;background:#1C1C2E}
-.btn-primary{width:100%;padding:13px;background:#6C63FF;color:#fff;font-size:14px;margin-bottom:14px;display:flex;align-items:center;justify-content:center;gap:8px}
-.btn-primary:not(:disabled):hover{background:#7C73FF;transform:translateY(-1px);box-shadow:0 6px 20px rgba(108,99,255,.3)}
-.btn-secondary{width:100%;padding:11px;background:transparent;color:#9CA3AF;font-size:13px;border:1.5px solid #1C1C2E;margin-bottom:14px}
-.btn-secondary:not(:disabled):hover{border-color:#6C63FF;color:#F0F0FF}
-.spinner{width:14px;height:14px;border:2px solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite}
-.footer-note{margin-top:16px;font-size:11px;color:#374151;text-align:center;max-width:420px}
-</style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign in — DemoFlow</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #08080F;
+      --card: #12121E;
+      --border: #1E1E30;
+      --text: #F1F0FF;
+      --text-muted: #A1A1B5;
+      --text-dim: #6B6B80;
+      --accent: #7C3AED;
+      --accent-light: #A78BFA;
+      --accent-glow: rgba(124, 58, 237, 0.35);
+      --success: #34D399;
+      --error: #F87171;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; text-decoration: none; }
+
+    /* Background glow */
+    .bg-glow {
+      position: fixed;
+      top: -20%;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 800px;
+      height: 600px;
+      background: radial-gradient(ellipse, rgba(124, 58, 237, 0.15) 0%, transparent 70%);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* Top bar */
+    .topbar {
+      position: relative;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 20px 28px;
+      max-width: 1100px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 17px;
+      letter-spacing: -0.02em;
+    }
+
+    .logo-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #8B5CF6, #6D28D9);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 0 20px var(--accent-glow);
+    }
+
+    .logo-icon svg {
+      width: 13px;
+      height: 13px;
+      fill: white;
+    }
+
+    .back-link {
+      font-size: 13px;
+      color: var(--text-muted);
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      transition: color 0.15s;
+    }
+    .back-link:hover { color: var(--text); }
+
+    /* Main */
+    .main {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      position: relative;
+      z-index: 1;
+    }
+
+    .card {
+      width: 100%;
+      max-width: 400px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 36px 32px;
+      box-shadow: 0 20px 60px -20px rgba(0,0,0,0.6);
+    }
+
+    .card-header {
+      text-align: center;
+      margin-bottom: 28px;
+    }
+
+    .card-header h1 {
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin-bottom: 6px;
+    }
+
+    .card-header p {
+      font-size: 14px;
+      color: var(--text-muted);
+    }
+
+    .tabs {
+      display: flex;
+      background: #0A0A14;
+      border-radius: 10px;
+      padding: 4px;
+      margin-bottom: 24px;
+      border: 1px solid var(--border);
+    }
+
+    .tab {
+      flex: 1;
+      text-align: center;
+      padding: 9px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      border-radius: 8px;
+      cursor: pointer;
+      color: var(--text-muted);
+      transition: all 0.15s;
+      border: none;
+      background: transparent;
+    }
+
+    .tab.active {
+      background: var(--accent);
+      color: white;
+      box-shadow: 0 2px 12px rgba(124, 58, 237, 0.35);
+    }
+
+    .form-group {
+      margin-bottom: 16px;
+    }
+
+    .form-group label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+
+    .form-group input {
+      width: 100%;
+      background: #0A0A14;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      color: var(--text);
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+
+    .form-group input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.2);
+    }
+
+    .form-group input::placeholder {
+      color: var(--text-dim);
+    }
+
+    .error-msg {
+      font-size: 13px;
+      color: var(--error);
+      margin-bottom: 12px;
+      display: none;
+    }
+
+    .error-msg.show { display: block; }
+
+    .btn {
+      width: 100%;
+      padding: 13px 18px;
+      border-radius: 11px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      border: none;
+      transition: all 0.18s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #8B5CF6, #7C3AED);
+      color: white;
+      box-shadow: 0 4px 20px -4px var(--accent-glow);
+      margin-top: 8px;
+    }
+
+    .btn-primary:hover {
+      filter: brightness(1.08);
+      transform: translateY(-1px);
+      box-shadow: 0 8px 28px -4px var(--accent-glow);
+    }
+
+    .btn-primary:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    .divider {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin: 20px 0;
+      color: var(--text-dim);
+      font-size: 12px;
+    }
+
+    .divider::before,
+    .divider::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: var(--border);
+    }
+
+    .footer-links {
+      text-align: center;
+      margin-top: 20px;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .footer-links a {
+      color: var(--accent-light);
+      font-weight: 600;
+    }
+
+    .footer-links a:hover {
+      text-decoration: underline;
+    }
+
+    .forgot {
+      text-align: right;
+      margin-top: -8px;
+      margin-bottom: 16px;
+    }
+
+    .forgot a {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .forgot a:hover { color: var(--accent-light); }
+
+    .hidden { display: none !important; }
+
+    .spinner {
+      width: 18px;
+      height: 18px;
+      border: 2px solid rgba(255,255,255,0.3);
+      border-top-color: white;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    @media (max-width: 480px) {
+      .card { padding: 28px 22px; }
+      .topbar { padding: 16px 20px; }
+    }
+  </style>
 </head>
 <body>
+  <div class="bg-glow"></div>
 
-<!-- Top nav bar with logo + back link -->
-<div class="top-bar">
-  <a href="/" class="back-link">
-    <svg style="width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2.5" viewBox="0 0 24 24"><path d="M19 12H5M12 5l-7 7 7 7"/></svg>
-    Back to home
-  </a>
-  <a href="/" class="logo-link">
-    <div class="logo-mark">D</div>
-    DemoFlow
-  </a>
-</div>
-
-<div class="card" id="app">
-  <!-- Rendered by JS below -->
-</div>
-
-<div class="footer-note" id="footer-note"></div>
-
-<script>
-const API = '';
-
-// Auto-detect view from hash
-let view = window.location.hash === '#signup' ? 'signup' : 'login';
-let error = '';
-let loading = false;
-
-// Already logged in → go to app
-const token = localStorage.getItem('df_token');
-if (token) window.location.href = '/app';
-
-function el(id){ return document.getElementById(id); }
-
-function render() {
-  const app = el('app');
-  const footerNote = el('footer-note');
-
-  if (view === 'login') {
-    footerNote.innerHTML = `Don't have an account? <span class="link" onclick="switchView('signup')">Start for free →</span>`;
-    app.innerHTML = `
-      <div style="text-align:center;margin-bottom:28px">
-        <div style="font-size:22px;font-weight:800;margin-bottom:5px;letter-spacing:-.02em">Welcome back</div>
-        <div style="color:#6B7280;font-size:13px">Sign in to your DemoFlow account</div>
+  <div class="topbar">
+    <a href="/" class="logo">
+      <div class="logo-icon">
+        <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
       </div>
-      ${error ? `<div class="error">⚠ ${error}</div>` : ''}
-      <div class="field">
-        <label class="label">Work Email</label>
-        <input id="email" type="email" placeholder="you@company.com" autocomplete="email"/>
+      DemoFlow
+    </a>
+    <a href="/" class="back-link">← Back to home</a>
+  </div>
+
+  <div class="main">
+    <div class="card">
+      <div class="card-header">
+        <h1 id="cardTitle">Welcome back</h1>
+        <p id="cardSubtitle">Sign in to your DemoFlow account</p>
       </div>
-      <div class="field">
-        <label class="label">Password</label>
-        <input id="password" type="password" placeholder="••••••••" autocomplete="current-password"/>
+
+      <div class="tabs">
+        <button class="tab active" data-tab="login" onclick="switchTab('login')">Sign in</button>
+        <button class="tab" data-tab="signup" onclick="switchTab('signup')">Create account</button>
       </div>
-      <div style="text-align:right;margin-bottom:16px;margin-top:-6px">
-        <span class="link" onclick="switchView('reset')">Forgot password?</span>
-      </div>
-      <button class="btn-primary" id="submit-btn" onclick="login()" ${loading?'disabled':''}>
-        ${loading ? '<div class="spinner"></div> Signing in…' : 'Sign In →'}
-      </button>
-      <div class="divider">or</div>
-      <button class="btn-secondary" onclick="switchView('signup')">
-        Create a free account →
-      </button>
-    `;
-  } else if (view === 'signup') {
-    footerNote.innerHTML = `Already have an account? <span class="link" onclick="switchView('login')">Sign in</span>`;
-    app.innerHTML = `
-      <div style="text-align:center;margin-bottom:24px">
-        <div style="font-size:22px;font-weight:800;margin-bottom:5px;letter-spacing:-.02em">Start for free</div>
-        <div style="color:#6B7280;font-size:13px">14-day trial · No credit card required</div>
-      </div>
-      ${error ? `<div class="error">⚠ ${error}</div>` : ''}
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:11px;margin-bottom:14px">
-        <div class="field" style="margin:0">
-          <label class="label">Your Name</label>
-          <input id="fullName" type="text" placeholder="Jane Smith" autocomplete="name"/>
+
+      <div id="errorMsg" class="error-msg"></div>
+
+      <!-- LOGIN FORM -->
+      <form id="loginForm" onsubmit="handleLogin(event)">
+        <div class="form-group">
+          <label>Work Email</label>
+          <input type="email" id="loginEmail" placeholder="you@company.com" required autocomplete="email" />
         </div>
-        <div class="field" style="margin:0">
-          <label class="label">Company *</label>
-          <input id="orgName" type="text" placeholder="Acme Inc" autocomplete="organization"/>
+        <div class="form-group">
+          <label>Password</label>
+          <input type="password" id="loginPassword" placeholder="••••••••" required autocomplete="current-password" />
         </div>
-      </div>
-      <div class="field"><label class="label">Work Email *</label><input id="email" type="email" placeholder="jane@acme.com" autocomplete="email"/></div>
-      <div class="field">
-        <label class="label">Password *</label>
-        <input id="password" type="password" placeholder="Min 8 characters" autocomplete="new-password"/>
-        <div id="pass-hint" class="hint">Password must be at least 8 characters.</div>
-      </div>
-      <div style="margin-bottom:16px">
-        <div style="font-size:11px;color:#6B7280;margin-bottom:9px;font-weight:500">Choose your plan:</div>
-        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
-          <label style="border:1.5px solid #252538;border-radius:10px;padding:11px 10px;cursor:pointer;transition:all .15s;text-align:center" id="plan-free" onclick="selectPlan('free')">
-            <input type="radio" name="plan" value="free" checked style="display:none">
-            <div style="font-size:12px;font-weight:700;margin-bottom:4px">Free</div>
-            <div style="font-size:17px;font-weight:800;color:#6C63FF">$0</div>
-            <div style="font-size:9px;color:#6B7280;margin-top:3px">3 tours</div>
-          </label>
-          <label style="border:1.5px solid #252538;border-radius:10px;padding:11px 10px;cursor:pointer;transition:all .15s;text-align:center" id="plan-pro" onclick="selectPlan('pro')">
-            <input type="radio" name="plan" value="pro" style="display:none">
-            <div style="font-size:12px;font-weight:700;margin-bottom:4px">Pro</div>
-            <div style="font-size:17px;font-weight:800;color:#6C63FF">$49<span style="font-size:9px;color:#6B7280;font-weight:400">/mo</span></div>
-            <div style="font-size:9px;color:#6B7280;margin-top:3px">Unlimited</div>
-          </label>
-          <label style="border:1.5px solid #252538;border-radius:10px;padding:11px 10px;cursor:pointer;transition:all .15s;text-align:center" id="plan-scale" onclick="selectPlan('scale')">
-            <input type="radio" name="plan" value="scale" style="display:none">
-            <div style="font-size:12px;font-weight:700;margin-bottom:4px">Scale</div>
-            <div style="font-size:17px;font-weight:800;color:#6C63FF">$99<span style="font-size:9px;color:#6B7280;font-weight:400">/mo</span></div>
-            <div style="font-size:9px;color:#6B7280;margin-top:3px">Team + AI</div>
-          </label>
+        <div class="forgot">
+          <a href="#" onclick="alert('Password reset coming soon'); return false;">Forgot password?</a>
         </div>
+        <button type="submit" class="btn btn-primary" id="loginBtn">
+          <span>Sign in →</span>
+        </button>
+      </form>
+
+      <!-- SIGNUP FORM -->
+      <form id="signupForm" class="hidden" onsubmit="handleSignup(event)">
+        <div class="form-group">
+          <label>Full Name</label>
+          <input type="text" id="signupName" placeholder="Jane Smith" required />
+        </div>
+        <div class="form-group">
+          <label>Work Email</label>
+          <input type="email" id="signupEmail" placeholder="you@company.com" required autocomplete="email" />
+        </div>
+        <div class="form-group">
+          <label>Company Name</label>
+          <input type="text" id="signupOrg" placeholder="Acme Inc" required />
+        </div>
+        <div class="form-group">
+          <label>Password</label>
+          <input type="password" id="signupPassword" placeholder="Min. 8 characters" required minlength="8" autocomplete="new-password" />
+        </div>
+        <button type="submit" class="btn btn-primary" id="signupBtn">
+          <span>Create free account →</span>
+        </button>
+      </form>
+
+      <div class="footer-links" id="footerText">
+        Don’t have an account? <a href="#" onclick="switchTab('signup'); return false;">Start for free</a>
       </div>
-      <button class="btn-primary" id="submit-btn" onclick="signup()" ${loading?'disabled':''}>
-        ${loading ? '<div class="spinner"></div> Creating account…' : 'Start Free Trial →'}
-      </button>
-      <div style="text-align:center;font-size:11px;color:#374151;line-height:1.5">
-        By creating an account you agree to our
-        <a href="/terms" style="color:#6C63FF">Terms</a> and
-        <a href="/privacy" style="color:#6C63FF">Privacy Policy</a>.
-      </div>
-    `;
-    highlightPlan(document.querySelector('input[name="plan"]:checked')?.value || 'free');
-    // Real-time password validation
-    setTimeout(()=>{
-      const pw = el('password');
-      if(pw) pw.addEventListener('input', ()=>{
-        const hint = el('pass-hint');
-        if(pw.value.length>0&&pw.value.length<8){hint.style.display='block';pw.classList.add('invalid');}
-        else{hint.style.display='none';pw.classList.remove('invalid');}
-      });
-    },0);
-  } else if (view === 'reset') {
-    footerNote.innerHTML = `Remember it? <span class="link" onclick="switchView('login')">Back to sign in</span>`;
-    app.innerHTML = `
-      <div style="text-align:center;margin-bottom:24px">
-        <div style="font-size:22px;font-weight:800;margin-bottom:5px;letter-spacing:-.02em">Reset password</div>
-        <div style="color:#6B7280;font-size:13px">We'll send a link to your inbox</div>
-      </div>
-      ${error ? `<div class="error">⚠ ${error}</div>` : ''}
-      <div class="field"><label class="label">Work Email</label><input id="email" type="email" placeholder="you@company.com" autocomplete="email"/></div>
-      <button class="btn-primary" id="submit-btn" onclick="resetPassword()" ${loading?'disabled':''}>
-        ${loading ? '<div class="spinner"></div> Sending…' : 'Send Reset Link'}
-      </button>
-    `;
-  }
-
-  // Enter key to submit
-  setTimeout(() => {
-    document.querySelectorAll('input').forEach(inp => {
-      inp.addEventListener('keydown', e => { if (e.key === 'Enter') el('submit-btn')?.click(); });
-    });
-    // Auto-focus first field
-    document.querySelector('input')?.focus();
-  }, 0);
-}
-
-function switchView(v) { view = v; error = ''; render(); window.history.replaceState(null,'',v==='signup'?'#signup':'#'); }
-function highlightPlan(plan) {
-  ['free','pro','scale'].forEach(p => {
-    const e = el('plan-'+p);
-    if(e) e.style.borderColor = p===plan ? '#6C63FF' : '#252538';
-  });
-}
-function selectPlan(plan) {
-  const r = document.querySelector(`input[value="${plan}"]`);
-  if(r) r.checked = true;
-  highlightPlan(plan);
-}
-
-async function login() {
-  error = '';
-  const email = el('email').value.trim();
-  const password = el('password').value;
-  if (!email) { el('email').classList.add('invalid'); error = 'Email is required.'; render(); return; }
-  if (!password) { error = 'Password is required.'; render(); return; }
-  loading = true; render();
-  try {
-    const res = await fetch('/api/auth/login', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password })
-    });
-    const data = await res.json();
-    if (!res.ok) { error = data.error || 'Login failed. Check your email and password.'; loading = false; render(); return; }
-    localStorage.setItem('df_token', data.token);
-    localStorage.setItem('df_user', JSON.stringify(data));
-    window.location.href = '/app';
-  } catch { error = 'Network error. Please try again.'; loading = false; render(); }
-}
-
-async function signup() {
-  error = '';
-  const fullName = el('fullName')?.value.trim() || '';
-  const orgName = el('orgName')?.value.trim() || '';
-  const email = el('email')?.value.trim() || '';
-  const password = el('password')?.value || '';
-  const plan = document.querySelector('input[name="plan"]:checked')?.value || 'free';
-
-  if (!orgName) { error = 'Company name is required.'; render(); return; }
-  if (!email || !email.includes('@')) { error = 'A valid work email is required.'; render(); return; }
-  if (password.length < 8) { error = 'Password must be at least 8 characters.'; render(); return; }
-
-  loading = true; render();
-  try {
-    const res = await fetch('/api/auth/signup', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fullName, orgName, email, password, plan })
-    });
-    const data = await res.json();
-    if (!res.ok) { error = data.error || 'Signup failed. Try a different email.'; loading = false; render(); return; }
-    localStorage.setItem('df_token', data.token);
-    localStorage.setItem('df_user', JSON.stringify(data));
-    window.location.href = '/app';
-  } catch { error = 'Network error. Please try again.'; loading = false; render(); }
-}
-
-async function resetPassword() {
-  error = '';
-  const email = el('email')?.value.trim() || '';
-  if (!email) { error = 'Email is required.'; render(); return; }
-  loading = true; render();
-  await fetch('/api/auth/reset-password', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email })
-  }).catch(() => {});
-  loading = false;
-  el('app').innerHTML = `
-    <div style="text-align:center;padding:20px 0">
-      <div style="font-size:48px;margin-bottom:16px">📧</div>
-      <div style="font-size:18px;font-weight:800;margin-bottom:8px">Check your inbox</div>
-      <div style="color:#6B7280;font-size:13px;margin-bottom:24px;line-height:1.6">If an account exists for <strong style="color:#F0F0FF">${email}</strong>,<br>a reset link is on its way.</div>
-      <span class="link" onclick="switchView('login')">← Back to sign in</span>
     </div>
-  `;
-  el('footer-note').innerHTML = '';
-}
+  </div>
 
-render();
-</script>
+  <script>
+    function switchTab(tab) {
+      const isLogin = tab === 'login';
+      document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
+      document.getElementById('loginForm').classList.toggle('hidden', !isLogin);
+      document.getElementById('signupForm').classList.toggle('hidden', isLogin);
+      document.getElementById('cardTitle').textContent = isLogin ? 'Welcome back' : 'Create your account';
+      document.getElementById('cardSubtitle').textContent = isLogin ? 'Sign in to your DemoFlow account' : 'Start building interactive demos for free';
+      document.getElementById('footerText').innerHTML = isLogin
+        ? `Don’t have an account? <a href="#" onclick="switchTab('signup'); return false;">Start for free</a>`
+        : `Already have an account? <a href="#" onclick="switchTab('login'); return false;">Sign in</a>`;
+      document.getElementById('errorMsg').classList.remove('show');
+    }
+
+    function showError(msg) {
+      const el = document.getElementById('errorMsg');
+      el.textContent = msg;
+      el.classList.add('show');
+    }
+
+    function setLoading(btnId, loading) {
+      const btn = document.getElementById(btnId);
+      if (loading) {
+        btn.disabled = true;
+        btn.innerHTML = '<div class="spinner"></div>';
+      } else {
+        btn.disabled = false;
+        btn.innerHTML = btnId === 'loginBtn' ? '<span>Sign in →</span>' : '<span>Create free account →</span>';
+      }
+    }
+
+    async function handleLogin(e) {
+      e.preventDefault();
+      setLoading('loginBtn', true);
+      document.getElementById('errorMsg').classList.remove('show');
+
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: document.getElementById('loginEmail').value.trim(),
+            password: document.getElementById('loginPassword').value
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Login failed');
+
+        localStorage.setItem('df_token', data.token);
+        window.location.href = '/app';
+      } catch (err) {
+        showError(err.message || 'Invalid email or password');
+        setLoading('loginBtn', false);
+      }
+    }
+
+    async function handleSignup(e) {
+      e.preventDefault();
+      setLoading('signupBtn', true);
+      document.getElementById('errorMsg').classList.remove('show');
+
+      try {
+        const res = await fetch('/api/auth/signup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fullName: document.getElementById('signupName').value.trim(),
+            email: document.getElementById('signupEmail').value.trim(),
+            orgName: document.getElementById('signupOrg').value.trim(),
+            password: document.getElementById('signupPassword').value
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Signup failed');
+
+        localStorage.setItem('df_token', data.token);
+        window.location.href = '/app';
+      } catch (err) {
+        showError(err.message || 'Could not create account');
+        setLoading('signupBtn', false);
+      }
+    }
+
+    // If already logged in, redirect
+    if (localStorage.getItem('df_token')) {
+      window.location.href = '/app';
+    }
+  </script>
 </body>
 </html>
