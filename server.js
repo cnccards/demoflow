@@ -18,13 +18,13 @@ const crypto = require('crypto');
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// ── DB ───────────────────────────────────────────────────────────────────────
+// ── DB ────────────────────────────────────────────────────────────────────────────
 const sql = neon(process.env.DATABASE_URL);
 
-// ── STRIPE ───────────────────────────────────────────────────────────────────
+// ── STRIPE ───────────────────────────────────────────────────────────────────────
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '', { apiVersion: '2023-10-16' });
 
-// ── MIDDLEWARE ────────────────────────────────────────────────────────────────
+// ── MIDDLEWARE ────────────────────────────────────────────────────────────────────
 app.use(cors());
 
 // Raw body needed for Stripe webhook BEFORE json parser
@@ -46,7 +46,7 @@ app.get('/embed/tour/:id', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'embed', 'tour.html'));
 });
 
-// ── INTERACTIVE DEMO TOUR ────────────────────────────────────────────────────
+// ── INTERACTIVE DEMO TOUR ─────────────────────────────────────────────────────────────
 app.get('/tour', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'demoflow-tour.html'));
 });
@@ -66,7 +66,7 @@ app.get('/app', (req, res) => {
 
 app.use(express.static(path.join(__dirname, 'public')));
 
-// ── AUTH MIDDLEWARE ───────────────────────────────────────────────────────────
+// ── AUTH MIDDLEWARE ───────────────────────────────────────────────────────────────────
 function requireAuth(req, res, next) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : null;
@@ -79,7 +79,7 @@ function requireAuth(req, res, next) {
   }
 }
 
-// ── HELPERS ───────────────────────────────────────────────────────────────────
+// ── HELPERS ───────────────────────────────────────────────────────────────────────────
 function slugify(str) {
   return str.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 }
@@ -273,6 +273,124 @@ app.post('/api/boards', requireAuth, async (req, res) => {
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════
+// SHARE — public board viewer
+// ═══════════════════════════════════════════════════════════════════════════════
+
+app.get('/api/share/:token', async (req, res) => {
+  try {
+    const [board] = await sql`
+      SELECT b.*, o.name as org_name
+      FROM boards b
+      JOIN organizations o ON o.id = b.org_id
+      WHERE b.share_token = ${req.params.token}
+    `;
+    if (!board) return res.status(404).json({ error: 'Demo not found' });
+
+    const videos = await sql`
+      SELECT v.* FROM videos v
+      JOIN board_videos bv ON bv.video_id = v.id
+      WHERE bv.board_id = ${board.id}
+      ORDER BY bv.created_at ASC
+    `.catch(() => []);
+
+    const [recipient] = await sql`
+      SELECT * FROM recipients WHERE board_id = ${board.id} ORDER BY created_at ASC LIMIT 1
+    `.catch(() => [null]);
+
+    res.json({ board, videos, recipient: recipient || {} });
+  } catch (err) {
+    console.error('share load error:', err);
+    res.status(500).json({ error: 'Failed to load demo' });
+  }
+});
+
+// ── FIRST-VIEW NOTIFICATION ────────────────────────────────────────────────────────────
+app.post('/api/share/:token/view', async (req, res) => {
+  res.json({ ok: true }); // respond immediately so the page isn't blocked
+
+  try {
+    const [board] = await sql`
+      SELECT b.*, u.email as rep_email, u.full_name as rep_name
+      FROM boards b
+      JOIN users u ON u.id = b.created_by
+      WHERE b.share_token = ${req.params.token}
+    `;
+    if (!board) return;
+
+    // Increment view count in board_events if it exists, else update board_summary
+    await sql`
+      INSERT INTO board_events (board_id, event_type, created_at)
+      VALUES (${board.id}, 'view', NOW())
+    `.catch(() => {
+      sql`UPDATE board_summary SET views = COALESCE(views, 0) + 1, last_activity_at = NOW()
+          WHERE id = ${board.id}`.catch(() => {});
+    });
+
+    // Only email rep on FIRST view ever
+    if (board.first_view_notified) return;
+
+    // Atomic update: only one request wins the race
+    const updated = await sql`
+      UPDATE boards SET first_view_notified = NOW()
+      WHERE id = ${board.id} AND first_view_notified IS NULL
+      RETURNING id
+    `.catch(() => []);
+
+    if (!updated.length) return; // another request already sent the email
+
+    const [recipient] = await sql`
+      SELECT * FROM recipients WHERE board_id = ${board.id} ORDER BY created_at ASC LIMIT 1
+    `.catch(() => [null]);
+
+    const viewerName = recipient?.name || recipient?.email || 'Someone';
+    const company = board.prospect_org || '';
+    const shareUrl = `${process.env.APP_URL || 'https://demoflow.onrender.com'}/share/${board.share_token}`;
+    const dashUrl = `${process.env.APP_URL || 'https://demoflow.onrender.com'}/app`;
+
+    await sendEmail({
+      to: process.env.NOTIFY_EMAIL || board.rep_email,
+      subject: `🎉 ${viewerName} just opened their demo${company ? ' — ' + company : ''}`,
+      html: `<div style="font-family:sans-serif;padding:32px 24px;background:#0a0a12;color:#f0f0ff;max-width:520px;margin:0 auto;border-radius:16px">
+        <div style="font-size:36px;text-align:center;margin-bottom:16px">🎉</div>
+        <h2 style="margin:0 0 6px;font-size:20px;text-align:center">Demo just opened!</h2>
+        <p style="color:#9ca3af;text-align:center;margin:0 0 28px;font-size:14px">
+          Now's a great time to follow up while it's top of mind.
+        </p>
+
+        <div style="background:#111118;border:1px solid #1c1c2e;border-radius:12px;padding:20px 24px;margin-bottom:20px">
+          <table style="width:100%;border-collapse:collapse;font-size:14px">
+            <tr><td style="color:#6b7280;padding:5px 0;width:90px">Who</td>
+                <td style="color:#f0f0ff;font-weight:600">${viewerName}${recipient?.email ? ' &lt;' + recipient.email + '&gt;' : ''}</td></tr>
+            <tr><td style="color:#6b7280;padding:5px 0">Company</td>
+                <td style="color:#f0f0ff">${company || '—'}</td></tr>
+            <tr><td style="color:#6b7280;padding:5px 0">Demo</td>
+                <td style="color:#f0f0ff">${board.title || 'Untitled'}</td></tr>
+            <tr><td style="color:#6b7280;padding:5px 0">Time</td>
+                <td style="color:#f0f0ff">${new Date().toLocaleString('en-US', { timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'short' })} ET</td></tr>
+          </table>
+        </div>
+
+        <div style="display:flex;gap:12px;margin-bottom:24px">
+          <a href="${shareUrl}" style="flex:1;display:block;background:#7C3AED;color:#fff;text-decoration:none;text-align:center;padding:14px;border-radius:10px;font-weight:700;font-size:14px">
+            View Their Demo →
+          </a>
+          <a href="${dashUrl}" style="flex:1;display:block;background:#111118;border:1px solid #1c1c2e;color:#f0f0ff;text-decoration:none;text-align:center;padding:14px;border-radius:10px;font-weight:600;font-size:14px">
+            Open Dashboard
+          </a>
+        </div>
+
+        <p style="color:#4b5563;font-size:11px;text-align:center;margin:0">
+          You'll only receive this once per demo. No-view follow-ups send 48h after if the demo goes unopened.
+        </p>
+      </div>`
+    }).catch(err => console.error('first-view email error:', err));
+
+  } catch (err) {
+    console.error('view tracking error:', err);
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
 // TOUR LEADS — gated demo gate captures
 // ═══════════════════════════════════════════════════════════════════════════════
 
@@ -431,7 +549,7 @@ app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
-// ── START ─────────────────────────────────────────────────────────────────────
+// ── START ─────────────────────────────────────────────────────────────────────────────
 app.listen(PORT, () => {
   console.log(`DemoFlow running on port ${PORT}`);
   console.log(`APP_URL: ${process.env.APP_URL || 'http://localhost:' + PORT}`);
