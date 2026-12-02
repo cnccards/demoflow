@@ -1,727 +1,880 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>DemoFlow — Interactive Product Demos That Sell While You Sleep</title>
-<meta name="description" content="Empower B2B teams to build personalized, AI-driven interactive demos that engage prospects and drive conversions — 24/7. No code required.">
-<meta property="og:title" content="DemoFlow — Interactive Product Demos That Sell While You Sleep">
-<meta property="og:description" content="Build personalized, AI-driven interactive demos in minutes. Share a link. Track who engages. Close more deals.">
-<meta property="og:type" content="website">
-<meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%237C3AED'/><polygon points='11,8 25,16 11,24' fill='white'/></svg>">
-<style>
-:root{
-  --bg:#08080F;
-  --surf:#0F0F1A;
-  --card:#141420;
-  --card2:#1A1A28;
-  --border:#1E1E30;
-  --border2:#252538;
-  --accent:#7C3AED;
-  --accent-light:#9D6EFF;
-  --accent-glow:rgba(124,58,237,.25);
-  --text:#FFFFFF;
-  --text2:#E2E2F0;
-  --muted:#8B8BA8;
-  --muted2:#6B6B85;
-  --green:#10B981;
-}
-*{box-sizing:border-box;margin:0;padding:0}
-html{scroll-behavior:smooth}
-body{background:var(--bg);font-family:-apple-system,'Inter',BlinkMacSystemFont,'Segoe UI',sans-serif;color:var(--text);line-height:1.6;-webkit-font-smoothing:antialiased;overflow-x:hidden}
-a{color:inherit;text-decoration:none}
-::-webkit-scrollbar{width:5px}::-webkit-scrollbar-thumb{background:#252538;border-radius:3px}
-@keyframes fadeUp{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
-@keyframes pulse{0%,100%{opacity:.5;transform:scale(1)}50%{opacity:1;transform:scale(1.2)}}
-@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DemoFlow — Interactive Product Demos That Actually Convert</title>
+  <meta name="description" content="DemoFlow turns your product into personalized, interactive demos that prospects can explore on their own. Track engagement, surface intent, and close deals faster." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #08080F;
+      --bg-elevated: #0C0C16;
+      --card: #12121E;
+      --card-hover: #181826;
+      --border: #1E1E30;
+      --border-light: #2A2A42;
+      --text: #F1F0FF;
+      --text-muted: #A1A1B5;
+      --text-dim: #6B6B80;
+      --accent: #7C3AED;
+      --accent-light: #A78BFA;
+      --accent-dark: #6D28D9;
+      --accent-glow: rgba(124, 58, 237, 0.35);
+      --success: #34D399;
+      --radius: 12px;
+      --radius-lg: 16px;
+      --radius-xl: 20px;
+    }
 
-.container{max-width:1180px;margin:0 auto;padding:0 32px}
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: inherit; text-decoration: none; }
+    img { max-width: 100%; display: block; }
 
-/* ── NAV ── */
-nav{position:sticky;top:0;z-index:200;background:rgba(8,8,15,.85);backdrop-filter:blur(20px);border-bottom:1px solid rgba(255,255,255,.06)}
-.nav-inner{display:flex;align-items:center;height:64px;gap:40px}
-.logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:19px;letter-spacing:-.02em;flex-shrink:0}
-.logo-icon{width:30px;height:30px;display:flex;align-items:center;justify-content:center}
-.logo-icon svg{width:30px;height:30px}
-.nav-links{display:flex;align-items:center;gap:2px;flex:1}
-.nav-link{padding:7px 14px;border-radius:8px;font-size:14px;color:var(--muted);transition:color .15s;font-weight:500;display:flex;align-items:center;gap:4px}
-.nav-link:hover{color:var(--text)}
-.nav-sep{width:1px;height:20px;background:var(--border2);margin:0 8px}
-.nav-ctas{display:flex;align-items:center;gap:10px;flex-shrink:0}
-.btn-login{font-size:14px;font-weight:500;color:var(--muted);padding:8px 16px;transition:color .15s}
-.btn-login:hover{color:var(--text)}
-.btn-trial{display:inline-flex;align-items:center;gap:7px;background:var(--accent);color:#fff;font-size:14px;font-weight:600;padding:10px 20px;border-radius:10px;transition:all .2s;border:none;cursor:pointer}
-.btn-trial:hover{background:var(--accent-light);transform:translateY(-1px);box-shadow:0 8px 28px var(--accent-glow)}
-.btn-trial svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2.5}
+    .nav {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      z-index: 100;
+      background: rgba(8, 8, 15, 0.8);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border-bottom: 1px solid transparent;
+      transition: border-color 0.3s;
+    }
+    .nav.scrolled { border-bottom-color: var(--border); }
 
-/* ── HERO ── */
-.hero{padding:72px 0 60px;overflow:hidden}
-.hero-inner{display:grid;grid-template-columns:1fr 1fr;gap:48px;align-items:center}
-.hero-left{animation:fadeUp .5s ease}
-.badge{display:inline-flex;align-items:center;gap:8px;background:rgba(124,58,237,.12);border:1px solid rgba(124,58,237,.3);border-radius:100px;padding:6px 16px 6px 10px;font-size:12px;font-weight:600;color:var(--accent-light);margin-bottom:28px}
-.badge-star{font-size:14px}
-h1{font-size:clamp(40px,4.5vw,58px);font-weight:800;line-height:1.08;letter-spacing:-.04em;color:var(--text);margin-bottom:22px}
-h1 .purple{color:var(--accent-light)}
-.hero-sub{font-size:17px;color:var(--muted);line-height:1.7;margin-bottom:36px;max-width:460px}
-.hero-ctas{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:20px}
-.btn-primary-lg{display:inline-flex;align-items:center;gap:8px;background:var(--accent);color:#fff;font-size:15px;font-weight:700;padding:14px 28px;border-radius:12px;transition:all .2s;border:none;cursor:pointer}
-.btn-primary-lg:hover{background:var(--accent-light);transform:translateY(-1px);box-shadow:0 10px 32px var(--accent-glow)}
-.btn-primary-lg svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2.5}
-.btn-secondary-lg{display:inline-flex;align-items:center;gap:9px;background:rgba(255,255,255,.06);color:var(--text2);font-size:15px;font-weight:600;padding:14px 24px;border-radius:12px;border:1.5px solid var(--border2);transition:all .2s;cursor:pointer}
-.btn-secondary-lg:hover{background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.15)}
-.btn-secondary-lg svg{width:28px;height:28px;flex-shrink:0}
-.hero-trust{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--muted2)}
-.shield{width:16px;height:16px;stroke:var(--muted2);fill:none;stroke-width:2}
-.hero-trust span{color:var(--muted)}
+    .nav-inner {
+      max-width: 1140px;
+      margin: 0 auto;
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+    }
 
-/* ── HERO MOCKUP ── */
-.hero-right{animation:fadeUp .5s ease .15s both}
-.mockup{background:var(--surf);border:1px solid var(--border2);border-radius:16px;overflow:hidden;box-shadow:0 32px 80px rgba(0,0,0,.7),0 0 0 1px rgba(124,58,237,.15),inset 0 1px 0 rgba(255,255,255,.05);animation:float 6s ease-in-out infinite}
-.mock-bar{height:44px;background:rgba(255,255,255,.03);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 16px;gap:10px}
-.mock-dots{display:flex;gap:6px}
-.md{width:10px;height:10px;border-radius:50%}
-.mock-title{flex:1;text-align:center;font-size:12px;color:var(--muted2);font-weight:500}
-.mock-actions{display:flex;gap:8px}
-.mock-pill{font-size:10px;font-weight:600;padding:4px 10px;border-radius:6px;border:1px solid var(--border2);color:var(--muted)}
-.mock-pill.published{background:rgba(16,185,129,.1);border-color:rgba(16,185,129,.25);color:var(--green);display:flex;align-items:center;gap:5px}
-.mock-pill.published::before{content:'';width:6px;height:6px;border-radius:50%;background:var(--green);animation:pulse 2s infinite}
-.mock-body{display:flex;height:380px}
-.mock-sidebar{width:160px;border-right:1px solid var(--border);padding:14px 10px;display:flex;flex-direction:column;gap:3px;flex-shrink:0}
-.mock-logo{display:flex;align-items:center;gap:7px;padding:6px 8px;margin-bottom:10px}
-.mock-logo-icon{width:20px;height:20px;display:flex;align-items:center;justify-content:center}
-.mock-logo-icon svg{width:20px;height:20px}
-.mock-logo-text{font-size:12px;font-weight:800;letter-spacing:-.01em}
-.mock-nav-item{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:7px;font-size:11px;color:var(--muted);cursor:pointer}
-.mock-nav-item.active{background:rgba(124,58,237,.12);color:var(--accent-light);font-weight:600}
-.mock-nav-item svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;flex-shrink:0}
-.mock-main{flex:1;display:flex;flex-direction:column}
-.mock-header{padding:14px 18px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between}
-.mock-h{font-size:13px;font-weight:700}
-.mock-sub{font-size:10px;color:var(--muted);margin-top:1px}
-.mock-btn{background:var(--accent);color:#fff;border:none;border-radius:7px;padding:6px 14px;font-size:10px;font-weight:700;cursor:pointer}
-.mock-content{flex:1;display:grid;grid-template-columns:1fr 180px;gap:12px;padding:14px}
-.mock-canvas{background:rgba(124,58,237,.04);border:1px solid var(--border);border-radius:10px;position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px}
-.canvas-screen{width:85%;aspect-ratio:16/9;background:linear-gradient(135deg,rgba(124,58,237,.12) 0%,rgba(56,189,248,.06) 100%);border-radius:8px;position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center}
-.screen-content{display:flex;flex-direction:column;gap:6px;align-items:center;width:80%}
-.screen-bar{height:7px;border-radius:4px;background:rgba(255,255,255,.12)}
-.screen-row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;width:100%}
-.screen-block{height:28px;border-radius:5px;background:rgba(255,255,255,.07)}
-.screen-block.purple{background:rgba(124,58,237,.35)}
-.hs{position:absolute;width:20px;height:20px;border-radius:50%;background:var(--accent);border:2px solid #fff;display:flex;align-items:center;justify-content:center;font-size:8px;font-weight:800;color:#fff;box-shadow:0 0 0 4px var(--accent-glow);animation:pulse 2s infinite}
-.ai-badge{position:absolute;bottom:8px;right:8px;background:linear-gradient(135deg,#7C3AED,#9D6EFF);border-radius:100px;padding:4px 10px;font-size:9px;font-weight:700;color:#fff;display:flex;align-items:center;gap:4px}
-.mock-steps{display:flex;flex-direction:column;gap:7px}
-.step-label{font-size:9px;font-weight:700;color:var(--muted2);letter-spacing:.06em;text-transform:uppercase;padding:0 2px;margin-bottom:3px}
-.step-thumb{background:var(--card2);border:1px solid var(--border);border-radius:7px;padding:9px;cursor:pointer;transition:border-color .15s}
-.step-thumb.active{border-color:var(--accent)}
-.step-img{width:100%;aspect-ratio:16/9;border-radius:4px;background:linear-gradient(135deg,rgba(124,58,237,.15),rgba(56,189,248,.08));display:flex;align-items:center;justify-content:center;font-size:14px;margin-bottom:5px}
-.step-name{font-size:9px;font-weight:600;color:var(--muted)}
-.step-num{display:inline-block;width:13px;height:13px;border-radius:50%;background:var(--accent);color:#fff;font-size:7px;font-weight:800;text-align:center;line-height:13px;margin-right:3px}
-.add-step{width:100%;padding:7px;border-radius:7px;background:transparent;color:var(--muted2);border:1px dashed var(--border2);font-size:9px;font-weight:600;cursor:pointer;font-family:inherit}
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 18px;
+      letter-spacing: -0.03em;
+    }
+    .logo-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, #8B5CF6, #6D28D9);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 0 24px var(--accent-glow);
+    }
+    .logo-icon svg { width: 14px; height: 14px; fill: white; }
 
-/* ── SECTION COMMONS ── */
-section{padding:80px 0}
-.section-label{display:inline-block;background:transparent;color:var(--accent-light);font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;margin-bottom:14px}
-h2{font-size:clamp(32px,3.5vw,46px);font-weight:800;letter-spacing:-.04em;line-height:1.1;margin-bottom:16px}
-.section-sub{font-size:16px;color:var(--muted);line-height:1.7}
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 32px;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--text-muted);
+    }
+    .nav-links a:hover { color: var(--text); }
 
-/* ── HOW IT WORKS ── */
-.hiw-section{background:var(--bg);padding:80px 0}
-.hiw-title{text-align:center;margin-bottom:56px}
-.hiw-title h2{font-size:clamp(36px,4vw,52px)}
-.hiw-rule{width:60px;height:3px;background:var(--accent);border-radius:2px;margin:16px auto 0}
-.hiw-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:0;position:relative}
-.hiw-connector{position:absolute;top:52px;left:calc(33.33% - 10px);right:calc(33.33% - 10px);display:flex;align-items:center;pointer-events:none}
-.connector-line{flex:1;border-top:2px dashed var(--border2)}
-.connector-dot{width:10px;height:10px;border-radius:50%;background:var(--accent);flex-shrink:0}
-.hiw-card{background:var(--card);border:1px solid var(--border);border-radius:20px;padding:32px 28px;margin:0 10px;position:relative;z-index:1;transition:border-color .2s}
-.hiw-card:hover{border-color:rgba(124,58,237,.4)}
-.hiw-num{position:absolute;top:-16px;left:28px;width:32px;height:32px;border-radius:50%;background:var(--accent);color:#fff;font-size:14px;font-weight:800;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 12px var(--accent-glow)}
-.hiw-icon{width:64px;height:64px;margin:0 auto 20px;display:flex;align-items:center;justify-content:center}
-.hiw-icon svg{width:56px;height:56px}
-.hiw-card-title{font-size:17px;font-weight:700;text-align:center;margin-bottom:12px;line-height:1.3}
-.hiw-card-desc{font-size:13px;color:var(--muted);text-align:center;line-height:1.65}
-.hiw-divider{width:40px;height:1px;background:var(--border2);margin:14px auto}
-.hiw-trust{margin-top:40px;background:rgba(124,58,237,.06);border:1px solid rgba(124,58,237,.15);border-radius:14px;padding:16px 24px;display:flex;align-items:center;justify-content:center;gap:28px;flex-wrap:wrap}
-.trust-item{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
-.trust-item svg{width:16px;height:16px;stroke:var(--accent-light);fill:none;stroke-width:2;flex-shrink:0}
-.trust-sep{color:var(--border2);font-size:18px}
+    .nav-cta { display: flex; align-items: center; gap: 10px; }
 
-/* ── FEATURES ── */
-.feat-section{background:var(--surf);border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
-.feat-header{text-align:center;margin-bottom:48px}
-.feat-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
-.feat-card{background:var(--card);border:1px solid var(--border);border-radius:18px;overflow:hidden;transition:all .2s}
-.feat-card:hover{border-color:rgba(124,58,237,.35);transform:translateY(-2px)}
-.feat-card-body{padding:24px 24px 0}
-.feat-icon-wrap{width:52px;height:52px;border-radius:14px;background:var(--accent);display:flex;align-items:center;justify-content:center;margin-bottom:16px}
-.feat-icon-wrap svg{width:26px;height:26px;stroke:#fff;fill:none;stroke-width:2}
-.feat-title{font-size:17px;font-weight:800;line-height:1.25;margin-bottom:10px;letter-spacing:-.02em}
-.feat-desc{font-size:13px;color:var(--muted);line-height:1.65;margin-bottom:20px}
-.feat-visual{background:var(--card2);border:1px solid var(--border);border-top:none;border-radius:0 0 18px 18px;padding:20px;position:relative;overflow:hidden;min-height:160px}
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 10px 18px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      border: none;
+      transition: all 0.2s ease;
+      white-space: nowrap;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #8B5CF6, #7C3AED);
+      color: white;
+      box-shadow: 0 4px 20px -4px var(--accent-glow);
+    }
+    .btn-primary:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 8px 28px -4px var(--accent-glow);
+      filter: brightness(1.08);
+    }
+    .btn-ghost {
+      background: transparent;
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+    }
+    .btn-ghost:hover {
+      color: var(--text);
+      border-color: var(--border-light);
+      background: rgba(255,255,255,0.03);
+    }
+    .btn-lg {
+      padding: 15px 28px;
+      font-size: 15px;
+      border-radius: 12px;
+    }
 
-/* Feature visual 1 — editor UI */
-.editor-mock{display:flex;flex-direction:column;gap:8px}
-.editor-toolbar{display:flex;gap:6px;align-items:center;padding:7px 10px;background:rgba(255,255,255,.04);border-radius:7px;border:1px solid var(--border)}
-.e-tab{font-size:9px;font-weight:600;color:var(--muted);padding:3px 8px;border-radius:5px;cursor:pointer}
-.e-tab.active{background:var(--accent);color:#fff}
-.editor-canvas{background:linear-gradient(135deg,rgba(124,58,237,.08),rgba(56,189,248,.04));border-radius:8px;padding:12px;border:1px solid var(--border)}
-.e-heading{font-size:13px;font-weight:700;margin-bottom:4px}
-.e-sub{font-size:10px;color:var(--muted);margin-bottom:10px}
-.e-btn{display:inline-flex;align-items:center;gap:5px;background:var(--accent);color:#fff;border:none;border-radius:6px;padding:6px 12px;font-size:10px;font-weight:600;cursor:pointer}
-.e-timeline{display:flex;gap:5px;margin-top:8px}
-.e-frame{width:36px;height:24px;border-radius:4px;background:rgba(255,255,255,.07);border:1px solid var(--border);flex-shrink:0;position:relative}
-.e-frame.active::after{content:'';position:absolute;bottom:-4px;left:50%;transform:translateX(-50%);width:4px;height:4px;border-radius:50%;background:var(--accent)}
+    .hero {
+      padding: 148px 24px 60px;
+      text-align: center;
+      position: relative;
+      overflow: hidden;
+    }
+    .hero-glow {
+      position: absolute;
+      top: -10%;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 900px;
+      height: 700px;
+      background: radial-gradient(ellipse at center, rgba(124, 58, 237, 0.18) 0%, transparent 65%);
+      pointer-events: none;
+      z-index: 0;
+    }
+    .hero-inner {
+      max-width: 780px;
+      margin: 0 auto;
+      position: relative;
+      z-index: 1;
+    }
 
-/* Feature visual 2 — AI personalization */
-.ai-flow{display:flex;align-items:center;justify-content:center;gap:0;padding:8px 0}
-.ai-node{display:flex;flex-direction:column;align-items:center;gap:7px;flex:1}
-.ai-node-icon{width:44px;height:44px;border-radius:12px;background:var(--card);border:1px solid var(--border2);display:flex;align-items:center;justify-content:center;font-size:20px}
-.ai-node-icon.purple-bg{background:var(--accent);border-color:var(--accent)}
-.ai-node-label{font-size:9px;font-weight:600;color:var(--muted);text-align:center;line-height:1.3}
-.ai-arrow{flex:0;padding:0 4px;color:var(--border2);display:flex;flex-direction:column;align-items:center;gap:4px}
-.ai-arrow-line{width:28px;border-top:2px dashed var(--border2)}
-.ai-arrow-dot{width:7px;height:7px;border-radius:50%;background:var(--accent)}
-.ai-result{background:var(--card2);border:1px solid var(--border);border-radius:9px;padding:11px 13px;margin-top:12px}
-.ai-result-header{display:flex;align-items:center;gap:7px;margin-bottom:8px;font-size:10px;font-weight:700}
-.ai-result-icon{width:20px;height:20px;border-radius:5px;background:var(--accent);display:flex;align-items:center;justify-content:center;font-size:10px}
-.ai-check{display:flex;align-items:center;gap:6px;font-size:10px;color:var(--muted);margin-bottom:5px}
-.ai-check svg{width:11px;height:11px;stroke:var(--green);fill:none;stroke-width:3;flex-shrink:0}
-.ai-share-btn{width:100%;padding:7px;border-radius:7px;background:var(--accent);color:#fff;border:none;font-size:10px;font-weight:700;cursor:pointer;margin-top:8px;display:flex;align-items:center;justify-content:center;gap:5px}
-.ai-share-btn svg{width:11px;height:11px;stroke:currentColor;fill:none;stroke-width:2.5}
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 16px 7px 12px;
+      background: rgba(124, 58, 237, 0.12);
+      border: 1px solid rgba(124, 58, 237, 0.25);
+      border-radius: 100px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--accent-light);
+      margin-bottom: 28px;
+    }
+    .hero-badge span {
+      background: var(--accent);
+      color: white;
+      font-size: 10px;
+      padding: 2px 7px;
+      border-radius: 100px;
+      font-weight: 700;
+    }
 
-/* Feature visual 3 — analytics */
-.anal-mock{display:flex;flex-direction:column;gap:8px}
-.anal-row{display:flex;gap:8px}
-.anal-stat{background:var(--card2);border:1px solid var(--border);border-radius:8px;padding:10px 12px;flex:1}
-.anal-stat-label{font-size:9px;color:var(--muted);margin-bottom:3px}
-.anal-stat-val{font-size:18px;font-weight:800;letter-spacing:-.02em}
-.anal-stat-delta{font-size:9px;color:var(--green);font-weight:600}
-.anal-chart{background:var(--card2);border:1px solid var(--border);border-radius:8px;padding:10px 12px}
-.anal-chart-label{font-size:9px;font-weight:600;color:var(--muted);margin-bottom:8px}
-.anal-bars{display:flex;flex-direction:column;gap:5px}
-.anal-bar-row{display:flex;align-items:center;gap:7px}
-.anal-bar-label{font-size:8px;color:var(--muted);width:70px;flex-shrink:0}
-.anal-bar-track{flex:1;height:5px;background:var(--border);border-radius:3px;overflow:hidden}
-.anal-bar-fill{height:100%;border-radius:3px;background:var(--accent)}
-.anal-bar-pct{font-size:8px;color:var(--muted);width:24px;text-align:right;flex-shrink:0}
+    .hero h1 {
+      font-size: clamp(38px, 6.5vw, 58px);
+      font-weight: 800;
+      line-height: 1.08;
+      letter-spacing: -0.035em;
+      margin-bottom: 22px;
+    }
+    .hero h1 .gradient {
+      background: linear-gradient(135deg, #E0D4FF 0%, #A78BFA 45%, #7C3AED 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
 
-/* ── ANALYTICS SPLIT ── */
-.split-section{padding:80px 0}
-.split-inner{display:grid;grid-template-columns:1fr 1fr;gap:64px;align-items:center}
-.split-left .section-label{display:block;margin-bottom:12px}
-.check-list{margin-top:28px;display:flex;flex-direction:column;gap:14px}
-.check-row{display:flex;align-items:flex-start;gap:12px;font-size:14px;color:var(--text2)}
-.check-circle{width:22px;height:22px;border-radius:50%;background:rgba(16,185,129,.12);border:1px solid rgba(16,185,129,.2);display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px}
-.check-circle svg{width:11px;height:11px;stroke:var(--green);fill:none;stroke-width:3}
-.split-visual{background:var(--card);border:1px solid var(--border);border-radius:20px;padding:24px;display:flex;flex-direction:column;gap:12px}
-.split-visual-title{font-size:12px;font-weight:700;color:var(--muted);margin-bottom:4px;display:flex;align-items:center;gap:7px}
-.metric-cards{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.metric-card{background:var(--card2);border:1px solid var(--border);border-radius:11px;padding:14px}
-.metric-label{font-size:11px;color:var(--muted);margin-bottom:4px}
-.metric-val{font-size:22px;font-weight:800;letter-spacing:-.03em}
-.metric-delta{font-size:11px;font-weight:600;color:var(--green);margin-top:3px}
-.metric-bar{height:3px;background:var(--border);border-radius:2px;margin-top:8px}
-.metric-bar-fill{height:100%;border-radius:2px}
+    .hero-sub {
+      font-size: 18px;
+      color: var(--text-muted);
+      max-width: 540px;
+      margin: 0 auto 36px;
+      line-height: 1.65;
+    }
 
-/* ── CTA ── */
-.cta-section{padding:80px 0}
-.cta-inner{background:linear-gradient(135deg,rgba(124,58,237,.14) 0%,rgba(56,189,248,.06) 100%);border:1px solid rgba(124,58,237,.2);border-radius:24px;padding:64px;text-align:center;position:relative;overflow:hidden}
-.cta-inner::before{content:'';position:absolute;top:-100px;right:-100px;width:400px;height:400px;background:radial-gradient(circle,rgba(124,58,237,.12),transparent 65%);pointer-events:none}
-.cta-inner h2{font-size:clamp(32px,4vw,48px);margin-bottom:14px}
-.cta-inner p{font-size:17px;color:var(--muted);margin-bottom:36px}
-.cta-btns{display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap}
+    .hero-ctas {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 18px;
+    }
+    .hero-trust {
+      font-size: 13px;
+      color: var(--text-dim);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    .hero-trust svg { width: 14px; height: 14px; stroke: var(--success); fill: none; }
 
-/* ── FOOTER ── */
-footer{border-top:1px solid var(--border);padding:52px 0 32px}
-.footer-grid{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:48px;margin-bottom:48px}
-.footer-brand .logo{margin-bottom:14px}
-.footer-tagline{font-size:13px;color:var(--muted2);line-height:1.65;max-width:220px}
-.footer-col h4{font-size:11px;font-weight:700;color:var(--muted2);letter-spacing:.08em;text-transform:uppercase;margin-bottom:16px}
-.footer-col a{display:block;font-size:13px;color:var(--muted);margin-bottom:10px;transition:color .15s}
-.footer-col a:hover{color:var(--text)}
-.footer-bottom{display:flex;align-items:center;justify-content:space-between;padding-top:24px;border-top:1px solid rgba(255,255,255,.05)}
-.footer-copy{font-size:12px;color:var(--muted2)}
-.footer-socials{display:flex;gap:16px}
-.footer-socials a{font-size:12px;color:var(--muted2);transition:color .15s}
-.footer-socials a:hover{color:var(--text)}
+    .hero-preview {
+      max-width: 980px;
+      margin: 72px auto 0;
+      position: relative;
+      z-index: 1;
+    }
+    .preview-frame {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      overflow: hidden;
+      box-shadow:
+        0 0 0 1px rgba(124, 58, 237, 0.08),
+        0 32px 100px -24px rgba(0, 0, 0, 0.85),
+        0 0 80px -20px var(--accent-glow);
+    }
+    .preview-bar {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 13px 16px;
+      background: #0A0A14;
+      border-bottom: 1px solid var(--border);
+    }
+    .preview-dot {
+      width: 11px; height: 11px;
+      border-radius: 50%;
+      background: #2A2A3A;
+    }
+    .preview-dot:nth-child(1) { background: #FF5F57; }
+    .preview-dot:nth-child(2) { background: #FEBC2E; }
+    .preview-dot:nth-child(3) { background: #28C840; }
+    .preview-url {
+      flex: 1;
+      margin-left: 14px;
+      background: #12121C;
+      border-radius: 7px;
+      padding: 6px 14px;
+      font-size: 12px;
+      color: var(--text-dim);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      text-align: left;
+    }
 
-@media(max-width:900px){
-  .hero-inner,.split-inner,.footer-grid{grid-template-columns:1fr}
-  .feat-cards,.hiw-cards{grid-template-columns:1fr}
-  .hiw-connector{display:none}
-  .hero-right{display:none}
-  .cta-inner{padding:40px 24px}
-  .metric-cards{grid-template-columns:1fr 1fr}
-}
-</style>
+    .preview-body {
+      display: grid;
+      grid-template-columns: 200px 1fr;
+      min-height: 340px;
+    }
+    .preview-sidebar {
+      background: #0A0A14;
+      border-right: 1px solid var(--border);
+      padding: 20px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .preview-sidebar-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 12px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+    .preview-sidebar-item.active {
+      background: rgba(124, 58, 237, 0.15);
+      color: var(--accent-light);
+    }
+    .preview-sidebar-item .num {
+      width: 22px; height: 22px;
+      border-radius: 50%;
+      background: var(--border);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 11px; font-weight: 700;
+      flex-shrink: 0;
+    }
+    .preview-sidebar-item.active .num {
+      background: var(--accent);
+      color: white;
+    }
+
+    .preview-main {
+      padding: 24px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      background: linear-gradient(180deg, #0E0E1A 0%, #08080F 100%);
+      position: relative;
+    }
+    .preview-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .preview-title { font-size: 16px; font-weight: 700; }
+    .preview-meta { font-size: 12px; color: var(--text-dim); margin-top: 2px; }
+    .preview-badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 100px;
+      background: rgba(52, 211, 153, 0.12);
+      color: var(--success);
+      border: 1px solid rgba(52, 211, 153, 0.25);
+    }
+
+    .preview-screen {
+      background: #0A0A14;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      height: 180px;
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .preview-screen-inner {
+      width: 85%;
+      height: 70%;
+      background: linear-gradient(135deg, #1A1A2E, #12121E);
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      position: relative;
+    }
+    .hotspot {
+      position: absolute;
+      width: 28px; height: 28px;
+      border-radius: 50%;
+      background: var(--accent);
+      color: white;
+      font-size: 12px;
+      font-weight: 700;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 0 0 6px rgba(124, 58, 237, 0.25), 0 4px 12px rgba(0,0,0,0.4);
+      animation: pulse 2.2s ease-out infinite;
+    }
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(124, 58, 237, 0.45), 0 4px 12px rgba(0,0,0,0.4); }
+      70% { box-shadow: 0 0 0 12px rgba(124, 58, 237, 0), 0 4px 12px rgba(0,0,0,0.4); }
+      100% { box-shadow: 0 0 0 0 rgba(124, 58, 237, 0), 0 4px 12px rgba(0,0,0,0.4); }
+    }
+    .hotspot-1 { top: 28%; left: 22%; }
+    .hotspot-2 { top: 55%; left: 62%; }
+
+    .preview-caption {
+      font-size: 13px;
+      color: var(--text-muted);
+      line-height: 1.5;
+      max-width: 420px;
+    }
+
+    .logo-bar {
+      padding: 36px 24px;
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      text-align: center;
+    }
+    .logo-bar-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-bottom: 22px;
+    }
+    .logo-bar-items {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 48px;
+      flex-wrap: wrap;
+      opacity: 0.45;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text-muted);
+      letter-spacing: -0.01em;
+    }
+
+    .section { padding: 96px 24px; }
+    .section-inner { max-width: 1140px; margin: 0 auto; }
+    .section-header {
+      text-align: center;
+      max-width: 580px;
+      margin: 0 auto 56px;
+    }
+    .section-label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--accent-light);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-bottom: 12px;
+    }
+    .section-title {
+      font-size: clamp(28px, 4vw, 38px);
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      margin-bottom: 14px;
+      line-height: 1.15;
+    }
+    .section-desc {
+      font-size: 16px;
+      color: var(--text-muted);
+      line-height: 1.65;
+    }
+
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 18px;
+    }
+    .feature-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 28px 26px;
+      transition: all 0.22s ease;
+      position: relative;
+      overflow: hidden;
+    }
+    .feature-card::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(135deg, rgba(124,58,237,0.06), transparent 60%);
+      opacity: 0;
+      transition: opacity 0.22s;
+    }
+    .feature-card:hover {
+      border-color: rgba(124, 58, 237, 0.35);
+      transform: translateY(-3px);
+      box-shadow: 0 12px 40px -12px rgba(0,0,0,0.5);
+    }
+    .feature-card:hover::before { opacity: 1; }
+    .feature-icon {
+      width: 44px; height: 44px;
+      border-radius: 11px;
+      background: rgba(124, 58, 237, 0.12);
+      border: 1px solid rgba(124, 58, 237, 0.2);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 20px;
+      margin-bottom: 18px;
+      position: relative;
+    }
+    .feature-card h3 {
+      font-size: 16px;
+      font-weight: 700;
+      margin-bottom: 8px;
+      letter-spacing: -0.01em;
+      position: relative;
+    }
+    .feature-card p {
+      font-size: 14px;
+      color: var(--text-muted);
+      line-height: 1.6;
+      position: relative;
+    }
+
+    .how {
+      background: var(--bg-elevated);
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+    }
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 32px;
+    }
+    .step {
+      text-align: center;
+      padding: 12px 8px;
+    }
+    .step-num {
+      width: 52px; height: 52px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #8B5CF6, #6D28D9);
+      color: white;
+      font-weight: 800;
+      font-size: 18px;
+      display: flex; align-items: center; justify-content: center;
+      margin: 0 auto 22px;
+      box-shadow: 0 0 28px var(--accent-glow);
+    }
+    .step h3 {
+      font-size: 17px;
+      font-weight: 700;
+      margin-bottom: 10px;
+      letter-spacing: -0.01em;
+    }
+    .step p {
+      font-size: 14px;
+      color: var(--text-muted);
+      line-height: 1.6;
+      max-width: 260px;
+      margin: 0 auto;
+    }
+
+    .outcomes-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+    }
+    .outcome-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 28px 22px;
+      text-align: center;
+    }
+    .outcome-value {
+      font-size: 32px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      background: linear-gradient(135deg, #E0D4FF, #A78BFA);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      margin-bottom: 6px;
+    }
+    .outcome-label {
+      font-size: 13px;
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    .final-cta {
+      padding: 110px 24px;
+      text-align: center;
+      position: relative;
+      overflow: hidden;
+    }
+    .final-cta-glow {
+      position: absolute;
+      bottom: -20%;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 700px;
+      height: 400px;
+      background: radial-gradient(ellipse, rgba(124, 58, 237, 0.2) 0%, transparent 70%);
+      pointer-events: none;
+    }
+    .final-cta-inner {
+      max-width: 560px;
+      margin: 0 auto;
+      position: relative;
+      z-index: 1;
+    }
+    .final-cta h2 {
+      font-size: clamp(28px, 4.5vw, 40px);
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      margin-bottom: 14px;
+      line-height: 1.15;
+    }
+    .final-cta p {
+      font-size: 16px;
+      color: var(--text-muted);
+      margin-bottom: 32px;
+      line-height: 1.6;
+    }
+
+    .footer {
+      border-top: 1px solid var(--border);
+      padding: 36px 24px;
+    }
+    .footer-inner {
+      max-width: 1140px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      flex-wrap: wrap;
+    }
+    .footer-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 15px;
+    }
+    .footer-links {
+      display: flex;
+      gap: 28px;
+      font-size: 13px;
+      color: var(--text-dim);
+    }
+    .footer-links a:hover { color: var(--text-muted); }
+    .footer-copy { font-size: 13px; color: var(--text-dim); }
+
+    @media (max-width: 900px) {
+      .features-grid { grid-template-columns: 1fr 1fr; }
+      .outcomes-grid { grid-template-columns: 1fr 1fr; }
+      .preview-body { grid-template-columns: 1fr; }
+      .preview-sidebar { display: none; }
+    }
+    @media (max-width: 640px) {
+      .nav-links { display: none; }
+      .hero { padding: 120px 20px 48px; }
+      .hero-sub { font-size: 16px; }
+      .features-grid { grid-template-columns: 1fr; }
+      .steps { grid-template-columns: 1fr; gap: 36px; }
+      .outcomes-grid { grid-template-columns: 1fr 1fr; }
+      .section { padding: 64px 20px; }
+      .logo-bar-items { gap: 28px; }
+    }
+  </style>
 </head>
 <body>
 
-<!-- ── NAV ── -->
-<nav>
-  <div class="container nav-inner">
-    <a href="/" class="logo">
-      <div class="logo-icon">
-        <svg viewBox="0 0 30 30" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <rect width="30" height="30" rx="7" fill="#7C3AED"/>
-          <polygon points="10,7 23,15 10,23" fill="white"/>
-        </svg>
-      </div>
-      DemoFlow
-    </a>
-    <div class="nav-links">
-      <a href="#features" class="nav-link">Features</a>
-      <a href="#how-it-works" class="nav-link">How it works</a>
-<div class="nav-sep"></div>
-      <a href="/login" class="nav-link">Login</a>
-    </div>
-    <div class="nav-ctas">
-      <a href="/login#signup" class="btn-trial">
-        Start free trial
-        <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+  <nav class="nav" id="nav">
+    <div class="nav-inner">
+      <a href="/" class="logo">
+        <div class="logo-icon">
+          <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+        </div>
+        DemoFlow
       </a>
-    </div>
-  </div>
-</nav>
-
-<!-- ── HERO ── -->
-<section class="hero">
-  <div class="container">
-    <div class="hero-inner">
-      <div class="hero-left">
-        <div class="badge">
-          <span class="badge-star">✦</span>
-          AI-Powered Demo Automation
-        </div>
-        <h1>Interactive product demos<br>that sell while you <span class="purple">sleep.</span></h1>
-        <p class="hero-sub">Empower B2B teams to build personalized, AI-driven interactive demos that engage prospects, answer questions, and drive conversions — 24/7.</p>
-        <div class="hero-ctas">
-          <a href="/login#signup" class="btn-primary-lg">
-            Start free trial
-            <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
-          </a>
-          <a href="#how-it-works" class="btn-secondary-lg">
-            <svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="17" fill="rgba(124,58,237,.2)" stroke="rgba(124,58,237,.4)" stroke-width="1.5"/><polygon points="14,11 27,18 14,25" fill="#9D6EFF"/></svg>
-            Watch 2-min demo
-          </a>
-        </div>
-        <div class="hero-trust">
-          <svg class="shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-          <span>No credit card required</span>
-          <span style="color:var(--border2)">·</span>
-          <span>Free plan available</span>
-        </div>
-      </div>
-
-      <!-- Product mockup -->
-      <div class="hero-right">
-        <div class="mockup">
-          <div class="mock-bar">
-            <div class="mock-dots">
-              <div class="md" style="background:#FF5F57"></div>
-              <div class="md" style="background:#FEBC2E"></div>
-              <div class="md" style="background:#28C840"></div>
-            </div>
-            <div class="mock-title">Demo: Acme Corp Onboarding Flow</div>
-            <div class="mock-actions">
-              <div class="mock-pill published">Published</div>
-              <div class="mock-pill">Share ↗</div>
-              <div class="mock-pill">Save</div>
-            </div>
-          </div>
-          <div class="mock-body">
-            <div class="mock-sidebar">
-              <div class="mock-logo">
-                <div class="mock-logo-icon">
-                  <svg viewBox="0 0 20 20"><rect width="20" height="20" rx="4" fill="#7C3AED"/><polygon points="7,5 16,10 7,15" fill="white"/></svg>
-                </div>
-                <div class="mock-logo-text">DemoFlow</div>
-              </div>
-              <div class="mock-nav-item active">
-                <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
-                Overview
-              </div>
-              <div class="mock-nav-item">
-                <svg viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                Editor
-              </div>
-              <div class="mock-nav-item">
-                <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 1v4M12 19v4M4.22 4.22l2.83 2.83M16.95 16.95l2.83 2.83M1 12h4M19 12h4M4.22 19.78l2.83-2.83M16.95 7.05l2.83-2.83"/></svg>
-                AI Personalization
-              </div>
-              <div class="mock-nav-item">
-                <svg viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-                Analytics
-              </div>
-              <div class="mock-nav-item">
-                <svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
-                Integrations
-              </div>
-              <div class="mock-nav-item">
-                <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M4.93 4.93a10 10 0 0 0 0 14.14"/></svg>
-                Settings
-              </div>
-            </div>
-            <div class="mock-main">
-              <div class="mock-header">
-                <div>
-                  <div class="mock-h">Demo Editor</div>
-                  <div class="mock-sub">Build interactive, personalized demo flows with AI.</div>
-                </div>
-                <button class="mock-btn">+ Add Step</button>
-              </div>
-              <div class="mock-content">
-                <div class="mock-canvas">
-                  <div class="canvas-screen">
-                    <div class="screen-content">
-                      <div class="screen-bar" style="width:60%"></div>
-                      <div class="screen-bar" style="width:40%;opacity:.6"></div>
-                      <div class="screen-row" style="margin-top:4px">
-                        <div class="screen-block purple"></div>
-                        <div class="screen-block"></div>
-                        <div class="screen-block"></div>
-                      </div>
-                      <div style="margin-top:6px;font-size:9px;color:rgba(255,255,255,.5);text-align:left;width:100%">Hi Alex, let's solve your onboarding challenge.</div>
-                    </div>
-                    <div class="hs" style="top:20%;right:15%">1</div>
-                    <div class="hs" style="bottom:25%;left:20%;background:var(--green);animation-delay:.8s">2</div>
-                  </div>
-                  <div class="ai-badge">✨ AI Generated</div>
-                </div>
-                <div class="mock-steps">
-                  <div class="step-label">Flow Steps</div>
-                  <div class="step-thumb active">
-                    <div class="step-img">👋</div>
-                    <div class="step-name"><span class="step-num">1</span>Welcome</div>
-                  </div>
-                  <div class="step-thumb">
-                    <div class="step-img" style="background:linear-gradient(135deg,rgba(239,68,68,.12),rgba(239,68,68,.04))">🎯</div>
-                    <div class="step-name"><span class="step-num" style="background:var(--border2)">2</span>Problem</div>
-                  </div>
-                  <div class="step-thumb">
-                    <div class="step-img" style="background:linear-gradient(135deg,rgba(16,185,129,.12),rgba(16,185,129,.04))">🗺</div>
-                    <div class="step-name"><span class="step-num" style="background:var(--border2)">3</span>Product Tour</div>
-                  </div>
-                  <div class="step-thumb">
-                    <div class="step-img" style="background:linear-gradient(135deg,rgba(245,158,11,.12),rgba(245,158,11,.04))">💰</div>
-                    <div class="step-name"><span class="step-num" style="background:var(--border2)">4</span>ROI Impact</div>
-                  </div>
-                  <button class="add-step">＋ Add Step</button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ── HOW IT WORKS ── -->
-<section id="how-it-works" class="hiw-section">
-  <div class="container">
-    <div class="hiw-title">
-      <h2>How it works</h2>
-      <div class="hiw-rule"></div>
-    </div>
-    <div class="hiw-cards" style="position:relative">
-      <!-- connector -->
-      <div class="hiw-connector">
-        <div class="connector-line"></div>
-        <div class="connector-dot"></div>
-        <div class="connector-line"></div>
-        <div class="connector-dot"></div>
-        <div class="connector-line"></div>
-      </div>
-      <!-- Card 1 -->
-      <div class="hiw-card">
-        <div class="hiw-num">1</div>
-        <div class="hiw-icon">
-          <svg viewBox="0 0 56 56" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <rect x="8" y="10" width="32" height="28" rx="3" stroke="#7C3AED" stroke-width="2" stroke-dasharray="5 3"/>
-            <path d="M32 30l10 10" stroke="#7C3AED" stroke-width="2.5" stroke-linecap="round"/>
-            <circle cx="41" cy="39" r="3" fill="#7C3AED"/>
-            <path d="M20 22l4 4-4 4" stroke="#9D6EFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-        </div>
-        <div class="hiw-card-title">Capture or describe your product flow</div>
-        <div class="hiw-divider"></div>
-        <div class="hiw-card-desc">Upload screenshots or describe your flow in plain English. Our AI understands the steps and goals.</div>
-      </div>
-      <!-- Card 2 -->
-      <div class="hiw-card">
-        <div class="hiw-num">2</div>
-        <div class="hiw-icon">
-          <svg viewBox="0 0 56 56" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <rect x="10" y="12" width="28" height="22" rx="3" stroke="#7C3AED" stroke-width="2"/>
-            <path d="M15 20h18M15 25h12" stroke="#7C3AED" stroke-width="2" stroke-linecap="round"/>
-            <path d="M38 10l2 2-2 2M44 16l-2 2 2 2M42 8l-4 12" stroke="#9D6EFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-        </div>
-        <div class="hiw-card-title">AI helps build &amp; personalize the demo</div>
-        <div class="hiw-divider"></div>
-        <div class="hiw-card-desc">Our AI generates a polished, on-brand demo experience tailored to your flow, with interactive steps and scenarios.</div>
-      </div>
-      <!-- Card 3 -->
-      <div class="hiw-card">
-        <div class="hiw-num">3</div>
-        <div class="hiw-icon">
-          <svg viewBox="0 0 56 56" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <circle cx="38" cy="12" r="5" stroke="#7C3AED" stroke-width="2"/>
-            <circle cx="16" cy="28" r="5" stroke="#7C3AED" stroke-width="2"/>
-            <circle cx="38" cy="44" r="5" stroke="#7C3AED" stroke-width="2"/>
-            <line x1="21" y1="25" x2="33" y2="15" stroke="#9D6EFF" stroke-width="2"/>
-            <line x1="21" y1="31" x2="33" y2="41" stroke="#9D6EFF" stroke-width="2"/>
-            <rect x="6" y="38" width="20" height="10" rx="5" stroke="#7C3AED" stroke-width="1.5" fill="rgba(124,58,237,.12)"/>
-            <path d="M11 43h10" stroke="#9D6EFF" stroke-width="1.5" stroke-linecap="round"/>
-          </svg>
-        </div>
-        <div class="hiw-card-title">Share link or embed — track who engages</div>
-        <div class="hiw-divider"></div>
-        <div class="hiw-card-desc">Share your demo instantly or embed it anywhere. Track views, engagement, and follow-up signals in real time.</div>
-      </div>
-    </div>
-    <div class="hiw-trust">
-      <div class="trust-item">
-        <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-        Enterprise-grade security
-      </div>
-      <div class="trust-sep">·</div>
-      <div class="trust-item">
-        <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
-        No credit card required
-      </div>
-      <div class="trust-sep">·</div>
-      <div class="trust-item">
-        <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
-        Free plan available
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ── FEATURES ── -->
-<section id="features" class="feat-section">
-  <div class="container">
-    <div class="feat-header">
-      <div class="section-label">Features</div>
-      <h2>Powerful features. Better demos. More revenue.</h2>
-      <p class="section-sub" style="max-width:580px;margin:0 auto">DemoFlow helps revenue teams create personalized demos that engage buyers and drive deals forward.</p>
-    </div>
-    <div class="feat-cards">
-
-      <!-- Feature 1 -->
-      <div class="feat-card">
-        <div class="feat-card-body">
-          <div class="feat-icon-wrap">
-            <svg viewBox="0 0 24 24"><path d="M15 10l4.553-2.069A1 1 0 0 1 21 8.82v6.361a1 1 0 0 1-1.447.894L15 14M3 8a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8z"/></svg>
-          </div>
-          <div class="feat-title">From capture to polished demo in minutes</div>
-          <div class="feat-desc">Capture your product in action, edit with ease, and deliver a branded demo that looks professional — fast.</div>
-        </div>
-        <div class="feat-visual">
-          <div class="editor-mock">
-            <div class="editor-toolbar">
-              <div class="e-tab active">Flow</div>
-              <div class="e-tab">Content</div>
-              <div class="e-tab">Branding</div>
-              <div style="margin-left:auto;display:flex;gap:4px">
-                <div class="e-tab">Preview</div>
-                <div class="e-tab" style="background:var(--accent);color:#fff">↑ Export</div>
-              </div>
-            </div>
-            <div class="editor-canvas">
-              <div class="e-heading" style="font-size:11px">Acme Analytics</div>
-              <div class="e-sub">Real-time insights. Smarter decisions.</div>
-              <div class="e-btn">▶ Continue</div>
-              <div class="e-timeline">
-                <div class="e-frame active"></div>
-                <div class="e-frame"></div>
-                <div class="e-frame"></div>
-                <div class="e-frame"></div>
-                <div class="e-frame"></div>
-                <div class="e-frame"></div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Feature 2 -->
-      <div class="feat-card">
-        <div class="feat-card-body">
-          <div class="feat-icon-wrap">
-            <svg viewBox="0 0 24 24"><path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></svg>
-          </div>
-          <div class="feat-title">Personalize for every account automatically</div>
-          <div class="feat-desc">Automatically tailor messaging, use cases, ROI examples, and more for every account based on real data.</div>
-        </div>
-        <div class="feat-visual">
-          <div class="ai-flow">
-            <div class="ai-node">
-              <div class="ai-node-icon">🗄</div>
-              <div class="ai-node-label">Account data &amp; insights</div>
-            </div>
-            <div class="ai-arrow">
-              <div class="ai-arrow-line"></div>
-              <div class="ai-arrow-dot"></div>
-            </div>
-            <div class="ai-node">
-              <div class="ai-node-icon purple-bg">✦</div>
-              <div class="ai-node-label">AI personalization</div>
-            </div>
-            <div class="ai-arrow">
-              <div class="ai-arrow-line"></div>
-              <div class="ai-arrow-dot"></div>
-            </div>
-            <div class="ai-node">
-              <div class="ai-node-icon">📋</div>
-              <div class="ai-node-label">Personalized demo</div>
-            </div>
-          </div>
-          <div class="ai-result">
-            <div class="ai-result-header">
-              <div class="ai-result-icon">🏢</div>
-              Personalized demo · Acme Corp
-            </div>
-            <div class="ai-check"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg> Relevant use cases</div>
-            <div class="ai-check"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg> Custom ROI example</div>
-            <div class="ai-share-btn">
-              Ready to share
-              <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Feature 3 -->
-      <div class="feat-card">
-        <div class="feat-card-body">
-          <div class="feat-icon-wrap">
-            <svg viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
-          </div>
-          <div class="feat-title">See exactly what buyers care about</div>
-          <div class="feat-desc">Get real insights into engagement and interest — so you can focus on what matters most and close more deals.</div>
-        </div>
-        <div class="feat-visual">
-          <div class="anal-mock">
-            <div class="anal-row">
-              <div class="anal-stat">
-                <div class="anal-stat-label">Total Views</div>
-                <div class="anal-stat-val">342</div>
-                <div class="anal-stat-delta">↑ 18%</div>
-              </div>
-              <div class="anal-stat">
-                <div class="anal-stat-label">Avg. Engagement</div>
-                <div class="anal-stat-val" style="color:var(--accent-light)">76%</div>
-                <div class="anal-stat-delta">↑ 12%</div>
-              </div>
-            </div>
-            <div class="anal-chart">
-              <div class="anal-chart-label">Top Engaged Sections</div>
-              <div class="anal-bars">
-                <div class="anal-bar-row">
-                  <div class="anal-bar-label">Pain Points</div>
-                  <div class="anal-bar-track"><div class="anal-bar-fill" style="width:92%;background:var(--accent)"></div></div>
-                  <div class="anal-bar-pct">92%</div>
-                </div>
-                <div class="anal-bar-row">
-                  <div class="anal-bar-label">Solution</div>
-                  <div class="anal-bar-track"><div class="anal-bar-fill" style="width:81%;background:var(--accent-light)"></div></div>
-                  <div class="anal-bar-pct">81%</div>
-                </div>
-                <div class="anal-bar-row">
-                  <div class="anal-bar-label">ROI & Results</div>
-                  <div class="anal-bar-track"><div class="anal-bar-fill" style="width:74%;background:#38BDF8"></div></div>
-                  <div class="anal-bar-pct">74%</div>
-                </div>
-                <div class="anal-bar-row">
-                  <div class="anal-bar-label">Implementation</div>
-                  <div class="anal-bar-track"><div class="anal-bar-fill" style="width:53%;background:var(--green)"></div></div>
-                  <div class="anal-bar-pct">53%</div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-    </div>
-  </div>
-</section>
-
-
-<!-- ── CTA ── -->
-<section class="cta-section">
-  <div class="container">
-    <div class="cta-inner">
-      <div class="section-label">Get started today</div>
-      <h2>Your first demo, in the next 10 minutes</h2>
-      <p>No engineers. No slide decks. Just you, your product, and a link worth sharing.</p>
-      <div class="cta-btns">
-        <a href="/login#signup" class="btn-primary-lg">
-          Start for free
-          <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
-        </a>
-        <a href="/login" class="btn-secondary-lg" style="font-size:14px;padding:13px 22px">Sign in</a>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ── FOOTER ── -->
-<footer>
-  <div class="container">
-    <div class="footer-grid">
-      <div class="footer-brand">
-        <div class="logo" style="margin-bottom:14px">
-          <div class="logo-icon">
-            <svg viewBox="0 0 30 30" fill="none"><rect width="30" height="30" rx="7" fill="#7C3AED"/><polygon points="10,7 23,15 10,23" fill="white"/></svg>
-          </div>
-          DemoFlow
-        </div>
-        <div class="footer-tagline">AI-powered interactive demos that close deals. Build your first demo in minutes.</div>
-      </div>
-      <div class="footer-col">
-        <h4>Product</h4>
+      <div class="nav-links">
         <a href="#features">Features</a>
         <a href="#how-it-works">How it works</a>
-        <a href="#pricing">Pricing</a>
-        <a href="#">Changelog</a>
+        <a href="#outcomes">Outcomes</a>
+        <a href="/login">Login</a>
       </div>
-      <div class="footer-col">
-        <h4>Company</h4>
-        <a href="#">About</a>
-        <a href="#">Blog</a>
-        <a href="mailto:hello@demoflow.io">Contact</a>
-        <a href="mailto:sales@demoflow.io">Sales</a>
-      </div>
-      <div class="footer-col">
-        <h4>Legal</h4>
-        <a href="#">Privacy Policy</a>
-        <a href="#">Terms of Service</a>
-        <a href="#">Security</a>
+      <div class="nav-cta">
+        <a href="/login" class="btn btn-ghost">Sign in</a>
+        <a href="/login" class="btn btn-primary">Start free trial</a>
       </div>
     </div>
-    <div class="footer-bottom">
-      <div class="footer-copy">© 2026 DemoFlow, Inc. All rights reserved.</div>
-      <div class="footer-socials">
-        <a href="#">Twitter</a>
-        <a href="#">LinkedIn</a>
-        <a href="#">GitHub</a>
+  </nav>
+
+  <section class="hero">
+    <div class="hero-glow"></div>
+    <div class="hero-inner">
+      <div class="hero-badge">
+        <span>NEW</span> AI-powered interactive demos
       </div>
+
+      <h1>
+        Product demos that<br>
+        <span class="gradient">sell while you sleep</span>
+      </h1>
+
+      <p class="hero-sub">
+        Turn your product into personalized, interactive experiences. Prospects explore on their own time. You get real engagement data and buying signals.
+      </p>
+
+      <div class="hero-ctas">
+        <a href="/login" class="btn btn-primary btn-lg">Start free trial →</a>
+        <a href="#how-it-works" class="btn btn-ghost btn-lg">See how it works</a>
+      </div>
+
+      <div class="hero-trust">
+        <svg viewBox="0 0 24 24" stroke-width="2.5"><path d="M5 13l4 4L19 7"/></svg>
+        No credit card required · Free plan available
+      </div>
+    </div>
+
+    <div class="hero-preview">
+      <div class="preview-frame">
+        <div class="preview-bar">
+          <div class="preview-dot"></div>
+          <div class="preview-dot"></div>
+          <div class="preview-dot"></div>
+          <div class="preview-url">demoflow.app/share/acme-q4-demo</div>
+        </div>
+        <div class="preview-body">
+          <div class="preview-sidebar">
+            <div class="preview-sidebar-item active">
+              <div class="num">1</div> Overview
+            </div>
+            <div class="preview-sidebar-item">
+              <div class="num">2</div> ROI Tools
+            </div>
+            <div class="preview-sidebar-item">
+              <div class="num">3</div> Integrations
+            </div>
+            <div class="preview-sidebar-item">
+              <div class="num">4</div> Security
+            </div>
+            <div class="preview-sidebar-item">
+              <div class="num">5</div> Next steps
+            </div>
+          </div>
+          <div class="preview-main">
+            <div class="preview-header">
+              <div>
+                <div class="preview-title">Platform Overview</div>
+                <div class="preview-meta">Personalized for Sarah Chen · Acme Corp</div>
+              </div>
+              <div class="preview-badge">Live</div>
+            </div>
+            <div class="preview-screen">
+              <div class="preview-screen-inner">
+                <div class="hotspot hotspot-1">1</div>
+                <div class="hotspot hotspot-2">2</div>
+              </div>
+            </div>
+            <div class="preview-caption">
+              See how teams like Acme use DemoFlow to give every prospect a guided, self-serve experience — and know exactly what they care about.
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="logo-bar">
+    <div class="logo-bar-label">Built for modern B2B teams</div>
+    <div class="logo-bar-items">
+      <span>Northstar</span>
+      <span>Cascade</span>
+      <span>Vertex</span>
+      <span>Orbit</span>
+      <span>Pulse</span>
+      <span>Lattice</span>
     </div>
   </div>
-</footer>
 
-<script>
-document.querySelectorAll('a[href^="#"]').forEach(a=>{
-  a.addEventListener('click',e=>{
-    const t=document.querySelector(a.getAttribute('href'));
-    if(t){e.preventDefault();t.scrollIntoView({behavior:'smooth',block:'start'});}
-  });
-});
-</script>
+  <section class="section" id="features">
+    <div class="section-inner">
+      <div class="section-header">
+        <div class="section-label">Features</div>
+        <h2 class="section-title">Everything you need to scale high-quality demos</h2>
+        <p class="section-desc">Capture once. Personalize for every account. Track what actually matters. Built for sales, marketing, and enablement.</p>
+      </div>
+
+      <div class="features-grid">
+        <div class="feature-card">
+          <div class="feature-icon">📸</div>
+          <h3>Capture to polished demo in minutes</h3>
+          <p>Upload screenshots or record product flows. AI writes titles, descriptions, and hotspot labels so you ship fast.</p>
+        </div>
+        <div class="feature-card">
+          <div class="feature-icon">✨</div>
+          <h3>Personalize for every account</h3>
+          <p>Dynamic variables like {{name}} and {{company}} make every demo feel custom-built for the prospect.</p>
+        </div>
+        <div class="feature-card">
+          <div class="feature-icon">📊</div>
+          <h3>Real engagement analytics</h3>
+          <p>See which steps they explore, how long they stay, and where interest spikes. Real buying signals, not vanity metrics.</p>
+        </div>
+        <div class="feature-card">
+          <div class="feature-icon">🔗</div>
+          <h3>Share, embed & track</h3>
+          <p>Unique links, iFrame embeds, and deal rooms. Engagement flows back so your team always knows what’s working.</p>
+        </div>
+        <div class="feature-card">
+          <div class="feature-icon">🏛</div>
+          <h3>Demo Hubs</h3>
+          <p>Publish a branded library of tours so prospects and customers can explore on their own schedule.</p>
+        </div>
+        <div class="feature-card">
+          <div class="feature-icon">🤖</div>
+          <h3>AI that actually helps</h3>
+          <p>Claude-powered step descriptions, intro writing, and personalization. Less writing. More selling.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section how" id="how-it-works">
+    <div class="section-inner">
+      <div class="section-header">
+        <div class="section-label">How it works</div>
+        <h2 class="section-title">From product to interactive demo in three steps</h2>
+        <p class="section-desc">Simple enough for anyone on the team. Powerful enough for complex enterprise deals.</p>
+      </div>
+
+      <div class="steps">
+        <div class="step">
+          <div class="step-num">1</div>
+          <h3>Capture your product flow</h3>
+          <p>Upload screenshots or walk through key screens. Build the structure of your demo in minutes.</p>
+        </div>
+        <div class="step">
+          <div class="step-num">2</div>
+          <h3>AI + personalization</h3>
+          <p>Generate titles, descriptions, and hotspots. Inject prospect-specific details automatically.</p>
+        </div>
+        <div class="step">
+          <div class="step-num">3</div>
+          <h3>Share & track intent</h3>
+          <p>Send a link or embed. Watch engagement in real time and know exactly what buyers care about.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="outcomes">
+    <div class="section-inner">
+      <div class="section-header">
+        <div class="section-label">Outcomes</div>
+        <h2 class="section-title">What teams actually get</h2>
+        <p class="section-desc">DemoFlow is built to move pipeline, not just create pretty demos.</p>
+      </div>
+
+      <div class="outcomes-grid">
+        <div class="outcome-card">
+          <div class="outcome-value">3×</div>
+          <div class="outcome-label">More demo engagement</div>
+        </div>
+        <div class="outcome-card">
+          <div class="outcome-value">40%</div>
+          <div class="outcome-label">Less SE time spent</div>
+        </div>
+        <div class="outcome-card">
+          <div class="outcome-value">2×</div>
+          <div class="outcome-label">Faster time-to-value</div>
+        </div>
+        <div class="outcome-card">
+          <div class="outcome-value">24/7</div>
+          <div class="outcome-label">Always-on demos</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="final-cta">
+    <div class="final-cta-glow"></div>
+    <div class="final-cta-inner">
+      <h2>Ready to show your product the way it deserves?</h2>
+      <p>Start building interactive, personalized demos today. Free plan available — no credit card required.</p>
+      <a href="/login" class="btn btn-primary btn-lg">Start free trial →</a>
+    </div>
+  </section>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <div class="footer-left">
+        <div class="logo-icon" style="width:28px;height:28px;border-radius:7px;">
+          <svg viewBox="0 0 24 24" style="width:12px;height:12px;"><path d="M8 5v14l11-7z" fill="white"/></svg>
+        </div>
+        DemoFlow
+      </div>
+      <div class="footer-links">
+        <a href="#features">Features</a>
+        <a href="#how-it-works">How it works</a>
+        <a href="/login">Login</a>
+      </div>
+      <div class="footer-copy">© 2026 DemoFlow</div>
+    </div>
+  </footer>
+
+  <script>
+    const nav = document.getElementById('nav');
+    window.addEventListener('scroll', () => {
+      nav.classList.toggle('scrolled', window.scrollY > 20);
+    }, { passive: true });
+  </script>
 </body>
 </html>
