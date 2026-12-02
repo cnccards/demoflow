@@ -657,19 +657,37 @@ app.post('/api/share/:token/event', async (req, res) => {
       }).catch(() => {});
     }
 
-    if (eventType === 'first_view' && board.rep_email) {
+    if (eventType === 'play' && board.rep_email) {
       const [rec] = recipientId ? await sql`SELECT name, email FROM recipients WHERE id = ${recipientId}` : [null];
-      // Only notify on genuine first views
-      const viewCount = await sql`SELECT COUNT(*) as c FROM video_events WHERE board_id = ${board.id} AND recipient_id = ${recipientId} AND event_type = 'play'`;
-      if (parseInt(viewCount[0]?.c) <= 1) {
+      // Check org notification preferences
+      const [orgRow] = await sql`SELECT integrations FROM organizations WHERE id = (SELECT org_id FROM boards WHERE id = ${board.id})`.catch(() => [{}]);
+      const notifyPrefs = orgRow?.integrations?.emailNotifications || {};
+      // Determine if this is first-ever play for this board (or first by this recipient)
+      const totalPlays = await sql`SELECT COUNT(*) as c FROM video_events WHERE board_id = ${board.id} AND event_type = 'play'`;
+      const recipientPlays = recipientId ? await sql`SELECT COUNT(*) as c FROM video_events WHERE board_id = ${board.id} AND recipient_id = ${recipientId} AND event_type = 'play'` : [{c:'2'}];
+      const isFirstEver = parseInt(totalPlays[0]?.c) <= 1;
+      const isFirstByRecipient = parseInt(recipientPlays[0]?.c) <= 1;
+      // Notify based on preferences: 'every' = every play, 'first_ever' = first open ever, 'first_recipient' (default) = first time each person views
+      const shouldNotify = notifyPrefs.onView === 'every' || (notifyPrefs.onView === 'first_ever' && isFirstEver) || ((!notifyPrefs.onView || notifyPrefs.onView === 'first_recipient') && isFirstByRecipient);
+      if (shouldNotify) {
+        const timeStr = new Date().toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
         sendEmail({
-          to: board.rep_email,
-          subject: `👀 ${rec?.name || 'Your prospect'} just opened ${board.prospect_org}'s demo`,
-          html: `<div style="font-family:sans-serif;max-width:560px;margin:auto;padding:32px">
-            <h2 style="margin:0 0 8px">👀 Demo Opened</h2>
-            <p style="color:#6B7280;margin:0 0 24px"><strong>${rec?.name || 'Your prospect'}</strong> just opened the demo you sent to <strong>${board.prospect_org}</strong>. Good time to reach out!</p>
-            <a href="${boardUrl}" style="display:inline-block;background:#2563EB;color:#fff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:600">View Demolytics →</a>
-          </div>`
+          to: notifyPrefs.overrideEmail || board.rep_email,
+          subject: `👀 ${rec?.name || 'Someone'} is watching your ${board.prospect_org} demo`,
+          html: `<!DOCTYPE html><html><body style="margin:0;padding:0;background:#06091A;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+<div style="max-width:520px;margin:0 auto;padding:32px 20px">
+  <div style="background:#0A1020;border:1px solid #1A2D4A;border-radius:16px;padding:28px 32px">
+    <div style="font-size:32px;margin-bottom:12px">👀</div>
+    <h2 style="margin:0 0 6px;color:#E8EDF8;font-size:18px;font-weight:700">Demo just opened</h2>
+    <p style="margin:0 0 20px;color:#6B7280;font-size:14px;line-height:1.5">
+      <strong style="color:#E8EDF8">${rec?.name || 'A prospect'}</strong>${rec?.email ? ` (${rec.email})` : ''} opened<br/>
+      <strong style="color:#E8EDF8">${board.title}</strong> for <strong style="color:#2563EB">${board.prospect_org}</strong><br/>
+      <span style="font-size:12px">${timeStr}</span>
+    </p>
+    <a href="${boardUrl}" style="display:inline-block;background:#2563EB;color:#fff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px">View Demolytics →</a>
+    <p style="margin:20px 0 0;color:#374151;font-size:11px">You're getting this because you have view notifications on. <a href="${boardUrl}" style="color:#2563EB">Change settings</a></p>
+  </div>
+</div></body></html>`
         }).catch(() => {});
       }
     }
