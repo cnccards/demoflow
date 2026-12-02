@@ -327,7 +327,7 @@ app.post('/api/tour-leads', async (req, res) => {
         VALUES (${boardId}, ${name||''}, ${email.toLowerCase()}, 'Prospect')
       `.catch(()=>{});
 
-      shareUrl = \`\${process.env.APP_URL || 'https://demoflow.onrender.com'}/share/\${board.share_token}\`;
+      shareUrl = `${process.env.APP_URL || 'https://demoflow.onrender.com'}/share/${board.share_token}`;
 
       // Update lead with board_id
       await sql`UPDATE tour_leads SET board_id = ${boardId} WHERE email = ${email.toLowerCase()}`.catch(()=>{});
@@ -335,22 +335,22 @@ app.post('/api/tour-leads', async (req, res) => {
       // Email the prospect their board
       sendEmail({
         to: email,
-        subject: \`Your DemoFlow experience is ready\`,
+        subject: `Your DemoFlow experience is ready`,
         html: boardEmailHtml({ recipientName: name || 'there', prospectOrg, shareUrl }),
       }).catch(err => console.error('Prospect email error:', err));
 
       // Notify team
       sendEmail({
         to: process.env.NOTIFY_EMAIL || ownerOrg.rep_email,
-        subject: \`🎬 New tour lead + board created: \${name||email}\${company?' ('+company+')':''}\`,
-        html: \`<div style="font-family:sans-serif;padding:24px;background:#0a0a12;color:#f0f0ff;border-radius:12px;max-width:500px">
+        subject: `🎬 New tour lead + board created: ${name||email}${company?' ('+company+')':''}`,
+        html: `<div style="font-family:sans-serif;padding:24px;background:#0a0a12;color:#f0f0ff;border-radius:12px;max-width:500px">
           <h2 style="margin:0 0 16px">New Tour Lead 🎬</h2>
-          <p><strong>Name:</strong> \${name||'—'}</p>
-          <p><strong>Email:</strong> \${email}</p>
-          <p><strong>Company:</strong> \${company||'—'}</p>
+          <p><strong>Name:</strong> ${name||'—'}</p>
+          <p><strong>Email:</strong> ${email}</p>
+          <p><strong>Company:</strong> ${company||'—'}</p>
           <p style="margin-top:16px">A DemoBoard was automatically created and sent to them.</p>
-          <div style="margin-top:20px"><a href="\${shareUrl}" style="background:#7C3AED;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:700;display:inline-block">View Their DemoBoard →</a></div>
-        </div>\`
+          <div style="margin-top:20px"><a href="${shareUrl}" style="background:#7C3AED;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:700;display:inline-block">View Their DemoBoard →</a></div>
+        </div>`
       }).catch(()=>{});
     }
 
@@ -395,28 +395,28 @@ async function checkUnviewedBoards() {
     `.catch(() => []);
 
     for (const board of unviewed) {
-      const shareUrl = \`\${process.env.APP_URL || 'http://localhost:3000'}/share/\${board.share_token}\`;
+      const shareUrl = `${process.env.APP_URL || 'http://localhost:3000'}/share/${board.share_token}`;
       await sendEmail({
         to: board.rep_email,
-        subject: \`👀 \${board.rec_name||board.rec_email} hasn't viewed their demo yet\`,
-        html: \`<div style="font-family:sans-serif;padding:24px;background:#0a0a12;color:#f0f0ff;border-radius:12px">
+        subject: `👀 ${board.rec_name||board.rec_email} hasn't viewed their demo yet`,
+        html: `<div style="font-family:sans-serif;padding:24px;background:#0a0a12;color:#f0f0ff;border-radius:12px">
           <h2 style="margin:0 0 8px">Follow-up reminder 👀</h2>
-          <p style="color:#9ca3af;margin-bottom:20px">\${board.rec_name||board.rec_email} from \${board.prospect_org} hasn't opened their DemoBoard yet.</p>
-          <p><strong>Board:</strong> \${board.title}</p>
-          <p><strong>Sent to:</strong> \${board.rec_email}</p>
-          <p><strong>Sent:</strong> \${new Date(board.created_at).toLocaleDateString()}</p>
+          <p style="color:#9ca3af;margin-bottom:20px">${board.rec_name||board.rec_email} from ${board.prospect_org} hasn't opened their DemoBoard yet.</p>
+          <p><strong>Board:</strong> ${board.title}</p>
+          <p><strong>Sent to:</strong> ${board.rec_email}</p>
+          <p><strong>Sent:</strong> ${new Date(board.created_at).toLocaleDateString()}</p>
           <div style="margin-top:20px">
-            <a href="\${shareUrl}" style="background:#7C3AED;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:700;display:inline-block">View Their DemoBoard →</a>
+            <a href="${shareUrl}" style="background:#7C3AED;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:700;display:inline-block">View Their DemoBoard →</a>
           </div>
           <p style="color:#6b7280;font-size:11px;margin-top:16px">Consider sending them a quick follow-up. This is a one-time reminder.</p>
-        </div>\`
+        </div>`
       }).catch(err => console.error('no-view email error:', err));
 
       // Mark notified so we don't spam
-      await sql`UPDATE boards SET no_view_notified = NOW() WHERE id = \${board.id}`.catch(()=>{});
+      await sql`UPDATE boards SET no_view_notified = NOW() WHERE id = ${board.id}`.catch(()=>{});
     }
 
-    if (unviewed.length > 0) console.log(\`No-view notifications sent for \${unviewed.length} boards\`);
+    if (unviewed.length > 0) console.log(`No-view notifications sent for ${unviewed.length} boards`);
   } catch (err) {
     console.error('checkUnviewedBoards error:', err);
   }
