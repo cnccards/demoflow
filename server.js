@@ -459,6 +459,8 @@ app.post('/api/boards', requireAuth, async (req, res) => {
       });
     }
 
+    await seedPartnerPlan(boardId).catch(e => console.error('plan seed failed:', e.message));
+
     res.json({
       board, recipient,
       emailSent: emailResult ? emailResult.ok : false,
@@ -903,9 +905,60 @@ app.get('/api/share/:token', async (req, res) => {
                score: sc, band: engagementBand(sc), you: viewer ? v.id === viewer.id : false };
     });
 
+    // ── The journey: every demo in this deal, so the prospect can move
+    // between them and knows what is coming next. A standalone board
+    // returns an empty journey and the page simply doesn't show the rail.
+    let journey = [];
+    let upNext = null;
+    try {
+      await ensureDealTables();
+      if (board.deal_id) {
+        const sibs = await sql`
+          SELECT id, title, prospect_org, share_token, deal_order
+          FROM boards WHERE deal_id = ${board.deal_id}
+            AND share_token IS NOT NULL AND share_token <> ''
+            AND (expires_at IS NULL OR expires_at > NOW())
+          ORDER BY deal_order, created_at`;
+        const sibIds = sibs.map(b => String(b.id));
+        // How much of each sibling this viewer has already watched.
+        let seen = {};
+        if (viewer && sibIds.length) {
+          const rows = await sql`
+            SELECT board_id::text AS board_id, SUM(seconds)::int AS secs
+            FROM watch_events WHERE viewer_id = ${viewer.id} AND board_id::text = ANY(${sibIds})
+            GROUP BY board_id`.catch(() => []);
+          rows.forEach(r => { seen[r.board_id] = r.secs; });
+        }
+        const counts = sibIds.length ? await sql`
+          SELECT bv.board_id::text AS board_id, COUNT(*)::int AS n,
+                 COALESCE(SUM(v.duration), 0)::int AS secs
+          FROM board_videos bv JOIN videos v ON bv.video_id::text = v.id::text
+          WHERE bv.board_id::text = ANY(${sibIds}) GROUP BY bv.board_id`.catch(() => []) : [];
+        const byBoard = {};
+        counts.forEach(c => { byBoard[c.board_id] = c; });
+        journey = sibs.map(b => {
+          const id = String(b.id);
+          const meta = byBoard[id] || { n: 0, secs: 0 };
+          const watched = seen[id] || 0;
+          return {
+            token: b.share_token,
+            title: b.title || b.prospect_org || 'Demo',
+            videoCount: meta.n,
+            duration: meta.secs,
+            watchedPct: meta.secs ? Math.min(100, Math.round((watched / meta.secs) * 100)) : 0,
+            current: b.share_token === req.params.token,
+          };
+        });
+        const here = journey.findIndex(j => j.current);
+        // Up next: the following demo, or the first one they haven't finished.
+        if (here > -1 && journey[here + 1]) upNext = journey[here + 1];
+        else upNext = journey.find(j => !j.current && j.watchedPct < 90) || null;
+      }
+    } catch (e) { console.error('journey lookup failed (non-fatal):', e.message); }
+
     res.json({
       board, videos, tour, recipient: recipient || {}, ratings,
-      engagement, committee, curatedBy,
+      engagement, committee, curatedBy, journey, upNext,
       invited: forwards.map(f => ({ email: f.forwarded_to_email, role: f.role, viewed: !!f.viewed_at })),
       viewerId: viewer ? viewer.id : null,
     });
@@ -1724,6 +1777,265 @@ app.get('/api/public/tours/:id', async (req, res) => {
   }
 });
 
+// ── PARTNER PLAN ──────────────────────────────────────────────────────────────
+// The deal checklist the rep and the champion run together. Nested, and either
+// side can tick items, add notes, or add steps of their own.
+async function ensurePlanTables() {
+  await sql`CREATE TABLE IF NOT EXISTS partner_plan (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    board_id TEXT NOT NULL,
+    parent_id UUID,
+    title TEXT NOT NULL,
+    note TEXT DEFAULT '',
+    status TEXT DEFAULT 'todo',
+    owner TEXT DEFAULT 'both',
+    due_date DATE,
+    sort_order INT DEFAULT 0,
+    added_by TEXT DEFAULT 'rep',
+    completed_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+  )`.catch(() => {});
+  await sql`CREATE INDEX IF NOT EXISTS partner_plan_board_idx ON partner_plan (board_id)`.catch(() => {});
+}
+
+// The standard enterprise path to signature. Seeded per board, then edited.
+const PARTNER_PLAN_TEMPLATE = [
+  { t: 'Schedule 15-minute weekly meeting', o: 'both' },
+  { t: 'Identify use case & agreed problem statement', o: 'both',
+    k: [{ t: 'Problems we solve', f: true }] },
+  { t: 'Share demo resources with the team', o: 'buyer' },
+  { t: 'Meet with key stakeholders', o: 'both' },
+  { t: 'Identify compelling event / decision timeline', o: 'both', k: [
+      { t: 'Mutually agreed signature date', f: true },
+      { t: 'Need to solve the problem by a set date' },
+      { t: 'Sales kick-off / company kick-off / onsite' },
+      { t: 'Corporate initiative timeline' },
+      { t: 'Fiscal quarter or year end' },
+      { t: 'Aligns with budget cycle' },
+  ] },
+  { t: 'Integration requirements', o: 'buyer' },
+  { t: 'Collaborate on business case', o: 'both' },
+  { t: 'Scope potential users for proposal', o: 'both' },
+  { t: 'Deliver business case, ROI and proposal to exec team', o: 'buyer' },
+  { t: 'Introduce implementation process & CSM', o: 'rep' },
+  { t: 'Procurement process', o: 'buyer', k: [
+      { t: 'Legal review \u2014 MSA' },
+      { t: 'Legal review \u2014 DPA' },
+      { t: 'InfoSec review \u2014 questionnaire' },
+      { t: 'InfoSec review \u2014 SOC 2 (MNDA required)' },
+      { t: 'InfoSec review \u2014 privacy & GDPR' },
+      { t: 'InfoSec review \u2014 integrations' },
+      { t: 'Admin \u2014 new vendor setup' },
+      { t: 'Admin \u2014 PO raised' },
+      { t: 'Admin \u2014 procurement contact', f: true },
+  ] },
+  { t: 'Budget', o: 'buyer', k: [
+      { t: 'Determine budget centre', f: true },
+      { t: 'Submitted for budget approval' },
+      { t: 'Budget approved' },
+  ] },
+  { t: 'Sign agreement', o: 'both', k: [
+      { t: 'MSA signed' },
+      { t: 'DPA signed' },
+      { t: 'SOW signed' },
+  ] },
+];
+
+async function seedPartnerPlan(boardId) {
+  await ensurePlanTables();
+  const bid = String(boardId);
+  const [existing] = await sql`SELECT COUNT(*)::int AS c FROM partner_plan WHERE board_id = ${bid}`;
+  if (existing && existing.c > 0) return false;   // never overwrite an edited plan
+  let order = 0;
+  for (const step of PARTNER_PLAN_TEMPLATE) {
+    const [parent] = await sql`
+      INSERT INTO partner_plan (board_id, title, owner, sort_order, added_by)
+      VALUES (${bid}, ${step.t}, ${step.o || 'both'}, ${order++}, 'template')
+      RETURNING id`;
+    let sub = 0;
+    for (const child of (step.k || [])) {
+      await sql`
+        INSERT INTO partner_plan (board_id, parent_id, title, owner, sort_order, added_by, status)
+        VALUES (${bid}, ${parent.id}, ${child.t}, ${step.o || 'both'}, ${sub++}, 'template',
+                ${child.f ? 'field' : 'todo'})`.catch(() => {});
+    }
+  }
+  return true;
+}
+
+function nestPlan(rows) {
+  const byId = {};
+  rows.forEach(r => { byId[r.id] = { ...r, children: [] }; });
+  const roots = [];
+  rows.forEach(r => {
+    if (r.parent_id && byId[r.parent_id]) byId[r.parent_id].children.push(byId[r.id]);
+    else roots.push(byId[r.id]);
+  });
+  const sort = a => { a.sort((x, y) => (x.sort_order - y.sort_order)); a.forEach(n => sort(n.children)); };
+  sort(roots);
+  return roots;
+}
+
+function planProgress(rows) {
+  const actionable = rows.filter(r => r.status !== 'field' && r.status !== 'na');
+  const done = actionable.filter(r => r.status === 'done').length;
+  return { done, total: actionable.length,
+           pct: actionable.length ? Math.round((done / actionable.length) * 100) : 0 };
+}
+
+async function loadPlan(boardId) {
+  await ensurePlanTables();
+  const rows = await sql`
+    SELECT * FROM partner_plan WHERE board_id = ${String(boardId)}
+    ORDER BY sort_order ASC, created_at ASC`.catch(() => []);
+  return { items: nestPlan(rows), progress: planProgress(rows), count: rows.length };
+}
+
+// ── rep side ──
+app.get('/api/boards/:id/plan', requireAuth, async (req, res) => {
+  try {
+    const [board] = await sql`SELECT id FROM boards WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
+    if (!board) return res.status(404).json({ error: 'Board not found' });
+    res.json(await loadPlan(await planKeyFor(board.id)));
+  } catch (err) {
+    console.error('plan load error:', err);
+    res.status(500).json({ error: 'Failed to load plan: ' + (err.message || String(err)) });
+  }
+});
+
+app.post('/api/boards/:id/plan/seed', requireAuth, async (req, res) => {
+  try {
+    const [board] = await sql`SELECT id FROM boards WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
+    if (!board) return res.status(404).json({ error: 'Board not found' });
+    const key = await planKeyFor(board.id);
+    const seeded = await seedPartnerPlan(key);
+    res.json({ seeded, ...(await loadPlan(key)) });
+  } catch (err) {
+    console.error('plan seed error:', err);
+    res.status(500).json({ error: 'Failed to create plan: ' + (err.message || String(err)) });
+  }
+});
+
+app.post('/api/boards/:id/plan', requireAuth, async (req, res) => {
+  const { title, parentId, owner, dueDate, note } = req.body || {};
+  if (!title) return res.status(400).json({ error: 'title required' });
+  try {
+    await ensurePlanTables();
+    const planKey = await planKeyFor(req.params.id);
+    const [{ next }] = await sql`
+      SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM partner_plan
+      WHERE board_id = ${planKey}
+        AND parent_id IS NOT DISTINCT FROM ${parentId || null}`;
+    const [item] = await sql`
+      INSERT INTO partner_plan (board_id, parent_id, title, owner, due_date, note, sort_order, added_by)
+      VALUES (${planKey}, ${parentId || null}, ${title}, ${owner || 'both'},
+              ${dueDate || null}, ${note || ''}, ${next}, 'rep')
+      RETURNING *`;
+    res.json(item);
+  } catch (err) {
+    console.error('plan add error:', err);
+    res.status(500).json({ error: 'Failed to add step: ' + (err.message || String(err)) });
+  }
+});
+
+async function patchPlanItem(id, body) {
+  const { status, note, dueDate, owner, title } = body || {};
+  const [existing] = await sql`SELECT * FROM partner_plan WHERE id = ${id}`;
+  if (!existing) return null;
+  const [item] = await sql`
+    UPDATE partner_plan SET
+      status   = ${status === undefined ? existing.status : status},
+      note     = ${note === undefined ? existing.note : note},
+      due_date = ${dueDate === undefined ? existing.due_date : (dueDate || null)},
+      owner    = ${owner === undefined ? existing.owner : owner},
+      title    = ${title === undefined ? existing.title : title},
+      completed_at = ${status === 'done' ? new Date().toISOString() : (status === undefined ? existing.completed_at : null)}
+    WHERE id = ${id} RETURNING *`;
+  return item;
+}
+
+app.patch('/api/boards/:id/plan/:itemId', requireAuth, async (req, res) => {
+  try {
+    const item = await patchPlanItem(req.params.itemId, req.body);
+    if (!item) return res.status(404).json({ error: 'Step not found' });
+    res.json(item);
+  } catch (err) {
+    console.error('plan patch error:', err);
+    res.status(500).json({ error: 'Failed to update step: ' + (err.message || String(err)) });
+  }
+});
+
+app.delete('/api/boards/:id/plan/:itemId', requireAuth, async (req, res) => {
+  try {
+    await sql`DELETE FROM partner_plan WHERE parent_id = ${req.params.itemId}`.catch(() => {});
+    await sql`DELETE FROM partner_plan WHERE id = ${req.params.itemId} AND board_id = ${await planKeyFor(req.params.id)}`;
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to remove step' });
+  }
+});
+
+// ── buyer side: the champion owns this too ──
+app.get('/api/share/:token/plan', async (req, res) => {
+  try {
+    const [board] = await sql`SELECT id FROM boards WHERE share_token = ${req.params.token}`;
+    if (!board) return res.status(404).json({ error: 'Not found' });
+    res.json(await loadPlan(await planKeyFor(board.id)));
+  } catch (err) {
+    console.error('share plan error:', err);
+    res.status(500).json({ error: 'Failed to load plan' });
+  }
+});
+
+app.patch('/api/share/:token/plan/:itemId', async (req, res) => {
+  try {
+    const [board] = await sql`SELECT id FROM boards WHERE share_token = ${req.params.token}`;
+    if (!board) return res.status(404).json({ error: 'Not found' });
+    const [owned] = await sql`
+      SELECT id, title FROM partner_plan WHERE id = ${req.params.itemId} AND board_id = ${await planKeyFor(board.id)}`;
+    if (!owned) return res.status(404).json({ error: 'Step not found' });
+    // The buyer may tick and annotate, not retitle or reassign.
+    const item = await patchPlanItem(req.params.itemId, {
+      status: req.body && req.body.status,
+      note: req.body && req.body.note,
+    });
+    // The champion moving the plan is the signal the rep most wants in the CRM.
+    if (item && req.body && req.body.status) {
+      await logActivity({ boardId: board.id, kind: 'plan_' + (req.body.status === 'done' ? 'completed' : 'reopened'),
+        title: `Champion ${req.body.status === 'done' ? 'completed' : 'reopened'}: ${owned.title}`,
+        body: item.note || '', payload: { step: owned.title, status: req.body.status } });
+    }
+    res.json(item);
+  } catch (err) {
+    console.error('share plan patch error:', err);
+    res.status(500).json({ error: 'Failed to update step' });
+  }
+});
+
+app.post('/api/share/:token/plan', async (req, res) => {
+  const { title, parentId } = req.body || {};
+  if (!title) return res.status(400).json({ error: 'title required' });
+  try {
+    const [board] = await sql`SELECT id FROM boards WHERE share_token = ${req.params.token}`;
+    if (!board) return res.status(404).json({ error: 'Not found' });
+    await ensurePlanTables();
+    const planKey = await planKeyFor(board.id);
+    const [{ next }] = await sql`
+      SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM partner_plan
+      WHERE board_id = ${planKey} AND parent_id IS NOT DISTINCT FROM ${parentId || null}`;
+    const [item] = await sql`
+      INSERT INTO partner_plan (board_id, parent_id, title, owner, sort_order, added_by)
+      VALUES (${planKey}, ${parentId || null}, ${title}, 'buyer', ${next}, 'buyer')
+      RETURNING *`;
+    await logActivity({ boardId: board.id, kind: 'plan_added',
+      title: `Champion added a step: ${title}`, payload: { step: title } });
+    res.json(item);
+  } catch (err) {
+    console.error('share plan add error:', err);
+    res.status(500).json({ error: 'Failed to add step: ' + (err.message || String(err)) });
+  }
+});
+
 // ── PER-VIEWER TRACKING ───────────────────────────────────────────────────────
 // Everything below (engagement meter, consensus map, signal library, buyer
 // groups) needs to know WHO did WHAT. Ratings used to be stored once per board
@@ -1859,6 +2171,13 @@ app.post('/api/share/:token/identify', async (req, res) => {
         last_seen = NOW()
         WHERE id = ${viewer.id}`.catch(() => {});
     }
+    // A new name on the demo is a new stakeholder for the CRM.
+    if (viewer && (name || email)) {
+      await logActivity({ boardId: board.id, kind: 'stakeholder',
+        title: `New viewer: ${name || email}`,
+        body: [role ? `Role: ${role}` : '', email || ''].filter(Boolean).join(' · '),
+        payload: { name: name || '', email: email || '', role: role || '', source: viewer.source || '' } });
+    }
     res.json({ ok: true, viewer });
   } catch (err) {
     console.error('identify error:', err);
@@ -1895,6 +2214,14 @@ app.post('/api/share/:token/ratings', async (req, res) => {
       SELECT id FROM recipients WHERE board_id = ${board.id} ORDER BY created_at ASC LIMIT 1`.catch(() => []);
     if (recipient && (!viewer || viewer.source !== 'forward')) {
       await sql`UPDATE recipients SET ratings = ${JSON.stringify(clean)}::jsonb WHERE id = ${recipient.id}`.catch(() => {});
+    }
+    const greens = Object.entries(clean).filter(([, s]) => s === 'green').length;
+    const reds = Object.entries(clean).filter(([, s]) => s === 'red').length;
+    if (Object.keys(clean).length) {
+      await logActivity({ boardId: board.id, kind: 'priorities',
+        title: 'Buyer set their priorities',
+        body: `${greens} must-see, ${reds} not relevant, out of ${Object.keys(clean).length} rated.`,
+        payload: { ratings: clean, greens, reds } });
     }
     res.json({ ok: true, saved: Object.keys(clean).length });
   } catch (err) {
@@ -2281,6 +2608,775 @@ app.patch('/api/org/settings', requireAuth, async (req, res) => {
 
 // Unmatched /api routes must return JSON. Falling through to the SPA's HTML
 // makes res.json() throw on the client, which hides the real problem.
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  DEALS / JOURNEY / CRM SYNC
+//  A deal groups several demo boards into one journey. The Partner Plan, the
+//  notes and the engagement roll up to the deal, so the rep works in one place
+//  and every change queues an activity for the CRM.
+// ══════════════════════════════════════════════════════════════════════════════
+
+const DEAL_STAGES = ['discovery', 'demo', 'evaluation', 'business_case', 'procurement', 'closed_won', 'closed_lost'];
+
+async function ensureDealTables() {
+  await sql`CREATE TABLE IF NOT EXISTS deals (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    org_id TEXT,
+    name TEXT NOT NULL,
+    account TEXT DEFAULT '',
+    stage TEXT DEFAULT 'discovery',
+    amount NUMERIC,
+    close_date DATE,
+    next_step TEXT DEFAULT '',
+    crm_provider TEXT,
+    crm_id TEXT,
+    crm_synced_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+  )`.catch(() => {});
+  await sql`CREATE INDEX IF NOT EXISTS deals_org_idx ON deals (org_id)`.catch(() => {});
+  await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS deal_id UUID`.catch(() => {});
+  await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS deal_order INT DEFAULT 0`.catch(() => {});
+
+  await sql`CREATE TABLE IF NOT EXISTS deal_notes (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    deal_id UUID NOT NULL,
+    board_id TEXT,
+    author TEXT DEFAULT '',
+    body TEXT NOT NULL,
+    kind TEXT DEFAULT 'note',
+    created_at TIMESTAMPTZ DEFAULT NOW()
+  )`.catch(() => {});
+  await sql`CREATE INDEX IF NOT EXISTS deal_notes_deal_idx ON deal_notes (deal_id)`.catch(() => {});
+
+  // CRM-agnostic by design. We never speak a vendor's dialect: a connection is
+  // either a webhook (any CRM, via Zapier/Make/n8n or your own endpoint) or a
+  // plain REST target whose URLs, auth header and field names you supply.
+  // The presets in the UI only prefill these same generic fields.
+  await sql`CREATE TABLE IF NOT EXISTS crm_connections (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    org_id TEXT,
+    label TEXT DEFAULT '',
+    mode TEXT DEFAULT 'webhook',
+    webhook_url TEXT,
+    base_url TEXT,
+    deal_path TEXT,
+    activity_path TEXT,
+    auth_header TEXT DEFAULT 'Authorization',
+    auth_value TEXT,
+    field_map JSONB DEFAULT '{}'::jsonb,
+    active BOOLEAN DEFAULT TRUE,
+    last_sync_at TIMESTAMPTZ,
+    last_error TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+  )`.catch(() => {});
+  // Written out one by one: the driver takes tagged templates only, and an
+  // older connections table from a previous deploy must still pick these up.
+  await sql`ALTER TABLE crm_connections ADD COLUMN IF NOT EXISTS label TEXT DEFAULT ''`.catch(() => {});
+  await sql`ALTER TABLE crm_connections ADD COLUMN IF NOT EXISTS mode TEXT DEFAULT 'webhook'`.catch(() => {});
+  await sql`ALTER TABLE crm_connections ADD COLUMN IF NOT EXISTS webhook_url TEXT`.catch(() => {});
+  await sql`ALTER TABLE crm_connections ADD COLUMN IF NOT EXISTS base_url TEXT`.catch(() => {});
+  await sql`ALTER TABLE crm_connections ADD COLUMN IF NOT EXISTS deal_path TEXT`.catch(() => {});
+  await sql`ALTER TABLE crm_connections ADD COLUMN IF NOT EXISTS activity_path TEXT`.catch(() => {});
+  await sql`ALTER TABLE crm_connections ADD COLUMN IF NOT EXISTS auth_header TEXT DEFAULT 'Authorization'`.catch(() => {});
+  await sql`ALTER TABLE crm_connections ADD COLUMN IF NOT EXISTS auth_value TEXT`.catch(() => {});
+  await sql`ALTER TABLE crm_connections ADD COLUMN IF NOT EXISTS field_map JSONB DEFAULT '{}'::jsonb`.catch(() => {});
+  await sql`CREATE UNIQUE INDEX IF NOT EXISTS crm_connections_org_uniq ON crm_connections (org_id)`.catch(() => {});
+
+  await sql`CREATE TABLE IF NOT EXISTS crm_events (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    org_id TEXT,
+    deal_id UUID,
+    board_id TEXT,
+    kind TEXT NOT NULL,
+    title TEXT DEFAULT '',
+    body TEXT DEFAULT '',
+    payload JSONB DEFAULT '{}'::jsonb,
+    status TEXT DEFAULT 'pending',
+    attempts INT DEFAULT 0,
+    last_error TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    synced_at TIMESTAMPTZ
+  )`.catch(() => {});
+  await sql`CREATE INDEX IF NOT EXISTS crm_events_pending_idx ON crm_events (org_id, status)`.catch(() => {});
+}
+
+// The Partner Plan belongs to the deal when the board is part of one, so every
+// board in a journey shows the same plan. A standalone board keeps its own.
+async function planKeyFor(boardId) {
+  if (!boardId) return String(boardId);
+  try {
+    await ensureDealTables();
+    const [b] = await sql`SELECT deal_id FROM boards WHERE id::text = ${String(boardId)}`;
+    if (b && b.deal_id) return String(b.deal_id);
+  } catch { /* boards.deal_id may not exist yet on a cold database */ }
+  return String(boardId);
+}
+
+// Queue an activity for the CRM. Never throws: a sync problem must not break
+// the action the rep or the buyer just took.
+async function logActivity({ orgId, dealId, boardId, kind, title, body, payload }) {
+  try {
+    await ensureDealTables();
+    let did = dealId || null;
+    if (!did && boardId) {
+      const [b] = await sql`SELECT deal_id FROM boards WHERE id::text = ${String(boardId)}`;
+      did = b && b.deal_id ? b.deal_id : null;
+    }
+    let org = orgId || null;
+    if (!org && did) {
+      const [d] = await sql`SELECT org_id FROM deals WHERE id = ${did}`;
+      org = d ? d.org_id : null;
+    }
+    await sql`
+      INSERT INTO crm_events (org_id, deal_id, board_id, kind, title, body, payload)
+      VALUES (${org}, ${did}, ${boardId ? String(boardId) : null}, ${kind},
+              ${title || ''}, ${body || ''}, ${JSON.stringify(payload || {})}::jsonb)`;
+    if (did) await sql`UPDATE deals SET updated_at = NOW() WHERE id = ${did}`.catch(() => {});
+  } catch (err) {
+    console.error('logActivity failed (non-fatal):', err.message);
+  }
+}
+
+async function dealBoards(dealId) {
+  const rows = await sql`
+    SELECT id, title, prospect_org, share_token, deal_order, created_at, expires_at
+    FROM boards WHERE deal_id = ${dealId}
+    ORDER BY deal_order, created_at`.catch(() => []);
+  return rows;
+}
+
+// Engagement across every board in the journey, not just the one being viewed.
+async function dealEngagement(dealId) {
+  const boards = await dealBoards(dealId);
+  if (!boards.length) return { score: 0, band: engagementBand(0), viewers: 0, boards: 0 };
+  const ids = boards.map(b => String(b.id));
+  const [agg] = await sql`
+    SELECT COALESCE(SUM(w.seconds), 0)::int AS watched,
+           COUNT(DISTINCT w.viewer_id)::int AS viewers
+    FROM watch_events w WHERE w.board_id::text = ANY(${ids})`.catch(() => [{ watched: 0, viewers: 0 }]);
+  const [avail] = await sql`
+    SELECT COALESCE(SUM(v.duration), 0)::int AS total
+    FROM board_videos bv JOIN videos v ON bv.video_id::text = v.id::text
+    WHERE bv.board_id::text = ANY(${ids})`.catch(() => [{ total: 0 }]);
+  const watched = (agg && agg.watched) || 0;
+  const total = (avail && avail.total) || 0;
+  const score = engagementScore(watched, total);
+  return { score, band: engagementBand(score), viewers: (agg && agg.viewers) || 0, boards: boards.length };
+}
+
+// ── DEAL ENDPOINTS ──────────────────────────────────────────────────────────
+
+app.get('/api/deals', requireAuth, async (req, res) => {
+  try {
+    await ensureDealTables();
+    const deals = await sql`
+      SELECT d.*, (SELECT COUNT(*)::int FROM boards b WHERE b.deal_id = d.id) AS board_count
+      FROM deals d WHERE d.org_id = ${req.user.orgId}
+      ORDER BY d.updated_at DESC`;
+    const out = [];
+    for (const d of deals) {
+      const planRows = await sql`SELECT status FROM partner_plan WHERE board_id = ${String(d.id)}`.catch(() => []);
+      out.push({ ...d, plan: planProgress(planRows), engagement: await dealEngagement(d.id) });
+    }
+    res.json(out);
+  } catch (err) {
+    console.error('deals list error:', err);
+    res.status(500).json({ error: 'Failed to load deals: ' + (err.message || String(err)) });
+  }
+});
+
+app.post('/api/deals', requireAuth, async (req, res) => {
+  const { name, account, stage, amount, closeDate, nextStep } = req.body || {};
+  if (!name) return res.status(400).json({ error: 'name required' });
+  try {
+    await ensureDealTables();
+    const [deal] = await sql`
+      INSERT INTO deals (org_id, name, account, stage, amount, close_date, next_step)
+      VALUES (${req.user.orgId}, ${name}, ${account || ''}, ${stage || 'discovery'},
+              ${amount || null}, ${closeDate || null}, ${nextStep || ''})
+      RETURNING *`;
+    await seedPartnerPlan(String(deal.id)).catch(e => console.error('deal plan seed failed:', e.message));
+    await logActivity({ orgId: req.user.orgId, dealId: deal.id, kind: 'deal_created',
+      title: `Deal created: ${name}`, body: `Stage: ${deal.stage}` });
+    res.json(deal);
+  } catch (err) {
+    console.error('deal create error:', err);
+    res.status(500).json({ error: 'Failed to create deal: ' + (err.message || String(err)) });
+  }
+});
+
+app.get('/api/deals/:id', requireAuth, async (req, res) => {
+  try {
+    await ensureDealTables();
+    const [deal] = await sql`SELECT * FROM deals WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
+    if (!deal) return res.status(404).json({ error: 'Deal not found' });
+    const boards = await dealBoards(deal.id);
+    const notes = await sql`
+      SELECT * FROM deal_notes WHERE deal_id = ${deal.id}
+      ORDER BY created_at DESC LIMIT 100`.catch(() => []);
+    const pending = await sql`
+      SELECT COUNT(*)::int AS c FROM crm_events
+      WHERE deal_id = ${deal.id} AND status = 'pending'`.catch(() => [{ c: 0 }]);
+    res.json({
+      deal, boards, notes,
+      plan: await loadPlan(String(deal.id)),
+      engagement: await dealEngagement(deal.id),
+      pendingSync: (pending[0] && pending[0].c) || 0,
+    });
+  } catch (err) {
+    console.error('deal load error:', err);
+    res.status(500).json({ error: 'Failed to load deal: ' + (err.message || String(err)) });
+  }
+});
+
+app.patch('/api/deals/:id', requireAuth, async (req, res) => {
+  const { name, account, stage, amount, closeDate, nextStep } = req.body || {};
+  try {
+    await ensureDealTables();
+    const [before] = await sql`SELECT * FROM deals WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
+    if (!before) return res.status(404).json({ error: 'Deal not found' });
+    if (stage && !DEAL_STAGES.includes(stage)) return res.status(400).json({ error: 'Unknown stage' });
+    const [deal] = await sql`
+      UPDATE deals SET
+        name       = COALESCE(${name === undefined ? null : name}, name),
+        account    = COALESCE(${account === undefined ? null : account}, account),
+        stage      = COALESCE(${stage === undefined ? null : stage}, stage),
+        amount     = COALESCE(${amount === undefined ? null : amount}, amount),
+        close_date = COALESCE(${closeDate === undefined ? null : closeDate}, close_date),
+        next_step  = COALESCE(${nextStep === undefined ? null : nextStep}, next_step),
+        updated_at = NOW()
+      WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}
+      RETURNING *`;
+    if (stage && stage !== before.stage) {
+      await logActivity({ orgId: req.user.orgId, dealId: deal.id, kind: 'stage_changed',
+        title: `Stage: ${before.stage} → ${stage}`,
+        body: `${deal.name} moved to ${stage}.`, payload: { from: before.stage, to: stage } });
+    } else {
+      await logActivity({ orgId: req.user.orgId, dealId: deal.id, kind: 'deal_updated',
+        title: `Deal updated: ${deal.name}`,
+        body: [nextStep ? `Next step: ${nextStep}` : '', amount ? `Amount: ${amount}` : ''].filter(Boolean).join(' · ') });
+    }
+    res.json(deal);
+  } catch (err) {
+    console.error('deal update error:', err);
+    res.status(500).json({ error: 'Failed to update deal: ' + (err.message || String(err)) });
+  }
+});
+
+app.delete('/api/deals/:id', requireAuth, async (req, res) => {
+  try {
+    await ensureDealTables();
+    const [deal] = await sql`SELECT id FROM deals WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
+    if (!deal) return res.status(404).json({ error: 'Deal not found' });
+    await sql`UPDATE boards SET deal_id = NULL WHERE deal_id = ${deal.id}`.catch(() => {});
+    await sql`DELETE FROM deals WHERE id = ${deal.id}`;
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('deal delete error:', err);
+    res.status(500).json({ error: 'Failed to remove deal: ' + (err.message || String(err)) });
+  }
+});
+
+// Attach a board to a deal (pass dealId null to detach). Creates the deal when
+// given a name instead, so "Create New Demo" can open a journey in one step.
+app.post('/api/boards/:id/deal', requireAuth, async (req, res) => {
+  const { dealId, newDealName, account } = req.body || {};
+  try {
+    await ensureDealTables();
+    const [board] = await sql`SELECT id, title, prospect_org FROM boards WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
+    if (!board) return res.status(404).json({ error: 'Board not found' });
+
+    let did = dealId || null;
+    if (!did && newDealName) {
+      const [d] = await sql`
+        INSERT INTO deals (org_id, name, account) VALUES (${req.user.orgId}, ${newDealName}, ${account || board.prospect_org || ''})
+        RETURNING *`;
+      did = d.id;
+      await seedPartnerPlan(String(did)).catch(() => {});
+      await logActivity({ orgId: req.user.orgId, dealId: did, kind: 'deal_created', title: `Deal created: ${newDealName}` });
+    }
+    if (did) {
+      const [{ next }] = await sql`
+        SELECT COALESCE(MAX(deal_order), -1) + 1 AS next FROM boards WHERE deal_id = ${did}`;
+      await sql`UPDATE boards SET deal_id = ${did}, deal_order = ${next} WHERE id = ${board.id}`;
+      await seedPartnerPlan(String(did)).catch(() => {});
+      await logActivity({ orgId: req.user.orgId, dealId: did, boardId: board.id, kind: 'board_added',
+        title: `Demo added to journey: ${board.title}` });
+    } else {
+      await sql`UPDATE boards SET deal_id = NULL WHERE id = ${board.id}`;
+    }
+    res.json({ ok: true, dealId: did });
+  } catch (err) {
+    console.error('board deal link error:', err);
+    res.status(500).json({ error: 'Failed to link demo: ' + (err.message || String(err)) });
+  }
+});
+
+app.patch('/api/deals/:id/order', requireAuth, async (req, res) => {
+  const { boardIds } = req.body || {};
+  if (!Array.isArray(boardIds)) return res.status(400).json({ error: 'boardIds array required' });
+  try {
+    await ensureDealTables();
+    const [deal] = await sql`SELECT id FROM deals WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
+    if (!deal) return res.status(404).json({ error: 'Deal not found' });
+    for (let i = 0; i < boardIds.length; i++) {
+      await sql`UPDATE boards SET deal_order = ${i} WHERE id::text = ${String(boardIds[i])} AND deal_id = ${deal.id}`.catch(() => {});
+    }
+    res.json({ ok: true, boards: await dealBoards(deal.id) });
+  } catch (err) {
+    console.error('deal reorder error:', err);
+    res.status(500).json({ error: 'Failed to reorder: ' + (err.message || String(err)) });
+  }
+});
+
+// ── NOTES ───────────────────────────────────────────────────────────────────
+
+app.post('/api/deals/:id/notes', requireAuth, async (req, res) => {
+  const { body, boardId, kind } = req.body || {};
+  if (!body || !String(body).trim()) return res.status(400).json({ error: 'body required' });
+  try {
+    await ensureDealTables();
+    const [deal] = await sql`SELECT * FROM deals WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
+    if (!deal) return res.status(404).json({ error: 'Deal not found' });
+    const author = req.user.email || req.user.name || '';
+    const [note] = await sql`
+      INSERT INTO deal_notes (deal_id, board_id, author, body, kind)
+      VALUES (${deal.id}, ${boardId ? String(boardId) : null}, ${author}, ${String(body).trim()}, ${kind || 'note'})
+      RETURNING *`;
+    await logActivity({ orgId: req.user.orgId, dealId: deal.id, boardId, kind: 'note',
+      title: `Note on ${deal.name}`, body: String(body).trim(), payload: { author } });
+    res.json(note);
+  } catch (err) {
+    console.error('note add error:', err);
+    res.status(500).json({ error: 'Failed to save note: ' + (err.message || String(err)) });
+  }
+});
+
+app.delete('/api/deals/:id/notes/:noteId', requireAuth, async (req, res) => {
+  try {
+    await ensureDealTables();
+    const [deal] = await sql`SELECT id FROM deals WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
+    if (!deal) return res.status(404).json({ error: 'Deal not found' });
+    await sql`DELETE FROM deal_notes WHERE id = ${req.params.noteId} AND deal_id = ${deal.id}`;
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('note delete error:', err);
+    res.status(500).json({ error: 'Failed to remove note: ' + (err.message || String(err)) });
+  }
+});
+
+
+// ── Partner Plan at deal level (same rows, addressed by deal) ───────────────
+app.get('/api/deals/:id/plan', requireAuth, async (req, res) => {
+  try {
+    await ensureDealTables();
+    const [deal] = await sql`SELECT id FROM deals WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
+    if (!deal) return res.status(404).json({ error: 'Deal not found' });
+    res.json(await loadPlan(String(deal.id)));
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to load plan: ' + (err.message || String(err)) });
+  }
+});
+
+app.post('/api/deals/:id/plan/seed', requireAuth, async (req, res) => {
+  try {
+    await ensureDealTables();
+    const [deal] = await sql`SELECT id FROM deals WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
+    if (!deal) return res.status(404).json({ error: 'Deal not found' });
+    const seeded = await seedPartnerPlan(String(deal.id));
+    res.json({ seeded, ...(await loadPlan(String(deal.id))) });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to create plan: ' + (err.message || String(err)) });
+  }
+});
+
+app.post('/api/deals/:id/plan', requireAuth, async (req, res) => {
+  const { title, parentId, owner, dueDate, note } = req.body || {};
+  if (!title) return res.status(400).json({ error: 'title required' });
+  try {
+    await ensureDealTables();
+    const [deal] = await sql`SELECT id, name FROM deals WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
+    if (!deal) return res.status(404).json({ error: 'Deal not found' });
+    const key = String(deal.id);
+    const [{ next }] = await sql`
+      SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM partner_plan
+      WHERE board_id = ${key} AND parent_id IS NOT DISTINCT FROM ${parentId || null}`;
+    const [item] = await sql`
+      INSERT INTO partner_plan (board_id, parent_id, title, owner, due_date, note, sort_order, added_by)
+      VALUES (${key}, ${parentId || null}, ${title}, ${owner || 'both'}, ${dueDate || null},
+              ${note || ''}, ${next}, 'rep')
+      RETURNING *`;
+    res.json(item);
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to add step: ' + (err.message || String(err)) });
+  }
+});
+
+app.patch('/api/deals/:id/plan/:itemId', requireAuth, async (req, res) => {
+  try {
+    await ensureDealTables();
+    const [deal] = await sql`SELECT id, name FROM deals WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
+    if (!deal) return res.status(404).json({ error: 'Deal not found' });
+    const [before] = await sql`SELECT title, status FROM partner_plan WHERE id = ${req.params.itemId}`.catch(() => []);
+    const item = await patchPlanItem(req.params.itemId, req.body);
+    if (!item) return res.status(404).json({ error: 'Step not found' });
+    if (before && req.body && req.body.status && req.body.status !== before.status) {
+      await logActivity({ orgId: req.user.orgId, dealId: deal.id, kind: 'plan_' + (req.body.status === 'done' ? 'completed' : 'reopened'),
+        title: `${req.body.status === 'done' ? 'Completed' : 'Reopened'}: ${before.title}`,
+        body: `${deal.name} partner plan.`, payload: { step: before.title, status: req.body.status } });
+    }
+    res.json(item);
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to update step: ' + (err.message || String(err)) });
+  }
+});
+
+app.delete('/api/deals/:id/plan/:itemId', requireAuth, async (req, res) => {
+  try {
+    await ensureDealTables();
+    const [deal] = await sql`SELECT id FROM deals WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
+    if (!deal) return res.status(404).json({ error: 'Deal not found' });
+    await sql`DELETE FROM partner_plan WHERE parent_id = ${req.params.itemId}`.catch(() => {});
+    await sql`DELETE FROM partner_plan WHERE id = ${req.params.itemId} AND board_id = ${String(deal.id)}`;
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to remove step' });
+  }
+});
+
+// ── CRM SYNC (vendor-neutral) ───────────────────────────────────────────────
+// Everything leaves here in one canonical shape. A connection either posts that
+// shape to a webhook, or maps it onto your CRM's own field names and PUTs/POSTs
+// it to a REST endpoint you supply. Nothing in this file knows what a HubSpot
+// or a Salesforce is, so a new CRM is configuration, not code.
+
+// The canonical record. These keys are what a field map's left-hand side uses.
+const CRM_DEAL_FIELDS = ['name', 'account', 'stage', 'amount', 'close_date', 'next_step',
+                         'plan_progress', 'plan_done', 'plan_total', 'engagement_score',
+                         'engagement_label', 'viewers', 'demo_count', 'demo_links', 'deal_url'];
+const CRM_ACTIVITY_FIELDS = ['kind', 'title', 'body', 'occurred_at', 'deal_name', 'deal_crm_id', 'board_title'];
+
+// Presets only prefill the generic fields above. They are hints in the UI, not
+// code paths, and the user can edit or ignore every one of them.
+const CRM_PRESETS = {
+  webhook:    { label: 'Webhook / Zapier / Make', mode: 'webhook' },
+  hubspot:    { label: 'HubSpot', mode: 'rest', base_url: 'https://api.hubapi.com',
+                deal_path: '/crm/v3/objects/deals', activity_path: '/crm/v3/objects/notes',
+                auth_header: 'Authorization',
+                field_map: { name: 'dealname', amount: 'amount', stage: 'dealstage',
+                             close_date: 'closedate', next_step: 'notes_next_step' } },
+  salesforce: { label: 'Salesforce', mode: 'rest',
+                deal_path: '/services/data/v60.0/sobjects/Opportunity',
+                activity_path: '/services/data/v60.0/sobjects/Task',
+                auth_header: 'Authorization',
+                field_map: { name: 'Name', amount: 'Amount', stage: 'StageName',
+                             close_date: 'CloseDate', next_step: 'NextStep' } },
+  pipedrive:  { label: 'Pipedrive', mode: 'rest', base_url: 'https://api.pipedrive.com',
+                deal_path: '/v1/deals', activity_path: '/v1/notes',
+                field_map: { name: 'title', amount: 'value', stage: 'stage_id' } },
+};
+
+async function crmConnection(orgId) {
+  await ensureDealTables();
+  const [c] = await sql`SELECT * FROM crm_connections WHERE org_id = ${orgId}`.catch(() => []);
+  return c || null;
+}
+
+// Build the canonical deal record that every destination starts from.
+async function crmDealRecord(deal) {
+  const boards = await dealBoards(deal.id);
+  const planRows = await sql`SELECT status FROM partner_plan WHERE board_id = ${String(deal.id)}`.catch(() => []);
+  const prog = planProgress(planRows);
+  const eng = await dealEngagement(deal.id);
+  const base = process.env.APP_URL || 'https://demoflow.onrender.com';
+  return {
+    name: deal.name,
+    account: deal.account || '',
+    stage: deal.stage || '',
+    amount: deal.amount === null || deal.amount === undefined ? null : Number(deal.amount),
+    close_date: deal.close_date ? String(deal.close_date).slice(0, 10) : null,
+    next_step: deal.next_step || '',
+    plan_progress: prog.pct,
+    plan_done: prog.done,
+    plan_total: prog.total,
+    engagement_score: eng.score,
+    engagement_label: eng.band && eng.band.label ? eng.band.label : '',
+    viewers: eng.viewers,
+    demo_count: boards.length,
+    demo_links: boards.map(b => `${base}/share/${b.share_token}`).join('\n'),
+    deal_url: `${base}/app#deal-${deal.id}`,
+  };
+}
+
+// Apply the user's field map. Unmapped keys pass through under their own name,
+// so a webhook receives the full canonical record whether or not a map is set.
+function applyFieldMap(record, map, allowed) {
+  if (!map || !Object.keys(map).length) return { ...record };
+  const out = {};
+  for (const key of Object.keys(record)) {
+    if (allowed && !allowed.includes(key)) continue;
+    const target = map[key];
+    if (target === '' || target === null) continue;      // explicitly dropped
+    out[target || key] = record[key];
+  }
+  return out;
+}
+
+async function crmPost(url, headers, body) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 12000);
+  try {
+    const r = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+      signal: ctrl.signal,
+    });
+    const text = await r.text().catch(() => '');
+    if (!r.ok) return { ok: false, error: `HTTP ${r.status}: ${text.slice(0, 300)}` };
+    let json = null;
+    try { json = text ? JSON.parse(text) : null; } catch { /* non-JSON is fine */ }
+    return { ok: true, json };
+  } catch (err) {
+    return { ok: false, error: err.name === 'AbortError' ? 'Timed out after 12s' : (err.message || String(err)) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function crmHeaders(conn) {
+  const h = {};
+  if (conn.auth_value) h[conn.auth_header || 'Authorization'] = conn.auth_value;
+  return h;
+}
+
+// Push one queued activity. Returns {ok, error}.
+async function crmPushEvent(conn, ev, dealCache) {
+  const map = conn.field_map || {};
+  let deal = null;
+  if (ev.deal_id) {
+    if (dealCache && dealCache[ev.deal_id]) deal = dealCache[ev.deal_id];
+    else {
+      const [d] = await sql`SELECT * FROM deals WHERE id = ${ev.deal_id}`.catch(() => []);
+      deal = d || null;
+      if (deal && dealCache) dealCache[ev.deal_id] = deal;
+    }
+  }
+  const dealRecord = deal ? await crmDealRecord(deal) : null;
+  const activity = {
+    kind: ev.kind,
+    title: ev.title || '',
+    body: ev.body || '',
+    occurred_at: ev.created_at ? new Date(ev.created_at).toISOString() : new Date().toISOString(),
+    deal_name: deal ? deal.name : '',
+    deal_crm_id: deal && deal.crm_id ? deal.crm_id : '',
+    board_title: (ev.payload && ev.payload.board_title) || '',
+  };
+
+  if (conn.mode === 'webhook' || !conn.base_url) {
+    if (!conn.webhook_url) return { ok: false, error: 'No webhook URL configured' };
+    // The whole canonical record goes out, unmapped: the receiving automation
+    // decides what to do with it.
+    return crmPost(conn.webhook_url, crmHeaders(conn), {
+      source: 'demoflow',
+      event: ev.kind,
+      activity,
+      deal: dealRecord,
+      deal_id: ev.deal_id || null,
+      board_id: ev.board_id || null,
+      raw: ev.payload || {},
+    });
+  }
+
+  // REST mode: deal upsert first (so the CRM always has current pipeline), then
+  // the activity, if an activity path is configured.
+  const base = String(conn.base_url).replace(/\/+$/, '');
+  if (dealRecord && conn.deal_path) {
+    const body = applyFieldMap(dealRecord, map, CRM_DEAL_FIELDS);
+    const r = await crmPost(base + conn.deal_path, crmHeaders(conn),
+      map && Object.keys(map).length ? { properties: body, ...body } : body);
+    if (!r.ok) return r;
+    // Remember the id the CRM gave us, under whichever common key it used.
+    const id = r.json && (r.json.id || r.json.dealId || (r.json.data && r.json.data.id));
+    if (id && deal && !deal.crm_id) {
+      await sql`UPDATE deals SET crm_id = ${String(id)}, crm_provider = ${conn.label || 'crm'}, crm_synced_at = NOW()
+                WHERE id = ${deal.id}`.catch(() => {});
+      deal.crm_id = String(id);
+    }
+  }
+  if (conn.activity_path) {
+    const body = applyFieldMap(activity, map, CRM_ACTIVITY_FIELDS);
+    const r = await crmPost(base + conn.activity_path, crmHeaders(conn),
+      map && Object.keys(map).length ? { properties: body, ...body } : body);
+    if (!r.ok) return r;
+  }
+  return { ok: true };
+}
+
+// ── CRM ENDPOINTS ───────────────────────────────────────────────────────────
+
+app.get('/api/crm/connection', requireAuth, async (req, res) => {
+  try {
+    const c = await crmConnection(req.user.orgId);
+    const [pending] = await sql`
+      SELECT COUNT(*)::int AS c FROM crm_events
+      WHERE org_id = ${req.user.orgId} AND status = 'pending'`.catch(() => [{ c: 0 }]);
+    res.json({
+      connection: c ? { ...c, auth_value: c.auth_value ? '••••••••' : '' } : null,
+      presets: CRM_PRESETS,
+      dealFields: CRM_DEAL_FIELDS,
+      activityFields: CRM_ACTIVITY_FIELDS,
+      pending: (pending && pending.c) || 0,
+    });
+  } catch (err) {
+    console.error('crm connection error:', err);
+    res.status(500).json({ error: 'Failed to load CRM settings: ' + (err.message || String(err)) });
+  }
+});
+
+app.post('/api/crm/connection', requireAuth, async (req, res) => {
+  const { label, mode, webhookUrl, baseUrl, dealPath, activityPath, authHeader, authValue, fieldMap, active } = req.body || {};
+  try {
+    await ensureDealTables();
+    const existing = await crmConnection(req.user.orgId);
+    // A masked secret means "leave it alone".
+    const secret = (authValue && authValue !== '••••••••') ? authValue : (existing ? existing.auth_value : null);
+    if (existing) {
+      const [c] = await sql`
+        UPDATE crm_connections SET
+          label = ${label || ''}, mode = ${mode || 'webhook'},
+          webhook_url = ${webhookUrl || null}, base_url = ${baseUrl || null},
+          deal_path = ${dealPath || null}, activity_path = ${activityPath || null},
+          auth_header = ${authHeader || 'Authorization'}, auth_value = ${secret},
+          field_map = ${JSON.stringify(fieldMap || {})}::jsonb,
+          active = ${active === undefined ? true : !!active}
+        WHERE org_id = ${req.user.orgId} RETURNING *`;
+      return res.json({ ...c, auth_value: c.auth_value ? '••••••••' : '' });
+    }
+    const [c] = await sql`
+      INSERT INTO crm_connections (org_id, label, mode, webhook_url, base_url, deal_path,
+                                   activity_path, auth_header, auth_value, field_map, active)
+      VALUES (${req.user.orgId}, ${label || ''}, ${mode || 'webhook'}, ${webhookUrl || null},
+              ${baseUrl || null}, ${dealPath || null}, ${activityPath || null},
+              ${authHeader || 'Authorization'}, ${secret}, ${JSON.stringify(fieldMap || {})}::jsonb,
+              ${active === undefined ? true : !!active})
+      RETURNING *`;
+    res.json({ ...c, auth_value: c.auth_value ? '••••••••' : '' });
+  } catch (err) {
+    console.error('crm save error:', err);
+    res.status(500).json({ error: 'Failed to save CRM settings: ' + (err.message || String(err)) });
+  }
+});
+
+app.delete('/api/crm/connection', requireAuth, async (req, res) => {
+  try {
+    await ensureDealTables();
+    await sql`DELETE FROM crm_connections WHERE org_id = ${req.user.orgId}`;
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to disconnect: ' + (err.message || String(err)) });
+  }
+});
+
+// Send one sample activity so the rep can confirm the wiring before trusting it.
+app.post('/api/crm/test', requireAuth, async (req, res) => {
+  try {
+    const conn = await crmConnection(req.user.orgId);
+    if (!conn) return res.status(400).json({ error: 'No CRM connection saved yet' });
+    const [deal] = await sql`SELECT * FROM deals WHERE org_id = ${req.user.orgId} ORDER BY updated_at DESC LIMIT 1`.catch(() => []);
+    const fake = {
+      kind: 'test', title: 'DemoFlow test activity',
+      body: 'If you can see this in your CRM, the connection works.',
+      deal_id: deal ? deal.id : null, board_id: null, payload: {}, created_at: new Date(),
+    };
+    const r = await crmPushEvent(conn, fake, {});
+    await sql`UPDATE crm_connections SET last_sync_at = NOW(), last_error = ${r.ok ? null : r.error}
+              WHERE org_id = ${req.user.orgId}`.catch(() => {});
+    res.json(r);
+  } catch (err) {
+    console.error('crm test error:', err);
+    res.status(500).json({ error: 'Test failed: ' + (err.message || String(err)) });
+  }
+});
+
+// Drain the queue. Safe to call repeatedly; failures stay pending and retry.
+app.post('/api/crm/sync', requireAuth, async (req, res) => {
+  try {
+    const conn = await crmConnection(req.user.orgId);
+    if (!conn || !conn.active) return res.status(400).json({ error: 'No active CRM connection' });
+    const events = await sql`
+      SELECT * FROM crm_events
+      WHERE org_id = ${req.user.orgId} AND status = 'pending' AND attempts < 5
+      ORDER BY created_at LIMIT 50`;
+    let sent = 0, failed = 0, lastError = null;
+    const cache = {};
+    for (const ev of events) {
+      const r = await crmPushEvent(conn, ev, cache);
+      if (r.ok) {
+        sent++;
+        await sql`UPDATE crm_events SET status = 'sent', synced_at = NOW(), last_error = NULL WHERE id = ${ev.id}`.catch(() => {});
+      } else {
+        failed++; lastError = r.error;
+        await sql`UPDATE crm_events SET attempts = attempts + 1, last_error = ${r.error} WHERE id = ${ev.id}`.catch(() => {});
+      }
+    }
+    await sql`UPDATE crm_connections SET last_sync_at = NOW(), last_error = ${lastError}
+              WHERE org_id = ${req.user.orgId}`.catch(() => {});
+    res.json({ sent, failed, lastError, processed: events.length });
+  } catch (err) {
+    console.error('crm sync error:', err);
+    res.status(500).json({ error: 'Sync failed: ' + (err.message || String(err)) });
+  }
+});
+
+app.get('/api/crm/events', requireAuth, async (req, res) => {
+  try {
+    await ensureDealTables();
+    const rows = await sql`
+      SELECT e.*, d.name AS deal_name FROM crm_events e
+      LEFT JOIN deals d ON d.id = e.deal_id
+      WHERE e.org_id = ${req.user.orgId}
+      ORDER BY e.created_at DESC LIMIT 100`;
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to load activity: ' + (err.message || String(err)) });
+  }
+});
+
+// Works with no connection at all: paste it anywhere, or hand it to ops.
+app.get('/api/deals/:id/export', requireAuth, async (req, res) => {
+  try {
+    await ensureDealTables();
+    const [deal] = await sql`SELECT * FROM deals WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
+    if (!deal) return res.status(404).json({ error: 'Deal not found' });
+    const record = await crmDealRecord(deal);
+    const notes = await sql`SELECT created_at, author, body FROM deal_notes WHERE deal_id = ${deal.id} ORDER BY created_at`.catch(() => []);
+    const plan = await loadPlan(String(deal.id));
+
+    if ((req.query.format || 'json') === 'csv') {
+      const esc = v => `"${String(v === null || v === undefined ? '' : v).replace(/"/g, '""')}"`;
+      const lines = ['field,value'];
+      Object.keys(record).forEach(k => lines.push(`${esc(k)},${esc(record[k])}`));
+      lines.push('', 'plan_step,status,owner,due_date');
+      const walk = items => items.forEach(i => {
+        lines.push([esc(i.title), esc(i.status), esc(i.owner), esc(i.due_date || '')].join(','));
+        if (i.children) walk(i.children);
+      });
+      walk(plan.items || []);
+      lines.push('', 'note_date,author,note');
+      notes.forEach(n => lines.push([esc(new Date(n.created_at).toISOString()), esc(n.author), esc(n.body)].join(',')));
+      res.setHeader('Content-Type', 'text/csv');
+      res.setHeader('Content-Disposition', `attachment; filename="${slugify(deal.name || 'deal')}.csv"`);
+      return res.send(lines.join('\n'));
+    }
+    res.json({ deal: record, plan: plan.items, progress: plan.progress, notes });
+  } catch (err) {
+    console.error('deal export error:', err);
+    res.status(500).json({ error: 'Export failed: ' + (err.message || String(err)) });
+  }
+});
+
 app.use('/api', (req, res) => {
   res.status(404).json({ error: `No such API route: ${req.method} ${req.originalUrl}` });
 });
