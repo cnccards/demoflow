@@ -34,7 +34,18 @@ app.use(express.json());
 
 // Serve share / room / hub / embed pages before static middleware
 app.get('/share/:token', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'share', 'index.html'));
+  const p = path.join(__dirname, 'public', 'share', 'index.html');
+  // Never fall through to the SPA here — that would bounce the prospect to a login page.
+  res.sendFile(p, (err) => {
+    if (err) {
+      console.error('share page missing at', p, err.message);
+      res.status(500).type('html').send(
+        '<body style="font-family:system-ui;background:#06091A;color:#E8EDF8;padding:60px;text-align:center">' +
+        '<h2>This demo link can\'t be opened</h2>' +
+        '<p style="color:#6B7280">The share page is not deployed at public/share/index.html.</p></body>'
+      );
+    }
+  });
 });
 app.get('/room/:token', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'room', 'index.html'));
@@ -225,6 +236,109 @@ app.get('/api/boards', requireAuth, async (req, res) => {
   }
 });
 
+// ── AI: suggest a personalised intro message ─────────────────────────────────
+// Uses Anthropic when ANTHROPIC_API_KEY is set; otherwise composes the message
+// locally so the button works with no extra setup.
+function composeIntro({ prospectOrg, recipientName, recipientRole, demoTitle }) {
+  const who = (recipientName || '').trim().split(/\s+/)[0] || 'there';
+  const org = (prospectOrg || 'your team').trim();
+  const role = (recipientRole || '').trim().toLowerCase();
+  const focusByRole = [
+    [/(cfo|financ|account|controller)/, 'what it does to cost and reporting time'],
+    [/(cto|cio|engineer|developer|technical|it|security)/, 'how it fits your stack and what the security review needs'],
+    [/(ceo|cco|cmo|cpo|cxo|founder|president|owner|coo|chief|vp|head of)/, 'the before-and-after on your current process'],
+    [/(sales|revenue|cro|account exec)/, 'the pipeline and follow-up side'],
+    [/(ops|operation|claims|manager|director)/, 'the day-to-day workflow your team runs today'],
+    [/(legal|counsel|attorney|paralegal)/, 'the case and document side'],
+  ];
+  const hit = focusByRole.find(([re]) => re.test(role));
+  const focus = hit ? hit[1] : 'the parts that map to how ' + org + ' works today';
+  const title = (demoTitle || '').trim();
+  const titleLine = title ? `I\u2019ve put together "${title}" for you` : `I\u2019ve put together a short walkthrough for you`;
+  return [
+    `Hi ${who},`,
+    '',
+    `${titleLine} \u2014 it\u2019s built around ${org} rather than a generic product tour, so it leads with ${focus}.`,
+    '',
+    `Each clip is short and you can skip anything that isn\u2019t relevant. If something raises a question, leave it on the video and I\u2019ll answer it there before we speak.`,
+    '',
+    `Worth a look before our call so we can spend that time on your specifics.`,
+  ].join('\n');
+}
+
+app.post('/api/ai/suggest-intro', requireAuth, async (req, res) => {
+  const { prospectOrg, recipientName, recipientRole, demoTitle } = req.body || {};
+  if (!prospectOrg) return res.status(400).json({ error: 'prospectOrg required' });
+  const fallback = composeIntro({ prospectOrg, recipientName, recipientRole, demoTitle });
+
+  if (!process.env.ANTHROPIC_API_KEY) {
+    return res.json({ suggestion: fallback, source: 'template' });
+  }
+  try {
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': process.env.ANTHROPIC_API_KEY,
+        'anthropic-version': '2023-06-01',
+      },
+      body: JSON.stringify({
+        model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-4-5',
+        max_tokens: 400,
+        messages: [{
+          role: 'user',
+          content: `Write a short intro message from a salesperson sending a personalised video demo.
+
+Recipient: ${recipientName || 'unknown'}
+Their role: ${recipientRole || 'unknown'}
+Their company: ${prospectOrg}
+Demo title: ${demoTitle || 'personalised demo'}
+
+Rules:
+- 4 sentences maximum, warm and plain-spoken, no hype or jargon.
+- Make no claims about customers, results, logos or statistics. Nothing invented.
+- Say what is in the demo and why it is relevant to this role.
+- Output only the message body. No subject line, no sign-off, no preamble.`,
+        }],
+      }),
+    });
+    if (!r.ok) {
+      console.error('Anthropic error', r.status, await r.text().catch(() => ''));
+      return res.json({ suggestion: fallback, source: 'template' });
+    }
+    const d = await r.json();
+    const text = (d.content || []).map(b => b.text || '').join('').trim();
+    res.json({ suggestion: text || fallback, source: text ? 'ai' : 'template' });
+  } catch (err) {
+    console.error('suggest-intro error:', err);
+    res.json({ suggestion: fallback, source: 'template' });
+  }
+});
+
+// Ensure the board tables have what the inserts below need.
+async function ensureBoardTables() {
+  await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS share_token TEXT`.catch(() => {});
+  await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS prospect_logo_url TEXT`.catch(() => {});
+  await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS intro_video_url TEXT`.catch(() => {});
+  await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ`.catch(() => {});
+  await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS resources JSONB DEFAULT '[]'::jsonb`.catch(() => {});
+  await sql`CREATE TABLE IF NOT EXISTS board_videos (
+    board_id UUID NOT NULL,
+    video_id UUID NOT NULL,
+    sort_order INT DEFAULT 0,
+    PRIMARY KEY (board_id, video_id)
+  )`.catch(() => {});
+  await sql`CREATE TABLE IF NOT EXISTS recipients (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    board_id UUID NOT NULL,
+    name TEXT, email TEXT, role TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+  )`.catch(() => {});
+  // Backfill any board left without a share token by an earlier version.
+  await sql`UPDATE boards SET share_token = encode(gen_random_bytes(12),'hex')
+            WHERE share_token IS NULL OR share_token = ''`.catch(() => {});
+}
+
 app.post('/api/boards', requireAuth, async (req, res) => {
   const { title, prospectOrg, prospectColor, videoIds, demoPackage, recipientName, recipientEmail, recipientRole, personalizedIntro, resources, introVideoUrl, expiresAt, prospectLogoUrl } = req.body;
   if (!title || !prospectOrg) return res.status(400).json({ error: 'title and prospectOrg required' });
@@ -233,18 +347,36 @@ app.post('/api/boards', requireAuth, async (req, res) => {
   if (org && org.plan === 'inactive') return res.status(403).json({ error: 'Subscription required. Please upgrade.' });
 
   try {
+    await ensureBoardTables();
     const boardId = uuidv4();
     const resourcesJson = JSON.stringify(resources || []);
     const { prospectLogoUrl } = req.body;
+    // Generate the share token here rather than relying on a column default —
+    // without it every share link becomes /share/null.
+    const shareToken = crypto.randomBytes(12).toString('hex');
     const [board] = await sql`
-      INSERT INTO boards (id, org_id, created_by, title, demo_package, prospect_org, prospect_color, prospect_logo_url, resources, intro_video_url, expires_at)
-      VALUES (${boardId}, ${req.user.orgId}, ${req.user.userId}, ${title}, ${demoPackage || ''}, ${prospectOrg}, ${prospectColor || '#6C63FF'}, ${prospectLogoUrl || null}, ${resourcesJson}::jsonb, ${introVideoUrl || null}, ${expiresAt || null})
+      INSERT INTO boards (id, org_id, created_by, title, demo_package, prospect_org, prospect_color, prospect_logo_url, resources, intro_video_url, expires_at, share_token)
+      VALUES (${boardId}, ${req.user.orgId}, ${req.user.userId}, ${title}, ${demoPackage || ''}, ${prospectOrg}, ${prospectColor || '#6C63FF'}, ${prospectLogoUrl || null}, ${resourcesJson}::jsonb, ${introVideoUrl || null}, ${expiresAt || null}, ${shareToken})
       RETURNING *
     `;
+    if (!board.share_token) board.share_token = shareToken;
 
+    // Link the selected videos. Failures used to be swallowed, which produced
+    // boards with no videos and no explanation.
+    let linked = 0;
+    const linkErrors = [];
     if (videoIds && videoIds.length > 0) {
       for (const vid of videoIds) {
-        await sql`INSERT INTO board_videos (board_id, video_id) VALUES (${boardId}, ${vid}) ON CONFLICT DO NOTHING`.catch(()=>{});
+        try {
+          await sql`INSERT INTO board_videos (board_id, video_id) VALUES (${boardId}, ${vid}) ON CONFLICT DO NOTHING`;
+          linked++;
+        } catch (e) {
+          linkErrors.push(e.message || String(e));
+        }
+      }
+      if (linked === 0 && videoIds.length > 0) {
+        console.error('create board: no videos linked.', linkErrors[0]);
+        return res.status(500).json({ error: 'Board saved but no videos could be attached: ' + (linkErrors[0] || 'unknown') });
       }
     }
 
@@ -257,7 +389,7 @@ app.post('/api/boards', requireAuth, async (req, res) => {
       `;
       recipient = rec;
 
-      const shareUrl = `${process.env.APP_URL || 'http://localhost:3000'}/share/${board.share_token}`;
+      const shareUrl = `${process.env.APP_URL || 'https://demoflow.onrender.com'}/share/${board.share_token}`;
       sendEmail({
         to: recipientEmail,
         subject: `Your ${prospectOrg} personalized demo is ready`,
@@ -360,20 +492,50 @@ app.post('/api/videos/sign', requireAuth, (req, res) => {
 });
 
 // Save video metadata after Cloudinary upload
+// Make sure the videos table has every column the insert below needs.
+// The table predates this file, so older deployments may be missing columns.
+async function ensureVideosTable() {
+  await sql`CREATE TABLE IF NOT EXISTS videos (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    org_id UUID,
+    title TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+  )`.catch(() => {});
+  await sql`ALTER TABLE videos ADD COLUMN IF NOT EXISTS org_id UUID`.catch(() => {});
+  await sql`ALTER TABLE videos ADD COLUMN IF NOT EXISTS title TEXT`.catch(() => {});
+  await sql`ALTER TABLE videos ADD COLUMN IF NOT EXISTS cloudinary_id TEXT`.catch(() => {});
+  await sql`ALTER TABLE videos ADD COLUMN IF NOT EXISTS url TEXT`.catch(() => {});
+  await sql`ALTER TABLE videos ADD COLUMN IF NOT EXISTS thumbnail_url TEXT`.catch(() => {});
+  await sql`ALTER TABLE videos ADD COLUMN IF NOT EXISTS duration INT DEFAULT 0`.catch(() => {});
+  await sql`ALTER TABLE videos ADD COLUMN IF NOT EXISTS size BIGINT DEFAULT 0`.catch(() => {});
+  await sql`ALTER TABLE videos ADD COLUMN IF NOT EXISTS created_by UUID`.catch(() => {});
+  await sql`ALTER TABLE videos ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW()`.catch(() => {});
+  await sql`ALTER TABLE videos ADD COLUMN IF NOT EXISTS tag TEXT DEFAULT 'other'`.catch(() => {});
+  await sql`ALTER TABLE videos ADD COLUMN IF NOT EXISTS important BOOLEAN DEFAULT false`.catch(() => {});
+  await sql`ALTER TABLE videos ADD COLUMN IF NOT EXISTS chapters TEXT DEFAULT '[]'`.catch(() => {});
+  await sql`ALTER TABLE videos ADD COLUMN IF NOT EXISTS avg_watch_seconds INT DEFAULT 0`.catch(() => {});
+}
+
 app.post('/api/videos', requireAuth, async (req, res) => {
   const { title, cloudinaryId, url, thumbnailUrl, duration, size } = req.body;
   if (!title || !url) return res.status(400).json({ error: 'title and url required' });
   try {
+    await ensureVideosTable();
     const [video] = await sql`
       INSERT INTO videos (org_id, title, cloudinary_id, url, thumbnail_url, duration, size, created_by, created_at)
       VALUES (${req.user.orgId}, ${title}, ${cloudinaryId || null}, ${url}, ${thumbnailUrl || null},
               ${duration || 0}, ${size || 0}, ${req.user.userId}, NOW())
       RETURNING *
     `;
+    if (!video || !video.id) {
+      console.error('POST /api/videos: insert returned no row');
+      return res.status(500).json({ error: 'Database did not return the saved video' });
+    }
     res.json(video);
   } catch (err) {
     console.error('POST /api/videos error:', err);
-    res.status(500).json({ error: 'Failed to save video' });
+    // Surface the real reason so the cause is visible in the UI, not just the logs.
+    res.status(500).json({ error: 'Failed to save video: ' + (err.message || String(err)) });
   }
 });
 
@@ -696,7 +858,7 @@ async function checkUnviewedBoards() {
     `.catch(() => []);
 
     for (const board of unviewed) {
-      const shareUrl = `${process.env.APP_URL || 'http://localhost:3000'}/share/${board.share_token}`;
+      const shareUrl = `${process.env.APP_URL || 'https://demoflow.onrender.com'}/share/${board.share_token}`;
       await sendEmail({
         to: board.rep_email,
         subject: `👀 ${board.rec_name||board.rec_email} hasn't viewed their demo yet`,
