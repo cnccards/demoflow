@@ -342,15 +342,19 @@ async function ensureBoardTables() {
   await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS intro_video_url TEXT`.catch(() => {});
   await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ`.catch(() => {});
   await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS resources JSONB DEFAULT '[]'::jsonb`.catch(() => {});
+  // board_videos is stored as TEXT on both id columns on purpose. The videos and
+  // boards tables predate this file and their id columns are not guaranteed to be
+  // UUID — a UUID link table silently rejects every insert when they aren't.
+  // TEXT + an explicit ::text cast on each join works for either schema.
   await sql`CREATE TABLE IF NOT EXISTS board_videos (
-    board_id UUID NOT NULL,
-    video_id UUID NOT NULL,
-    sort_order INT DEFAULT 0,
-    PRIMARY KEY (board_id, video_id)
+    board_id TEXT NOT NULL,
+    video_id TEXT NOT NULL,
+    sort_order INT DEFAULT 0
   )`.catch(() => {});
-  // The table usually predates this file, so CREATE TABLE above is a no-op and
-  // these columns/indexes are missing. Add them to the existing table.
   await sql`ALTER TABLE board_videos ADD COLUMN IF NOT EXISTS sort_order INT DEFAULT 0`.catch(() => {});
+  // Convert a pre-existing UUID table. Lossless, and a no-op once already TEXT.
+  await sql`ALTER TABLE board_videos ALTER COLUMN board_id TYPE TEXT USING board_id::text`.catch(() => {});
+  await sql`ALTER TABLE board_videos ALTER COLUMN video_id TYPE TEXT USING video_id::text`.catch(() => {});
   await sql`CREATE UNIQUE INDEX IF NOT EXISTS board_videos_board_video_uniq
             ON board_videos (board_id, video_id)`.catch(() => {});
   await sql`CREATE TABLE IF NOT EXISTS recipients (
@@ -436,16 +440,18 @@ app.post('/api/boards', requireAuth, async (req, res) => {
 // Attach one video to a board. Falls back to a bare insert when the table is an
 // older one without sort_order, and reports the real reason when both fail.
 async function linkBoardVideo(boardId, videoId, order) {
+  const b = String(boardId), v = String(videoId);
   try {
     await sql`INSERT INTO board_videos (board_id, video_id, sort_order)
-              VALUES (${boardId}, ${videoId}, ${order})`;
+              VALUES (${b}, ${v}, ${order})`;
     return null;
   } catch (e1) {
     try {
-      await sql`INSERT INTO board_videos (board_id, video_id) VALUES (${boardId}, ${videoId})`;
+      // Older table with no sort_order column.
+      await sql`INSERT INTO board_videos (board_id, video_id) VALUES (${b}, ${v})`;
       return null;
     } catch (e2) {
-      return e2.message || String(e2);
+      return `${e2.message || String(e2)} (first attempt: ${e1.message || String(e1)})`;
     }
   }
 }
@@ -464,8 +470,8 @@ app.get('/api/boards/:id', requireAuth, async (req, res) => {
       SELECT * FROM recipients WHERE board_id = ${board.id} ORDER BY created_at ASC`.catch(() => []);
     const videos = await sql`
       SELECT v.* FROM videos v
-      JOIN board_videos bv ON bv.video_id = v.id
-      WHERE bv.board_id = ${board.id}
+      JOIN board_videos bv ON bv.video_id = v.id::text
+      WHERE bv.board_id = ${String(board.id)}
       ORDER BY v.created_at ASC`.catch(() => []);
     const viewLog = await sql`
       SELECT viewer_ip, created_at FROM board_view_log
@@ -500,14 +506,14 @@ app.get('/api/debug/board-videos/:id', requireAuth, async (req, res) => {
       SELECT column_name, data_type FROM information_schema.columns
       WHERE table_name = 'videos' AND column_name = 'id'`;
     out.rows_for_this_board = await sql`
-      SELECT * FROM board_videos WHERE board_id = ${req.params.id}`;
+      SELECT * FROM board_videos WHERE board_id = ${String(req.params.id)}`;
     out.total_board_videos_rows = (await sql`SELECT COUNT(*)::int AS c FROM board_videos`)[0].c;
     out.videos_in_library = (await sql`
       SELECT COUNT(*)::int AS c FROM videos WHERE org_id = ${req.user.orgId}`)[0].c;
     out.joined_videos = await sql`
       SELECT v.id, v.title FROM videos v
-      JOIN board_videos bv ON bv.video_id = v.id
-      WHERE bv.board_id = ${req.params.id}`;
+      JOIN board_videos bv ON bv.video_id = v.id::text
+      WHERE bv.board_id = ${String(req.params.id)}`;
 
     // Try a real insert-and-rollback so the actual error surfaces.
     const [sample] = await sql`SELECT id FROM videos WHERE org_id = ${req.user.orgId} LIMIT 1`;
@@ -563,7 +569,7 @@ app.patch('/api/boards/:id', requireAuth, async (req, res) => {
     // Replace the video set only when the caller sent one.
     let linked = null;
     if (Array.isArray(videoIds)) {
-      await sql`DELETE FROM board_videos WHERE board_id = ${req.params.id}`;
+      await sql`DELETE FROM board_videos WHERE board_id = ${String(req.params.id)}`;
       linked = 0;
       const linkErrors = [];
       for (let i = 0; i < videoIds.length; i++) {
@@ -775,8 +781,8 @@ app.get('/api/share/:token', async (req, res) => {
 
     const videos = await sql`
       SELECT v.* FROM videos v
-      JOIN board_videos bv ON bv.video_id = v.id
-      WHERE bv.board_id = ${board.id}
+      JOIN board_videos bv ON bv.video_id = v.id::text
+      WHERE bv.board_id = ${String(board.id)}
       ORDER BY bv.created_at ASC
     `.catch(() => []);
 
