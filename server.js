@@ -746,6 +746,95 @@ app.post('/api/share/:token/watch', async (req, res) => {
   } catch (e) { console.error('watch track error', e); }
 });
 
+// ── FORWARD (internal sharing) ──
+app.post('/api/share/:token/forward', async (req, res) => {
+  res.json({ ok: true }); // respond immediately
+  try {
+    const { email, role, note } = req.body;
+    if (!email) return;
+
+    const [board] = await sql`
+      SELECT b.*, u.email as rep_email, u.full_name as rep_name, o.name as org_name
+      FROM boards b
+      JOIN users u ON u.id = b.created_by
+      JOIN organizations o ON o.id = b.org_id
+      WHERE b.share_token = ${req.params.token}
+    `;
+    if (!board) return;
+
+    // Track the forward
+    await sql`CREATE TABLE IF NOT EXISTS board_forwards (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      board_id UUID NOT NULL,
+      forwarded_by_email TEXT,
+      forwarded_to_email TEXT NOT NULL,
+      role TEXT,
+      note TEXT,
+      viewed_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    )`.catch(()=>{});
+
+    await sql`INSERT INTO board_forwards (board_id, forwarded_by_email, forwarded_to_email, role, note)
+      VALUES (${board.id}, ${board.recipient_email || null}, ${email}, ${role || null}, ${note || null})
+    `.catch(()=>{});
+
+    const shareUrl = `${process.env.APP_URL || 'https://app.demoflow.io'}/share/${board.share_token}`;
+    const roleLabel = {boss:'your boss',it:'your IT / Security team',finance:'your finance team',colleague:'a colleague'}[role] || 'a colleague';
+    const senderName = board.recipient_name || 'Your colleague';
+    const noteHtml = note ? `<p style="background:#f9f9f9;border-left:3px solid #6C63FF;padding:10px 14px;border-radius:0 8px 8px 0;font-style:italic;">${note}</p>` : '';
+
+    // Email the forwarded-to person
+    await sendEmail({
+      to: email,
+      subject: `${senderName} shared a demo with you`,
+      html: `
+        <div style="font-family:sans-serif;max-width:560px;margin:0 auto;">
+          <h2 style="color:#6C63FF;">👋 You've been invited to watch a demo</h2>
+          <p><strong>${senderName}</strong> thought you should see this — ${roleLabel === 'a colleague' ? "they'd love your input before moving forward" : `they're sharing it with ${roleLabel}`}.</p>
+          ${noteHtml}
+          <div style="margin:24px 0;">
+            <a href="${shareUrl}" style="background:#6C63FF;color:#fff;padding:14px 28px;border-radius:8px;text-decoration:none;font-weight:700;font-size:15px;">Watch the Demo →</a>
+          </div>
+          <p style="color:#6b7280;font-size:12px;">Takes about 10 minutes. No login required.</p>
+        </div>`
+    }).catch(()=>{});
+
+    // Notify the rep
+    await sendEmail({
+      to: board.rep_email,
+      subject: `🔗 ${senderName || 'Your prospect'} just shared your demo internally`,
+      html: `
+        <div style="font-family:sans-serif;max-width:560px;margin:0 auto;">
+          <h2 style="color:#6C63FF;">🏆 Your demo is spreading</h2>
+          <p><strong>${board.prospect_org || board.title}</strong> — your demo was just forwarded to <strong>${email}</strong>${role ? ` (${roleLabel})` : ''}.</p>
+          ${note ? `<p>They added a note: <em>"${note}"</em></p>` : ''}
+          <p style="color:#6b7280;">This is a great buying signal — consider reaching out to ${email} directly.</p>
+        </div>`
+    }).catch(()=>{});
+
+  } catch (e) { console.error('forward error', e); }
+});
+
+// Get forwards for a board (for dashboard analytics)
+app.get('/api/boards/:id/forwards', requireAuth, async (req, res) => {
+  try {
+    await sql`CREATE TABLE IF NOT EXISTS board_forwards (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      board_id UUID NOT NULL,
+      forwarded_by_email TEXT,
+      forwarded_to_email TEXT NOT NULL,
+      role TEXT,
+      note TEXT,
+      viewed_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    )`.catch(()=>{});
+    const rows = await sql`
+      SELECT * FROM board_forwards WHERE board_id = ${req.params.id} ORDER BY created_at DESC
+    `;
+    res.json(rows);
+  } catch (e) { res.status(500).json({ error: 'Failed' }); }
+});
+
 app.get('/api/boards/:id/qa', async (req, res) => {
   try {
     await sql`CREATE TABLE IF NOT EXISTS board_qa (
