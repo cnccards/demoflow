@@ -159,30 +159,7 @@ function boardEmailHtml({ recipientName, prospectOrg, shareUrl }) {
 // AUTH ROUTES
 // ═══════════════════════════════════════════════════════════════════════════════
 
-app.post('/api/auth/signup', async (req, res) => {
-  const { email, password, fullName, orgName, plan = 'trial' } = req.body;
-  if (!email || !password || !orgName) return res.status(400).json({ error: 'email, password, orgName required' });
-
-  try {
-    const existing = await sql`SELECT id FROM users WHERE email = ${email.toLowerCase()}`;
-    if (existing.length > 0) return res.status(409).json({ error: 'Email already registered' });
-
-    const passwordHash = await bcrypt.hash(password, 12);
-    const userId = uuidv4();
-    const orgId = uuidv4();
-    const slug = slugify(orgName) + '-' + Math.random().toString(36).slice(2, 6);
-
-    await sql`INSERT INTO users (id, email, password_hash, full_name) VALUES (${userId}, ${email.toLowerCase()}, ${passwordHash}, ${fullName || ''})`;
-    await sql`INSERT INTO organizations (id, name, slug, plan) VALUES (${orgId}, ${orgName}, ${slug}, ${plan})`;
-    await sql`INSERT INTO memberships (user_id, org_id, role) VALUES (${userId}, ${orgId}, 'owner')`;
-
-    const token = jwt.sign({ userId, orgId, email: email.toLowerCase(), role: 'owner' }, process.env.JWT_SECRET || 'dev-secret-change-me', { expiresIn: '30d' });
-    res.json({ token, userId, orgId, email: email.toLowerCase(), fullName: fullName || '', orgName, plan });
-  } catch (err) {
-    console.error('signup error:', err);
-    res.status(500).json({ error: 'Signup failed' });
-  }
-});
+app.post('/api/auth/signup', (req, res) => handleSignup(req, res));
 
 app.post('/api/auth/login', async (req, res) => {
   const { email, password } = req.body;
@@ -195,8 +172,25 @@ app.post('/api/auth/login', async (req, res) => {
     const valid = await bcrypt.compare(password, user.password_hash);
     if (!valid) return res.status(401).json({ error: 'Invalid email or password' });
 
+    // An account has to be approved before it can be used. Administrators are
+    // always let through, so the review queue can never lock everybody out.
+    await ensureAccountColumns().catch(() => {});
+    const [org] = await sql`SELECT status, tier, name FROM organizations WHERE id = ${user.org_id}`.catch(() => []);
+    const status = (org && org.status) || 'active';
+    if (status !== 'active' && !isSuperAdmin(user.email)) {
+      const message = status === 'pending'
+        ? 'Your account is still being reviewed. We will email you the moment it is approved.'
+        : status === 'declined'
+          ? 'This account was not approved. Reply to the email we sent if you think that is wrong.'
+          : 'This account is suspended. Get in touch and we will sort it out.';
+      return res.status(403).json({ error: message, status });
+    }
+
     const token = jwt.sign({ userId: user.id, orgId: user.org_id, email: user.email, role: user.role }, process.env.JWT_SECRET || 'dev-secret-change-me', { expiresIn: '30d' });
-    res.json({ token, userId: user.id, orgId: user.org_id, email: user.email, fullName: user.full_name, role: user.role });
+    res.json({ token, userId: user.id, orgId: user.org_id, email: user.email,
+      fullName: user.full_name, role: user.role,
+      tier: (org && org.tier) || 'full', isAdmin: isSuperAdmin(user.email),
+      user: { id: user.id, email: user.email, full_name: user.full_name } });
   } catch (err) {
     console.error('login error:', err);
     res.status(500).json({ error: 'Login failed' });
@@ -219,8 +213,16 @@ app.get('/api/auth/me', requireAuth, async (req, res) => {
         SELECT u.id, u.email, u.full_name, m.org_id, m.role
         FROM users u JOIN memberships m ON m.user_id = u.id WHERE u.id = ${req.user.userId} LIMIT 1`);
     if (!user) return res.status(404).json({ error: 'User not found' });
+    await ensureAccountColumns().catch(() => {});
     const [org] = await sql`SELECT * FROM organizations WHERE id = ${user.org_id}`;
-    res.json({ user, org });
+    res.json({
+      user: { ...user, isAdmin: isSuperAdmin(user.email) },
+      org,
+      tier: (org && org.tier) || 'full',
+      status: (org && org.status) || 'active',
+      isAdmin: isSuperAdmin(user.email),
+      sandboxTabs: SANDBOX_TABS,
+    });
   } catch (err) {
     res.status(500).json({ error: 'Failed to load profile' });
   }
@@ -4383,7 +4385,8 @@ app.get('/api/leadership', requireAuth, async (req, res) => {
     // ── Reps: attributed by deal owner, falling back to who built the demos
     const members = await sql`
       SELECT u.id, u.email, u.full_name FROM users u
-      JOIN memberships m ON m.user_id = u.id WHERE m.org_id = ${req.user.orgId}`.catch(() => []);
+      JOIN memberships m ON m.user_id::text = u.id::text
+      WHERE m.org_id::text = ${String(req.user.orgId)}`.catch(() => []);
     const boardOwners = await sql`
       SELECT deal_id, created_by, COUNT(*)::int AS n FROM boards
       WHERE org_id = ${req.user.orgId} AND deal_id IS NOT NULL
@@ -4563,6 +4566,286 @@ async function boardHost(board) {
     return null;
   }
 }
+
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  ONBOARDING: trials are requested, reviewed, then approved
+// ══════════════════════════════════════════════════════════════════════════════
+
+// Set SUPER_ADMINS in the environment to change who can approve accounts.
+// Kept as a default here so there is an administrator on the very first deploy.
+const SUPER_ADMINS = (process.env.SUPER_ADMINS || 'matt@cclosed.com')
+  .split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+
+function isSuperAdmin(email) {
+  return !!email && SUPER_ADMINS.includes(String(email).toLowerCase());
+}
+
+function requireSuperAdmin(req, res, next) {
+  if (!req.user || !isSuperAdmin(req.user.email)) {
+    return res.status(403).json({ error: 'Administrator access only' });
+  }
+  next();
+}
+
+// What a sandbox account can see. Everything else is hidden until the account
+// is moved to the full tier — a trial should meet the demo product, not the
+// whole revenue stack.
+const SANDBOX_TABS = ['boards', 'videos', 'tours', 'profile'];
+
+async function ensureAccountColumns() {
+  await sql`ALTER TABLE organizations ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'active'`.catch(() => {});
+  await sql`ALTER TABLE organizations ADD COLUMN IF NOT EXISTS tier TEXT DEFAULT 'full'`.catch(() => {});
+  await sql`ALTER TABLE organizations ADD COLUMN IF NOT EXISTS requested_at TIMESTAMPTZ DEFAULT NOW()`.catch(() => {});
+  await sql`ALTER TABLE organizations ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ`.catch(() => {});
+  await sql`ALTER TABLE organizations ADD COLUMN IF NOT EXISTS approved_by TEXT`.catch(() => {});
+  await sql`ALTER TABLE organizations ADD COLUMN IF NOT EXISTS decline_reason TEXT`.catch(() => {});
+  await sql`ALTER TABLE organizations ADD COLUMN IF NOT EXISTS trial_ends_at TIMESTAMPTZ`.catch(() => {});
+  await sql`ALTER TABLE organizations ADD COLUMN IF NOT EXISTS signup_note TEXT`.catch(() => {});
+  // Everything that existed before this feature keeps working: no status means active.
+  await sql`UPDATE organizations SET status = 'active' WHERE status IS NULL`.catch(() => {});
+  await sql`UPDATE organizations SET tier = 'full' WHERE tier IS NULL`.catch(() => {});
+}
+
+function accountEmailHtml({ name, orgName, appUrl, approved, reason }) {
+  const base = 'font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:520px;margin:0 auto;padding:28px;color:#111';
+  if (approved) {
+    return `<div style="${base}">
+      <h2 style="margin:0 0 14px;font-size:20px">You're in, ${name || 'there'}.</h2>
+      <p style="line-height:1.6;color:#333">Your account for <strong>${orgName}</strong> has been approved. You can sign in now.</p>
+      <p style="margin:22px 0"><a href="${appUrl}/login.html" style="background:#2563EB;color:#fff;text-decoration:none;padding:11px 20px;border-radius:9px;font-weight:700;display:inline-block">Sign in</a></p>
+      <p style="line-height:1.6;color:#666;font-size:13px">Start by uploading a video and building your first demo board.</p>
+    </div>`;
+  }
+  return `<div style="${base}">
+    <h2 style="margin:0 0 14px;font-size:20px">About your request</h2>
+    <p style="line-height:1.6;color:#333">Thanks for your interest in an account for <strong>${orgName}</strong>. We're not able to approve it right now.</p>
+    ${reason ? `<p style="line-height:1.6;color:#333">${reason}</p>` : ''}
+    <p style="line-height:1.6;color:#666;font-size:13px">If you think this is a mistake, just reply to this email.</p>
+  </div>`;
+}
+
+// A brand-new account should not open onto an empty screen. This seeds the
+// shape of the product — a deal and a board with the partner plan on it — and
+// nothing pretending to be real data.
+async function seedSandbox(orgId, userId) {
+  try {
+    await ensureBoardTables().catch(() => {});
+    await ensureDealTables().catch(() => {});
+    const existing = await sql`SELECT id FROM boards WHERE org_id::text = ${String(orgId)} LIMIT 1`.catch(() => []);
+    if (existing.length) return false;
+
+    const [deal] = await sql`
+      INSERT INTO deals (org_id, owner_id, name, account, stage, next_step)
+      VALUES (${orgId}, ${userId || null}, 'Sample deal — rename or delete me', 'Sample Account',
+              'discovery', 'Upload a video and build your first demo')
+      RETURNING id`;
+    await seedPartnerPlan(String(deal.id)).catch(() => {});
+
+    const boardId = uuidv4();
+    const shareToken = crypto.randomBytes(12).toString('hex');
+    await sql`
+      INSERT INTO boards (id, org_id, created_by, title, prospect_org, prospect_color,
+                          share_token, personalized_intro, deal_id, deal_order)
+      VALUES (${boardId}, ${orgId}, ${userId || null}, 'Your first demo board', 'Sample Account',
+              '#2563EB', ${shareToken},
+              ${'Hi there,\n\nThis is a sample board so you can see what your buyers will see. Upload a video, attach it here, and send it for real.'},
+              ${deal.id}, 0)`;
+    return true;
+  } catch (err) {
+    console.error('sandbox seed failed (non-fatal):', err.message);
+    return false;
+  }
+}
+
+// ── SIGN UP: creates a pending account, never a session ─────────────────────
+
+async function handleSignup(req, res) {
+  const { email, password, fullName, name, orgName, company, note } = req.body || {};
+  const who = fullName || name || '';
+  const org = orgName || company || (who ? `${who}'s team` : '');
+  if (!email || !password || !org) {
+    return res.status(400).json({ error: 'Email, password and a company name are all needed' });
+  }
+  if (String(password).length < 8) {
+    return res.status(400).json({ error: 'Password needs to be at least 8 characters' });
+  }
+  try {
+    await ensureAccountColumns();
+    const lower = String(email).toLowerCase().trim();
+    const existing = await sql`SELECT id FROM users WHERE email = ${lower}`;
+    if (existing.length > 0) return res.status(409).json({ error: 'That email is already registered' });
+
+    const passwordHash = await bcrypt.hash(password, 12);
+    const userId = uuidv4();
+    const orgId = uuidv4();
+    const slug = slugify(org) + '-' + Math.random().toString(36).slice(2, 6);
+
+    // An administrator signing up is approved on the spot — otherwise the very
+    // first account would have nobody able to let it in.
+    const auto = isSuperAdmin(lower);
+
+    await sql`INSERT INTO users (id, email, password_hash, full_name)
+              VALUES (${userId}, ${lower}, ${passwordHash}, ${who})`;
+    await sql`INSERT INTO organizations (id, name, slug, plan, status, tier, requested_at, approved_at, signup_note)
+              VALUES (${orgId}, ${org}, ${slug}, 'trial',
+                      ${auto ? 'active' : 'pending'}, ${auto ? 'full' : 'sandbox'},
+                      NOW(), ${auto ? new Date().toISOString() : null}, ${note || ''})`;
+    await sql`INSERT INTO memberships (user_id, org_id, role) VALUES (${userId}, ${orgId}, 'owner')`;
+
+    if (auto) {
+      await seedSandbox(orgId, userId).catch(() => {});
+      const token = jwt.sign({ userId, orgId, email: lower, role: 'owner' },
+        process.env.JWT_SECRET || 'dev-secret-change-me', { expiresIn: '30d' });
+      return res.json({ token, userId, orgId, email: lower, fullName: who, orgName: org,
+                        status: 'active', tier: 'full',
+                        user: { id: userId, email: lower, full_name: who } });
+    }
+
+    // Tell the administrators there is someone waiting.
+    const appUrl = process.env.APP_URL || 'https://demoflow.onrender.com';
+    for (const admin of SUPER_ADMINS) {
+      await sendEmail({
+        to: admin,
+        subject: `New trial request: ${org}`,
+        html: `<div style="font-family:-apple-system,sans-serif;padding:24px;max-width:520px">
+          <h2 style="font-size:18px;margin:0 0 12px">New trial request</h2>
+          <p style="line-height:1.7;color:#333;margin:0 0 14px">
+            <strong>${who || 'Someone'}</strong> (${lower}) asked for access for <strong>${org}</strong>.
+            ${note ? `<br/><br/>They said: ${String(note).slice(0, 400)}` : ''}
+          </p>
+          <p><a href="${appUrl}/app" style="background:#2563EB;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:700;display:inline-block">Review it</a></p>
+        </div>`,
+      }).catch(() => {});
+    }
+
+    res.json({ pending: true, status: 'pending',
+      message: 'Thanks — your request is in. We review these by hand and will email you as soon as it is approved.' });
+  } catch (err) {
+    console.error('signup error:', err);
+    res.status(500).json({ error: 'Could not create the account: ' + (err.message || String(err)) });
+  }
+}
+
+app.post('/api/auth/register', handleSignup);
+
+// ── ADMIN: review the queue ─────────────────────────────────────────────────
+
+app.get('/api/admin/accounts', requireAuth, requireSuperAdmin, async (req, res) => {
+  try {
+    await ensureAccountColumns();
+    const rows = await sql`
+      SELECT o.id, o.name, o.slug, o.plan, o.status, o.tier, o.requested_at, o.approved_at,
+             o.approved_by, o.decline_reason, o.signup_note, o.created_at,
+             (SELECT COUNT(*)::int FROM memberships m WHERE m.org_id::text = o.id::text) AS members,
+             (SELECT COUNT(*)::int FROM boards b WHERE b.org_id::text = o.id::text) AS boards
+      FROM organizations o
+      ORDER BY (o.status = 'pending') DESC, o.requested_at DESC NULLS LAST, o.created_at DESC
+      LIMIT 200`.catch(async () => await sql`
+      SELECT o.id, o.name, o.slug, o.plan, o.status, o.tier, o.requested_at, o.approved_at,
+             o.approved_by, o.decline_reason, o.signup_note, o.created_at,
+             0 AS members, 0 AS boards
+      FROM organizations o ORDER BY o.created_at DESC LIMIT 200`);
+    const out = [];
+    for (const o of rows) {
+      const [owner] = await sql`
+        SELECT u.email, u.full_name FROM users u
+        JOIN memberships m ON m.user_id::text = u.id::text
+        WHERE m.org_id::text = ${String(o.id)} ORDER BY m.role = 'owner' DESC LIMIT 1`.catch(() => []);
+      out.push({ ...o, ownerEmail: owner ? owner.email : '', ownerName: owner ? owner.full_name : '' });
+    }
+    res.json({ accounts: out, admins: SUPER_ADMINS, sandboxTabs: SANDBOX_TABS });
+  } catch (err) {
+    console.error('admin list error:', err);
+    res.status(500).json({ error: 'Failed to load accounts: ' + (err.message || String(err)) });
+  }
+});
+
+app.post('/api/admin/accounts/:orgId/approve', requireAuth, requireSuperAdmin, async (req, res) => {
+  const { tier, trialDays } = req.body || {};
+  try {
+    await ensureAccountColumns();
+    const [org] = await sql`SELECT * FROM organizations WHERE id = ${req.params.orgId}`;
+    if (!org) return res.status(404).json({ error: 'Account not found' });
+
+    const days = Number(trialDays) > 0 ? Number(trialDays) : 30;
+    const ends = new Date(Date.now() + days * 86400000).toISOString();
+    const [updated] = await sql`
+      UPDATE organizations SET status = 'active', tier = ${tier === 'full' ? 'full' : 'sandbox'},
+        approved_at = NOW(), approved_by = ${req.user.email}, decline_reason = NULL,
+        trial_ends_at = ${ends}
+      WHERE id = ${org.id} RETURNING *`;
+
+    const [owner] = await sql`
+      SELECT u.id, u.email, u.full_name FROM users u
+      JOIN memberships m ON m.user_id::text = u.id::text
+      WHERE m.org_id::text = ${String(org.id)} ORDER BY m.role = 'owner' DESC LIMIT 1`.catch(() => []);
+    await seedSandbox(org.id, owner ? owner.id : null).catch(() => {});
+
+    let emailed = false;
+    if (owner && owner.email) {
+      const r = await sendEmail({
+        to: owner.email,
+        subject: `Your ${org.name} account is approved`,
+        html: accountEmailHtml({ name: owner.full_name, orgName: org.name,
+          appUrl: process.env.APP_URL || 'https://demoflow.onrender.com', approved: true }),
+      }).catch(() => ({ ok: false }));
+      emailed = !!(r && r.ok);
+    }
+    res.json({ ok: true, account: updated, emailed });
+  } catch (err) {
+    console.error('approve error:', err);
+    res.status(500).json({ error: 'Failed to approve: ' + (err.message || String(err)) });
+  }
+});
+
+app.post('/api/admin/accounts/:orgId/decline', requireAuth, requireSuperAdmin, async (req, res) => {
+  const { reason } = req.body || {};
+  try {
+    await ensureAccountColumns();
+    const [org] = await sql`SELECT * FROM organizations WHERE id = ${req.params.orgId}`;
+    if (!org) return res.status(404).json({ error: 'Account not found' });
+    const [updated] = await sql`
+      UPDATE organizations SET status = 'declined', decline_reason = ${reason || ''},
+        approved_by = ${req.user.email}
+      WHERE id = ${org.id} RETURNING *`;
+    const [owner] = await sql`
+      SELECT u.email, u.full_name FROM users u JOIN memberships m ON m.user_id::text = u.id::text
+      WHERE m.org_id::text = ${String(org.id)} ORDER BY m.role = 'owner' DESC LIMIT 1`.catch(() => []);
+    if (owner && owner.email) {
+      await sendEmail({
+        to: owner.email,
+        subject: 'About your account request',
+        html: accountEmailHtml({ name: owner.full_name, orgName: org.name, approved: false, reason }),
+      }).catch(() => {});
+    }
+    res.json({ ok: true, account: updated });
+  } catch (err) {
+    console.error('decline error:', err);
+    res.status(500).json({ error: 'Failed to decline: ' + (err.message || String(err)) });
+  }
+});
+
+// Move an account between sandbox and full, or suspend it.
+app.patch('/api/admin/accounts/:orgId', requireAuth, requireSuperAdmin, async (req, res) => {
+  const { tier, status } = req.body || {};
+  try {
+    await ensureAccountColumns();
+    if (tier && !['sandbox', 'full'].includes(tier)) return res.status(400).json({ error: 'Unknown tier' });
+    if (status && !['active', 'pending', 'declined', 'suspended'].includes(status)) {
+      return res.status(400).json({ error: 'Unknown status' });
+    }
+    const [updated] = await sql`
+      UPDATE organizations SET
+        tier = COALESCE(${tier === undefined ? null : tier}, tier),
+        status = COALESCE(${status === undefined ? null : status}, status)
+      WHERE id = ${req.params.orgId} RETURNING *`;
+    if (!updated) return res.status(404).json({ error: 'Account not found' });
+    res.json(updated);
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to update: ' + (err.message || String(err)) });
+  }
+});
 
 app.use('/api', (req, res) => {
   res.status(404).json({ error: `No such API route: ${req.method} ${req.originalUrl}` });
