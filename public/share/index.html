@@ -7,7 +7,7 @@
 <style>
 *{margin:0;padding:0;box-sizing:border-box;}
 body{background:#0a0a12;color:#f0f0ff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;min-height:100vh;}
-.container{max-width:860px;margin:0 auto;padding:24px 16px 60px;}
+.container{max-width:860px;margin:0 auto;padding:24px 16px 80px;}
 .header{display:flex;align-items:center;gap:12px;margin-bottom:28px;}
 .logo{width:32px;height:32px;border-radius:8px;background:#6C63FF;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:800;color:#fff;flex-shrink:0;}
 .company-name{font-weight:800;font-size:17px;}
@@ -16,9 +16,9 @@ body{background:#0a0a12;color:#f0f0ff;font-family:-apple-system,BlinkMacSystemFo
 .intro-avatar{width:48px;height:48px;border-radius:50%;background:#7C3AED;display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0;}
 .video-card{background:#111118;border:1px solid #1c1c2e;border-radius:14px;overflow:hidden;margin-bottom:16px;transition:border-color .2s;}
 .video-card:hover{border-color:#2d2d4e;}
-.video-thumb{width:100%;aspect-ratio:16/9;background:#0d0d1a;display:flex;align-items:center;justify-content:center;position:relative;cursor:pointer;}
-.video-thumb video{width:100%;height:100%;object-fit:cover;}
-.play-btn{position:absolute;width:64px;height:64px;border-radius:50%;background:rgba(108,99,255,.9);display:flex;align-items:center;justify-content:center;font-size:24px;transition:transform .15s;}
+.video-thumb{width:100%;aspect-ratio:16/9;background:#0d0d1a;display:flex;align-items:center;justify-content:center;position:relative;cursor:pointer;overflow:hidden;}
+.video-thumb img{width:100%;height:100%;object-fit:cover;position:absolute;}
+.play-btn{position:absolute;width:64px;height:64px;border-radius:50%;background:rgba(108,99,255,.9);display:flex;align-items:center;justify-content:center;font-size:24px;transition:transform .15s;z-index:1;}
 .video-thumb:hover .play-btn{transform:scale(1.08);}
 .video-info{padding:14px 18px 16px;}
 .video-title{font-weight:700;font-size:14px;margin-bottom:4px;}
@@ -44,6 +44,52 @@ body{background:#0a0a12;color:#f0f0ff;font-family:-apple-system,BlinkMacSystemFo
 .qa-submit:hover{opacity:.85;}
 .expiry-banner{background:#1a0f0f;border:1px solid #7f1d1d44;border-radius:10px;padding:12px 16px;margin-bottom:16px;font-size:13px;color:#fca5a5;text-align:center;}
 .expired-screen{text-align:center;padding:80px 20px;}
+
+/* ── SHARE PANEL ── */
+.share-panel{background:linear-gradient(135deg,#0f0b1e,#111118);border:1px solid #2d1f5e;border-radius:16px;padding:28px;margin-top:24px;position:relative;overflow:hidden;}
+.share-panel::before{content:'';position:absolute;top:-40px;right:-40px;width:140px;height:140px;background:#6C63FF;opacity:.06;border-radius:50%;}
+.share-panel-title{font-size:17px;font-weight:800;margin-bottom:4px;}
+.share-panel-sub{font-size:13px;color:#9ca3af;margin-bottom:20px;}
+.role-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:18px;}
+@media(min-width:500px){.role-grid{grid-template-columns:repeat(4,1fr);}}
+.role-btn{background:#0d0d1a;border:1.5px solid #1c1c2e;border-radius:10px;padding:12px 8px;text-align:center;cursor:pointer;transition:all .18s;user-select:none;}
+.role-btn:hover{border-color:#6C63FF;background:#0d0a1e;}
+.role-btn.active{border-color:#6C63FF;background:#1a1040;}
+.role-emoji{font-size:22px;display:block;margin-bottom:4px;}
+.role-label{font-size:11px;font-weight:600;color:#d1d5db;}
+.role-desc{font-size:9px;color:#6b7280;margin-top:1px;}
+.share-input{width:100%;padding:11px 14px;border-radius:9px;border:1.5px solid #1c1c2e;background:#0d0d1a;color:#f0f0ff;font-size:13px;margin-bottom:8px;font-family:inherit;transition:border-color .15s;}
+.share-input:focus{outline:none;border-color:#6C63FF;}
+.share-input::placeholder{color:#4b5563;}
+.share-note{width:100%;padding:10px 14px;border-radius:9px;border:1.5px solid #1c1c2e;background:#0d0d1a;color:#f0f0ff;font-size:13px;resize:none;min-height:64px;font-family:inherit;transition:border-color .15s;}
+.share-note:focus{outline:none;border-color:#6C63FF;}
+.share-send-btn{width:100%;background:#6C63FF;color:#fff;border:none;padding:13px;border-radius:10px;font-weight:700;font-size:14px;cursor:pointer;transition:opacity .15s;margin-top:4px;}
+.share-send-btn:hover{opacity:.88;}
+.share-send-btn:disabled{opacity:.45;cursor:not-allowed;}
+.divider{display:flex;align-items:center;gap:10px;margin:16px 0;}
+.divider-line{flex:1;height:1px;background:#1c1c2e;}
+.divider-text{font-size:11px;color:#4b5563;}
+.pitch-box{background:#0d0d1a;border:1px solid #1c1c2e;border-radius:10px;padding:14px;position:relative;}
+.pitch-text{font-size:12px;color:#9ca3af;line-height:1.6;white-space:pre-wrap;font-family:inherit;}
+.copy-btn{position:absolute;top:10px;right:10px;background:#1c1c2e;border:none;color:#9ca3af;padding:5px 10px;border-radius:6px;font-size:11px;cursor:pointer;transition:all .15s;}
+.copy-btn:hover{background:#2d2d4e;color:#f0f0ff;}
+.link-copy-row{display:flex;gap:8px;margin-top:12px;}
+.link-display{flex:1;padding:9px 12px;border-radius:8px;border:1px solid #1c1c2e;background:#0d0d1a;color:#6b7280;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.link-copy-btn{background:#6C63FF22;border:1px solid #6C63FF44;color:#a5b4fc;padding:9px 14px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;transition:all .15s;}
+.link-copy-btn:hover{background:#6C63FF44;}
+
+/* Book call */
+.book-cta{background:linear-gradient(135deg,#0f1e0f,#111118);border:1px solid #10b98144;border-radius:14px;padding:22px;text-align:center;margin-top:20px;}
+.book-btn{background:#10b981;color:#fff;border:none;padding:12px 28px;border-radius:9px;font-weight:700;font-size:14px;cursor:pointer;transition:opacity .15s;margin-top:12px;}
+.book-btn:hover{opacity:.88;}
+
+/* Pre-call checklist */
+.checklist-panel{background:#111118;border:1px solid #1c1c2e;border-radius:14px;padding:20px;margin-bottom:20px;}
+.check-item{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #0d0d1a;}
+.check-item:last-child{border-bottom:none;}
+.check-dot{width:14px;height:14px;border-radius:50%;border:2px solid #374151;flex-shrink:0;}
+.check-dot.done{background:#6C63FF;border-color:#6C63FF;}
+
 .modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;z-index:999;padding:20px;}
 .modal{background:#111118;border:1px solid #1c1c2e;border-radius:16px;padding:28px;width:100%;max-width:400px;}
 .modal h3{font-size:16px;font-weight:700;margin-bottom:8px;}
@@ -53,6 +99,7 @@ body{background:#0a0a12;color:#f0f0ff;font-family:-apple-system,BlinkMacSystemFo
 .modal textarea{width:100%;padding:10px 12px;border-radius:8px;border:1px solid #1c1c2e;background:#0d0d1a;color:#f0f0ff;font-size:13px;resize:vertical;min-height:70px;margin-bottom:12px;font-family:inherit;}
 .btn-primary{background:#7C3AED;color:#fff;border:none;padding:12px 20px;border-radius:8px;font-weight:700;font-size:13px;cursor:pointer;width:100%;margin-bottom:8px;}
 .btn-secondary{background:none;border:1px solid #1c1c2e;color:#9ca3af;padding:10px 20px;border-radius:8px;font-size:13px;cursor:pointer;width:100%;}
+.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#1c1c2e;border:1px solid #2d2d4e;color:#f0f0ff;padding:10px 20px;border-radius:10px;font-size:13px;font-weight:600;z-index:9999;transition:opacity .3s;white-space:nowrap;}
 </style>
 </head>
 <body>
@@ -63,7 +110,10 @@ body{background:#0a0a12;color:#f0f0ff;font-family:-apple-system,BlinkMacSystemFo
 <script>
 const token = location.pathname.split('/share/')[1]?.split('/')[0];
 let boardData = null;
-let pricingModalOpen = false;
+let viewerName = '';
+let viewerEmail = '';
+let watchedVideos = new Set();
+let selectedRole = '';
 
 async function loadBoard() {
   try {
@@ -72,23 +122,20 @@ async function loadBoard() {
     if (!data.board) { renderError('Demo not found.'); return; }
     boardData = data;
 
-    // Check expiry
     if (data.board.expires_at && new Date(data.board.expires_at) < new Date()) {
       renderExpired(data.board); return;
     }
 
     renderBoard(data);
-
-    // Fire view event
     fetch(`/api/share/${token}/view`, { method: 'POST' }).catch(() => {});
-  } catch (e) {
-    renderError('Could not load demo.');
-  }
+  } catch (e) { renderError('Could not load demo.'); }
 }
 
 function renderBoard({ board, videos, recipient }) {
   const expiry = board.expires_at ? new Date(board.expires_at) : null;
   const daysLeft = expiry ? Math.ceil((expiry - new Date()) / (1000*60*60*24)) : null;
+  viewerName = recipient?.name || '';
+  viewerEmail = recipient?.email || '';
 
   document.getElementById('app').innerHTML = `
     ${daysLeft !== null && daysLeft <= 3 ? `<div class="expiry-banner">⏰ This demo link expires in ${daysLeft} day${daysLeft!==1?'s':''}</div>` : ''}
@@ -103,58 +150,144 @@ function renderBoard({ board, videos, recipient }) {
     ${board.intro_video_url ? `
     <div class="intro-banner">
       <div class="intro-avatar">🎙️</div>
-      <div>
-        <div style="font-weight:600;font-size:13px;margin-bottom:4px">Personal message from your rep</div>
-        <video src="${escHtml(board.intro_video_url)}" controls style="width:100%;border-radius:8px;max-height:160px;margin-top:8px;" preload="metadata"></video>
+      <div style="flex:1">
+        <div style="font-weight:600;font-size:13px;margin-bottom:8px">Personal message from your rep</div>
+        <video src="${escHtml(board.intro_video_url)}" controls style="width:100%;border-radius:8px;max-height:200px;" preload="metadata"></video>
       </div>
     </div>` : ''}
+
+    ${renderChecklist(board, videos)}
 
     <div id="videos-list">
       ${videos.map((v, i) => renderVideoCard(v, i, board)).join('')}
     </div>
 
-    ${renderPricingCTA(board, videos)}
+    ${renderPricingCTA(videos)}
+    ${renderSharePanel(board, videos)}
+    ${renderBookCall(board)}
     ${renderMAP(board)}
     ${renderQA(board, recipient)}
   `;
 
-  // Attach video events
-  videos.forEach((v, i) => attachVideoEvents(v, i, board));
-
-  // Load MAP items
+  videos.forEach((v, i) => attachVideoEvents(v, i, board, videos));
   loadMAP(board.id);
   loadQA(board.id);
 }
 
-function renderVideoCard(v, i, board) {
-  const chapters = v.chapters ? JSON.parse(v.chapters) : [];
+function renderChecklist(board, videos) {
+  if (!videos.length) return '';
+  const items = videos.slice(0, 3).map(v => `
+    <div class="check-item" id="ci-${v.id}">
+      <div class="check-dot" id="cd-${v.id}"></div>
+      <div style="font-size:12px;color:#d1d5db">Watch: <strong>${escHtml(v.title)}</strong></div>
+    </div>`).join('');
+  return `
+    <div class="checklist-panel">
+      <div style="font-size:12px;font-weight:700;color:#9ca3af;text-transform:uppercase;letter-spacing:.06em;margin-bottom:12px">📋 Before the call</div>
+      ${items}
+    </div>`;
+}
+
+function renderVideoCard(v, i) {
+  const chapters = safeJSON(v.chapters, []);
   return `
     <div class="video-card" id="vcard-${v.id}">
-      <div class="video-thumb" id="vthumb-${v.id}" onclick="playVideo('${v.id}', '${escHtml(v.url)}')">
-        ${v.thumbnail_url ? `<img src="${escHtml(v.thumbnail_url)}" style="width:100%;height:100%;object-fit:cover;position:absolute;" alt=""/>` : ''}
+      <div class="video-thumb" id="vthumb-${v.id}" onclick="playVideo('${v.id}')">
+        ${v.thumbnail_url ? `<img src="${escHtml(v.thumbnail_url)}" alt=""/>` : ''}
         <div class="play-btn">▶</div>
-        ${v.duration > 0 ? `<div style="position:absolute;bottom:8px;right:10px;background:rgba(0,0,0,.7);border-radius:4px;padding:2px 7px;font-size:11px">${fmtDur(v.duration)}</div>` : ''}
+        ${v.duration > 0 ? `<div style="position:absolute;bottom:8px;right:10px;background:rgba(0,0,0,.7);border-radius:4px;padding:2px 7px;font-size:11px;z-index:1">${fmtDur(v.duration)}</div>` : ''}
       </div>
-      <div id="vplayer-${v.id}" style="display:none;position:relative;">
+      <div id="vplayer-${v.id}" style="display:none;">
         <video id="vid-${v.id}" src="${escHtml(v.url)}" controls style="width:100%;display:block;" preload="metadata"></video>
       </div>
       <div class="video-info">
         <div class="video-title">${escHtml(v.title)}${v.important ? '<span class="important-badge">⭐ Key</span>' : ''}</div>
         ${v.description ? `<div class="video-meta" style="margin-top:4px">${escHtml(v.description)}</div>` : ''}
-        ${chapters.length > 0 ? `<div class="chapters">${chapters.map(ch => `<div class="chapter-pill" onclick="seekVideo('${v.id}', ${ch.time})">${escHtml(ch.label)}</div>`).join('')}</div>` : ''}
+        ${chapters.length > 0 ? `<div class="chapters">${chapters.map(ch=>`<div class="chapter-pill" onclick="seekVideo('${v.id}',${ch.time})">${escHtml(ch.label)}</div>`).join('')}</div>` : ''}
       </div>
     </div>`;
 }
 
-function renderPricingCTA(board, videos) {
-  const hasImportant = videos.some(v => v.important);
-  if (!hasImportant) return '';
+function renderPricingCTA(videos) {
+  if (!videos.some(v => v.important)) return '';
   return `
-    <div class="pricing-cta" id="pricing-cta" style="display:none;">
+    <div id="pricing-cta" style="display:none;" class="pricing-cta">
       <div style="font-size:28px;margin-bottom:10px">💰</div>
       <div style="font-weight:700;font-size:17px;margin-bottom:6px">Ready to see pricing?</div>
       <div style="color:#9ca3af;font-size:13px;margin-bottom:18px">We'll send you a personalized quote right away.</div>
       <button class="pricing-btn" onclick="openPricingModal()">Request Pricing →</button>
+    </div>`;
+}
+
+function renderSharePanel(board, videos) {
+  const url = window.location.href;
+  const orgName = board.prospect_org || 'your company';
+  const boardTitle = board.title || 'Demo';
+
+  const pitchTemplate = `Hey [Name],
+
+I've been checking out ${boardTitle} — wanted to loop you in because I think it's relevant for us.
+
+They put together a custom demo just for ${orgName}. Worth a 10-min look before we decide anything.
+
+[your share link will appear here]
+
+Happy to sync after you've had a chance to watch.`;
+
+  return `
+    <div class="share-panel" id="share-panel" style="display:none;">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;">
+        <div style="font-size:22px">🚀</div>
+        <div class="share-panel-title">Get your team up to speed</div>
+      </div>
+      <div class="share-panel-sub">Forward this to a colleague in 30 seconds — no login needed, no homework.</div>
+
+      <!-- Role selector -->
+      <div style="font-size:11px;font-weight:600;color:#6b7280;text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px;">Who are you sharing with?</div>
+      <div class="role-grid" id="role-grid">
+        <div class="role-btn" onclick="selectRole('boss',this)"><span class="role-emoji">👔</span><div class="role-label">My Boss</div><div class="role-desc">Executive buy-in</div></div>
+        <div class="role-btn" onclick="selectRole('it',this)"><span class="role-emoji">💻</span><div class="role-label">IT / Security</div><div class="role-desc">Technical eval</div></div>
+        <div class="role-btn" onclick="selectRole('finance',this)"><span class="role-emoji">💰</span><div class="role-label">Finance</div><div class="role-desc">Budget approval</div></div>
+        <div class="role-btn" onclick="selectRole('colleague',this)"><span class="role-emoji">👥</span><div class="role-label">Colleague</div><div class="role-desc">Get a second opinion</div></div>
+      </div>
+
+      <!-- Email input -->
+      <input class="share-input" id="forward-email" type="email" placeholder="Colleague's email address"/>
+      <textarea class="share-note" id="forward-note" placeholder="Add a quick note (optional) — 'I think this solves our X problem…'"></textarea>
+      <button class="share-send-btn" id="share-send-btn" onclick="sendForward()">Send them the demo →</button>
+      <div id="share-success" style="display:none;text-align:center;padding:16px 0;">
+        <div style="font-size:28px;margin-bottom:8px">✅</div>
+        <div style="font-weight:700;font-size:15px;margin-bottom:4px">Sent!</div>
+        <div style="font-size:12px;color:#9ca3af;">They'll get an email with the demo link. Your rep will know you shared it.</div>
+      </div>
+
+      <!-- Divider -->
+      <div class="divider"><div class="divider-line"></div><div class="divider-text">or copy a pitch email</div><div class="divider-line"></div></div>
+
+      <!-- Pitch email -->
+      <div style="font-size:11px;font-weight:600;color:#6b7280;margin-bottom:8px;">📧 Pre-written email — just edit & send</div>
+      <div class="pitch-box">
+        <div class="pitch-text" id="pitch-text">${escHtml(pitchTemplate)}</div>
+        <button class="copy-btn" onclick="copyPitch()">Copy</button>
+      </div>
+
+      <!-- Direct link copy -->
+      <div class="divider"><div class="divider-line"></div><div class="divider-text">or just copy the link</div><div class="divider-line"></div></div>
+      <div class="link-copy-row">
+        <div class="link-display">${escHtml(url)}</div>
+        <button class="link-copy-btn" onclick="copyLink()">📋 Copy link</button>
+      </div>
+    </div>`;
+}
+
+function renderBookCall(board) {
+  if (!board.booking_url) return '';
+  return `
+    <div class="book-cta" id="book-cta" style="display:none;">
+      <div style="font-size:24px;margin-bottom:8px">📅</div>
+      <div style="font-weight:700;font-size:16px;margin-bottom:4px">Want to bring the whole team?</div>
+      <div style="color:#9ca3af;font-size:13px;">Book a 30-minute group demo — we'll walk through everything live.</div>
+      <button class="book-btn" onclick="window.open('${escHtml(board.booking_url)}','_blank')">Book a team call →</button>
     </div>`;
 }
 
@@ -173,9 +306,9 @@ function renderQA(board, recipient) {
       <div id="qa-list"></div>
       <div class="qa-form" id="qa-form">
         <textarea id="qa-text" placeholder="Ask anything about the demo, pricing, integrations…"></textarea>
-        <input id="qa-name" type="text" placeholder="Your name (optional)" style="width:100%;padding:8px 12px;border-radius:8px;border:1px solid #1c1c2e;background:#0d0d1a;color:#f0f0ff;font-size:13px;margin-bottom:8px;"/>
-        <input id="qa-email" type="email" placeholder="Your email (so we can reply)" style="width:100%;padding:8px 12px;border-radius:8px;border:1px solid #1c1c2e;background:#0d0d1a;color:#f0f0ff;font-size:13px;margin-bottom:8px;"/>
-        <button class="qa-submit" onclick="submitQuestion()">Send Question →</button>
+        <input id="qa-name" type="text" placeholder="Your name (optional)" style="width:100%;padding:8px 12px;border-radius:8px;border:1px solid #1c1c2e;background:#0d0d1a;color:#f0f0ff;font-size:13px;margin-top:8px;"/>
+        <input id="qa-email" type="email" placeholder="Your email (so we can reply)" style="width:100%;padding:8px 12px;border-radius:8px;border:1px solid #1c1c2e;background:#0d0d1a;color:#f0f0ff;font-size:13px;margin-top:8px;"/>
+        <button class="qa-submit" onclick="submitQuestion()" style="margin-top:10px;">Send Question →</button>
       </div>
       <div id="qa-thanks" style="display:none;color:#10b981;font-size:13px;padding:12px 0;">✅ Question sent! We'll reply to your email shortly.</div>
     </div>`;
@@ -195,11 +328,10 @@ function renderError(msg) {
 }
 
 // ── Video playback ──
-function playVideo(id, url) {
+function playVideo(id) {
   document.getElementById(`vthumb-${id}`).style.display = 'none';
   document.getElementById(`vplayer-${id}`).style.display = 'block';
-  const vid = document.getElementById(`vid-${id}`);
-  vid.play();
+  document.getElementById(`vid-${id}`).play();
 }
 
 function seekVideo(id, time) {
@@ -211,92 +343,196 @@ function seekVideo(id, time) {
   document.getElementById(`vplayer-${id}`).style.display = 'block';
 }
 
-function attachVideoEvents(v, i, board) {
+function attachVideoEvents(v, i, board, allVideos) {
   const vid = document.getElementById(`vid-${v.id}`);
   if (!vid) return;
 
-  // Watch duration tracking
   let watchStart = null;
   let totalWatched = 0;
   vid.addEventListener('play', () => { watchStart = Date.now(); });
   vid.addEventListener('pause', () => {
-    if (watchStart) { totalWatched += (Date.now() - watchStart) / 1000; watchStart = null; }
+    if (watchStart) { totalWatched += (Date.now()-watchStart)/1000; watchStart = null; }
+    // After 15 seconds of watching, show share panel
+    if (totalWatched > 60) revealSharePanel(allVideos);
   });
 
-  // Show pricing CTA when important video ends
   vid.addEventListener('ended', () => {
-    if (watchStart) { totalWatched += (Date.now() - watchStart) / 1000; watchStart = null; }
+    if (watchStart) { totalWatched += (Date.now()-watchStart)/1000; watchStart = null; }
+
     // Report watch time
     fetch(`/api/share/${token}/watch`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({ videoId: v.id, seconds: Math.round(totalWatched) })
-    }).catch(() => {});
+    }).catch(()=>{});
 
+    // Mark checklist item done
+    watchedVideos.add(v.id);
+    const dot = document.getElementById(`cd-${v.id}`);
+    if (dot) dot.className = 'check-dot done';
+
+    // Show pricing CTA if key video
     if (v.important) {
       const cta = document.getElementById('pricing-cta');
-      if (cta) { cta.style.display = 'block'; cta.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+      if (cta) { cta.style.display = 'block'; cta.scrollIntoView({behavior:'smooth',block:'center'}); }
     }
+
+    // After any video ends, show share panel + book call
+    revealSharePanel(allVideos);
+    const book = document.getElementById('book-cta');
+    if (book) book.style.display = 'block';
   });
+}
+
+// ── Share panel ──
+let shareRevealed = false;
+function revealSharePanel(videos) {
+  if (shareRevealed) return;
+  shareRevealed = true;
+  const panel = document.getElementById('share-panel');
+  if (!panel) return;
+  panel.style.display = 'block';
+  panel.style.opacity = '0';
+  panel.style.transform = 'translateY(20px)';
+  panel.style.transition = 'opacity .4s ease, transform .4s ease';
+  setTimeout(() => {
+    panel.style.opacity = '1';
+    panel.style.transform = 'translateY(0)';
+  }, 50);
+
+  // Update pitch email with actual link
+  updatePitchEmail(videos);
+}
+
+// Auto-reveal share panel after 60 seconds regardless
+setTimeout(() => {
+  if (boardData) revealSharePanel(boardData.videos || []);
+}, 60000);
+
+function selectRole(role, el) {
+  selectedRole = role;
+  document.querySelectorAll('.role-btn').forEach(b => b.classList.remove('active'));
+  el.classList.add('active');
+
+  // Update pitch template based on role
+  if (boardData) updatePitchEmail(boardData.videos || []);
+}
+
+function updatePitchEmail(videos) {
+  const board = boardData?.board;
+  if (!board) return;
+  const url = window.location.href;
+  const orgName = board.prospect_org || 'our company';
+  const boardTitle = board.title || 'this demo';
+  const watchedTitles = videos.filter(v => watchedVideos.has(v.id)).map(v => v.title);
+
+  const roleContext = {
+    boss: `I think it could save us serious time on [specific pain] and the ROI looks strong.`,
+    it: `I've reviewed the security setup and it looks solid. Worth a quick eval.`,
+    finance: `I ran some rough numbers — the ROI case is there. Worth a look before we finalize the budget.`,
+    colleague: `Would love a second opinion before I bring it to leadership.`,
+    '': `Thought you should see this before we decide anything.`
+  };
+
+  const watched = watchedTitles.length > 0 ? `\nI already watched "${watchedTitles[0]}" — it's the most relevant part for us.` : '';
+
+  const pitch = `Hey [Name],
+
+I've been looking at ${boardTitle} — wanted to get your eyes on it.${watched}
+
+${roleContext[selectedRole] || roleContext['']}
+
+They put together a custom demo for ${orgName}. Takes about 10 minutes to watch:
+${url}
+
+Happy to chat after you've had a chance to look.
+
+[Your name]`;
+
+  const el = document.getElementById('pitch-text');
+  if (el) el.textContent = pitch;
+}
+
+function copyPitch() {
+  const text = document.getElementById('pitch-text')?.textContent;
+  if (text) {
+    navigator.clipboard.writeText(text).then(() => showToast('Pitch email copied!'));
+  }
+}
+
+function copyLink() {
+  navigator.clipboard.writeText(window.location.href).then(() => showToast('Link copied!'));
+}
+
+async function sendForward() {
+  const email = document.getElementById('forward-email')?.value.trim();
+  const note = document.getElementById('forward-note')?.value.trim();
+  if (!email) { document.getElementById('forward-email').style.borderColor='#ef4444'; return; }
+
+  const btn = document.getElementById('share-send-btn');
+  btn.disabled = true;
+  btn.textContent = 'Sending…';
+
+  await fetch(`/api/share/${token}/forward`, {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ email, role: selectedRole, note })
+  }).catch(() => {});
+
+  document.getElementById('forward-email').style.display = 'none';
+  document.getElementById('forward-note').style.display = 'none';
+  btn.style.display = 'none';
+  document.getElementById('share-success').style.display = 'block';
 }
 
 // ── MAP ──
 async function loadMAP(boardId) {
-  const data = await fetch(`/api/boards/${boardId}/map`).then(r => r.json()).catch(() => []);
+  const data = await fetch(`/api/boards/${boardId}/map`).then(r=>r.json()).catch(()=>[]);
   const container = document.getElementById('map-items');
   const progress = document.getElementById('map-progress');
   if (!container) return;
-  if (!data.length) {
-    container.innerHTML = '<div style="color:#6b7280;font-size:13px">No action items yet — your rep will add next steps here.</div>';
-    return;
-  }
-  const done = data.filter(i => i.done).length;
+  if (!data.length) { container.innerHTML = '<div style="color:#6b7280;font-size:13px">Your rep will add shared next steps here.</div>'; return; }
+  const done = data.filter(i=>i.done).length;
   if (progress) progress.textContent = `${done}/${data.length} complete`;
-  container.innerHTML = data.map(item => `
+  container.innerHTML = data.map(item=>`
     <div class="map-item">
-      <div class="map-check ${item.done ? 'done' : ''}" onclick="toggleMAP('${item.id}', ${!item.done}, '${boardId}', this)">
-        ${item.done ? '<svg width="12" height="12" viewBox="0 0 12 12"><polyline points="2,6 5,9 10,3" stroke="#fff" stroke-width="2" fill="none"/></svg>' : ''}
+      <div class="map-check ${item.done?'done':''}" onclick="toggleMAP('${item.id}',${!item.done},'${boardId}',this)">
+        ${item.done?'<svg width="12" height="12" viewBox="0 0 12 12"><polyline points="2,6 5,9 10,3" stroke="#fff" stroke-width="2" fill="none"/></svg>':''}
       </div>
-      <div style="font-size:13px;color:${item.done ? '#6b7280' : '#f0f0ff'};text-decoration:${item.done ? 'line-through' : 'none'}">${escHtml(item.title)}</div>
-      ${item.due_date ? `<div style="font-size:11px;color:#6b7280;margin-left:auto">${new Date(item.due_date).toLocaleDateString()}</div>` : ''}
+      <div style="font-size:13px;color:${item.done?'#6b7280':'#f0f0ff'};text-decoration:${item.done?'line-through':'none'}">${escHtml(item.title)}</div>
+      ${item.due_date?`<div style="font-size:11px;color:#6b7280;margin-left:auto">${new Date(item.due_date).toLocaleDateString()}</div>`:''}
     </div>`).join('');
 }
 
 async function toggleMAP(id, done, boardId, el) {
-  el.className = `map-check ${done ? 'done' : ''}`;
+  el.className = `map-check ${done?'done':''}`;
   el.innerHTML = done ? '<svg width="12" height="12" viewBox="0 0 12 12"><polyline points="2,6 5,9 10,3" stroke="#fff" stroke-width="2" fill="none"/></svg>' : '';
-  await fetch(`/api/boards/${boardId}/map/${id}`, {
-    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ done })
-  }).catch(() => {});
+  await fetch(`/api/boards/${boardId}/map/${id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({done})}).catch(()=>{});
 }
 
 // ── Q&A ──
 async function loadQA(boardId) {
-  const data = await fetch(`/api/boards/${boardId}/qa`).then(r => r.json()).catch(() => []);
+  const data = await fetch(`/api/boards/${boardId}/qa`).then(r=>r.json()).catch(()=>[]);
   const container = document.getElementById('qa-list');
   if (!container || !data.length) return;
-  container.innerHTML = data.map(q => `
+  container.innerHTML = data.map(q=>`
     <div class="qa-question">
-      <div style="font-size:11px;color:#6b7280;margin-bottom:6px">${escHtml(q.asker_name || 'You')} asked</div>
+      <div style="font-size:11px;color:#6b7280;margin-bottom:6px">${escHtml(q.asker_name||'You')} asked</div>
       <div style="font-size:13px">${escHtml(q.question)}</div>
-      ${q.answer ? `<div class="qa-answer"><div style="font-size:10px;color:#10b981;margin-bottom:4px">Reply</div><div style="font-size:13px">${escHtml(q.answer)}</div></div>` : '<div style="font-size:11px;color:#6b7280;margin-top:8px">⏳ Awaiting reply…</div>'}
+      ${q.answer?`<div class="qa-answer"><div style="font-size:10px;color:#10b981;margin-bottom:4px">Reply</div><div style="font-size:13px">${escHtml(q.answer)}</div></div>`:'<div style="font-size:11px;color:#6b7280;margin-top:8px">⏳ Awaiting reply…</div>'}
     </div>`).join('');
 }
 
 async function submitQuestion() {
-  const question = document.getElementById('qa-text').value.trim();
-  const askerName = document.getElementById('qa-name').value.trim();
-  const askerEmail = document.getElementById('qa-email').value.trim();
+  const question = document.getElementById('qa-text')?.value.trim();
+  const askerName = document.getElementById('qa-name')?.value.trim();
+  const askerEmail = document.getElementById('qa-email')?.value.trim();
   if (!question) return;
-  await fetch(`/api/share/${token}/qa`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ question, askerName, askerEmail })
-  }).catch(() => {});
+  await fetch(`/api/share/${token}/qa`,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({question,askerName,askerEmail})}).catch(()=>{});
   document.getElementById('qa-form').style.display = 'none';
   document.getElementById('qa-thanks').style.display = 'block';
 }
 
-// ── Pricing Modal ──
+// ── Pricing modal ──
 function openPricingModal() {
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay';
@@ -306,7 +542,7 @@ function openPricingModal() {
       <h3>💰 Request Pricing</h3>
       <p>We'll send you a personalized quote right away.</p>
       <input id="p-name" type="text" placeholder="Your name"/>
-      <input id="p-email" type="email" placeholder="Your email *" required/>
+      <input id="p-email" type="email" placeholder="Your email *"/>
       <textarea id="p-msg" placeholder="Anything specific you'd like to know? (optional)"></textarea>
       <button class="btn-primary" onclick="submitPricing()">Send Pricing Request →</button>
       <button class="btn-secondary" onclick="document.getElementById('pricing-overlay').remove()">Maybe later</button>
@@ -319,22 +555,25 @@ async function submitPricing() {
   const email = document.getElementById('p-email').value.trim();
   const message = document.getElementById('p-msg').value.trim();
   if (!email) { alert('Please enter your email'); return; }
-  await fetch(`/api/share/${token}/pricing-request`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ askerName: name, askerEmail: email, message })
-  }).catch(() => {});
+  await fetch(`/api/share/${token}/pricing-request`,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({askerName:name,askerEmail:email,message})}).catch(()=>{});
   document.getElementById('pricing-overlay').innerHTML = `
     <div class="modal" style="text-align:center">
       <div style="font-size:40px;margin-bottom:12px">✅</div>
       <h3>Pricing request sent!</h3>
-      <p>We'll be in touch shortly with a personalized quote.</p>
+      <p>We'll be in touch shortly.</p>
       <button class="btn-secondary" style="margin-top:16px" onclick="document.getElementById('pricing-overlay').remove()">Close</button>
     </div>`;
 }
 
 // ── Utils ──
-function escHtml(str) { return String(str||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
-function fmtDur(s) { return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`; }
+function escHtml(str){return String(str||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function fmtDur(s){return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;}
+function safeJSON(str,def){try{return JSON.parse(str||'null')||def;}catch{return def;}}
+function showToast(msg){
+  const t=document.createElement('div');t.className='toast';t.textContent=msg;
+  document.body.appendChild(t);setTimeout(()=>{t.style.opacity='0';setTimeout(()=>t.remove(),300);},2200);
+}
 
 loadBoard();
 </script>
