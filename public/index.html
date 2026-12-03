@@ -475,7 +475,7 @@ function BoardModal({boardId,onClose}){
 
         {/* Tabs */}
         <div style={{display:'flex',borderBottom:`1px solid ${C.border}`,flexShrink:0}}>
-          {[['overview','📊 Overview'],['recipients','👤 Recipients'],['videos','🎬 Videos'],['timeline','⏱ Timeline']].map(([t,l])=>(
+          {[['overview','📊 Overview'],['recipients','👤 Recipients'],['videos','🎬 Videos'],['timeline','⏱ Timeline'],['sharing','🔗 Sharing']].map(([t,l])=>(
             <button key={t} onClick={()=>setMTab(t)} style={{padding:'10px 16px',border:'none',cursor:'pointer',fontSize:11,fontWeight:600,background:mTab===t?`${accent}18`:'transparent',color:mTab===t?accent:C.muted,borderBottom:`2px solid ${mTab===t?accent:'transparent'}`}}>{l}</button>
           ))}
           <div style={{marginLeft:'auto',padding:'8px 16px',display:'flex',gap:7}}>
@@ -692,6 +692,42 @@ function BoardModal({boardId,onClose}){
                   </div>
                 );
               })}
+            </div>
+          )}
+        </div>
+          {/* ── SHARING / FORWARDING ── */}
+          {mTab==='sharing'&&(
+            <div>
+              <div style={{fontSize:11,color:C.muted,marginBottom:16}}>Every time your prospect forwarded this demo internally. Each forward is a buying signal.</div>
+              {forwards.length===0?(
+                <div style={{textAlign:'center',padding:'40px 0',color:C.muted}}>
+                  <div style={{fontSize:36,marginBottom:10}}>🔗</div>
+                  <div style={{fontSize:13,fontWeight:600,color:C.text}}>No internal shares yet</div>
+                  <div style={{fontSize:11,marginTop:4}}>When your prospect forwards this demo, it shows up here.</div>
+                </div>
+              ):(
+                <div>
+                  <div style={{background:`${C.accent}12`,border:`1px solid ${C.accent}44`,borderRadius:10,padding:'12px 16px',marginBottom:16,fontSize:12,color:C.text}}>
+                    🏆 This demo has been shared internally {forwards.length} time{forwards.length!==1?'s':''} — strong buying signal.
+                  </div>
+                  {forwards.map((f,i)=>(
+                    <div key={i} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:'14px 16px',marginBottom:10,display:'flex',alignItems:'flex-start',gap:12}}>
+                      <div style={{width:36,height:36,borderRadius:'50%',background:`${C.accent}22`,border:`1px solid ${C.accent}44`,display:'flex',alignItems:'center',justifyContent:'center',fontSize:16,flexShrink:0}}>
+                        {({boss:'👔',it:'💻',finance:'💰',colleague:'👥'})[f.role]||'🔗'}
+                      </div>
+                      <div style={{flex:1,minWidth:0}}>
+                        <div style={{fontSize:12,fontWeight:600,color:C.text}}>
+                          Forwarded to <span style={{color:C.accent}}>{f.forwarded_to_email}</span>
+                          {f.role&&<span style={{marginLeft:6,fontSize:10,background:`${C.accent}18`,border:`1px solid ${C.accent}33`,borderRadius:20,padding:'2px 8px',color:C.accent,fontWeight:600}}>{{boss:'My Boss',it:'IT / Security',finance:'Finance',colleague:'Colleague'}[f.role]||f.role}</span>}
+                        </div>
+                        {f.note&&<div style={{fontSize:11,color:C.muted,marginTop:4,fontStyle:'italic'}}>"{f.note}"</div>}
+                        <div style={{fontSize:10,color:C.muted,marginTop:4}}>{new Date(f.created_at).toLocaleDateString('en-US',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}</div>
+                        {f.viewed_at?<div style={{fontSize:10,color:C.green,marginTop:2}}>✓ Viewed</div>:<div style={{fontSize:10,color:C.amber,marginTop:2}}>⏳ Not yet viewed</div>}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1295,9 +1331,10 @@ function DealCoachTab({boardId,summary,sessions,stakeholders}){
 function DemoDetail({data}){
   const{board,videoAnalytics,timeline,summary}=data;
   const[detailTab,setDetailTab]=useState('overview');
-  const[momentum,setMomentum]=useState(null);
+  const[momentum,setMomentum]=useState(null);const[forwards,setForwards]=useState([]);
   useEffect(()=>{
     api(`/boards/${board.id}/momentum`).then(d=>{if(Array.isArray(d))setMomentum(d);}).catch(()=>{});
+    api(`/boards/${board.id}/forwards`).then(d=>{if(Array.isArray(d))setForwards(d);}).catch(()=>{});
   },[board.id]);
   const score=engagementScore(summary,data.sessions);
   const scoreColor=score>=70?C.green:score>=40?C.amber:'#EF4444';
