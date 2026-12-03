@@ -767,19 +767,23 @@ function EditBoardModal({boardId,onClose,onSaved,toast}){
   const[videoFilter,setVideoFilter]=useState('all');
   const[aiLoading,setAiLoading]=useState(false);
   const[loadedVidCount,setLoadedVidCount]=useState(0);const[diag,setDiag]=useState('');
+  const[tours,setTours]=useState([]);const[tourId,setTourId]=useState('');
 
   useEffect(()=>{
     Promise.all([
       api(`/boards/${boardId}`).catch(e=>({error:e.message})),
       api('/videos').catch(()=>[]),
-    ]).then(([d,vids])=>{
+      api('/tours').catch(()=>[]),
+    ]).then(([d,vids,trs])=>{
       setAllVideos(Array.isArray(vids)?vids:[]);
+      setTours(Array.isArray(trs)?trs:[]);
       if(!d||d.error||!d.board){setErr((d&&d.error)||'Could not load this board');setLoading(false);return;}
       const b=d.board;
       setTitle(b.title||'');setProspect(b.prospect_org||'');
       setIntro(b.personalized_intro||'');setColor(b.prospect_color||'#6C63FF');
       setBookingUrl(b.booking_url||'');
       setExpiresAt(b.expires_at?String(b.expires_at).slice(0,10):'');
+      setTourId(b.tour_id||'');
       setSelVids((d.videos||[]).map(v=>v.id));
       setLoadedVidCount((d.videos||[]).length);
       setLoading(false);
@@ -797,7 +801,7 @@ function EditBoardModal({boardId,onClose,onSaved,toast}){
       d=await api(`/boards/${boardId}`,{method:'PATCH',body:JSON.stringify({
         title:title.trim(),prospectOrg:prospect.trim(),prospectColor:color,
         personalizedIntro:intro,expiresAt:expiresAt||null,videoIds:selVids,
-        bookingUrl:bookingUrl.trim()||null,
+        bookingUrl:bookingUrl.trim()||null,tourId:tourId||null,
       })});
     }catch(e){d={error:e.message};}
     setSaving(false);
@@ -858,6 +862,23 @@ function EditBoardModal({boardId,onClose,onSaved,toast}){
             <input type="date" value={expiresAt} onChange={e=>setExpiresAt(e.target.value)} style={inp}/></div>
           <div><label style={lbl}>📅 Booking Link (optional)</label>
             <input value={bookingUrl} onChange={e=>setBookingUrl(e.target.value)} placeholder="https://calendly.com/…" style={inp}/></div>
+        </div>
+
+        <div style={{marginBottom:14}}>
+          <label style={lbl}>🗺 Interactive Demo Tour (optional)</label>
+          {tours.length===0?(
+            <div style={{border:`1px dashed ${C.border}`,borderRadius:8,padding:'11px 13px',color:C.muted,fontSize:11}}>
+              No tours yet — build one in the <strong style={{color:C.text}}>Tours</strong> tab, then attach it here.
+            </div>
+          ):(
+            <select value={tourId} onChange={e=>setTourId(e.target.value)} style={{...inp,cursor:'pointer'}}>
+              <option value="">— No tour —</option>
+              {tours.map(t=>(
+                <option key={t.id} value={t.id}>{t.title} ({t.step_count||0} steps)</option>
+              ))}
+            </select>
+          )}
+          <div style={{fontSize:10,color:C.muted,marginTop:4}}>The prospect can click through this alongside the videos.</div>
         </div>
 
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
