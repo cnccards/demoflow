@@ -716,7 +716,10 @@ function BoardModal({boardId,onClose,toast}){
             </div>
           )}
 
-          {mTab==='committee'&&<CoveragePanel boardId={boardId}/>}
+          {mTab==='committee'&&(<div>
+            <div style={{marginBottom:14}}><DomainLockPanel boardId={boardId} toast={say}/></div>
+            <CoveragePanel boardId={boardId}/>
+          </div>)}
 
           {mTab==='plan'&&<PartnerPlanPanel boardId={boardId}/>}
 
@@ -2579,6 +2582,88 @@ function AdminPanel({toast}){
         Administrators: {(d.admins||[]).join(', ')}. Change this with the <code style={{color:C.text}}>SUPER_ADMINS</code> environment
         variable in Render — a comma-separated list of emails. Administrators skip the approval queue themselves.
       </div>
+    </div>
+  );
+}
+
+// ── DOMAIN LOCK (rep side) ──
+function DomainLockPanel({boardId,toast}){
+  const say=toast||(m=>alert(m));
+  const[d,setD]=useState(null);const[err,setErr]=useState('');
+  const[extra,setExtra]=useState('');const[busy,setBusy]=useState(false);
+
+  const load=()=>api(`/boards/${boardId}/domain-lock`).then(r=>{
+    if(r&&r.error)setErr(r.error);else{setD(r);setErr('');}
+  }).catch(e=>setErr(e.message));
+  useEffect(()=>{load();},[boardId]);
+
+  const save=async(patch)=>{
+    setBusy(true);
+    try{const r=await api(`/boards/${boardId}/domain-lock`,{method:'PATCH',body:JSON.stringify(patch)});
+      if(r&&r.error)say('⚠️ '+r.error);else setD(r);}
+    catch(e){say('⚠️ '+e.message);}
+    setBusy(false);
+  };
+  const addDomain=()=>{
+    const v=extra.toLowerCase().replace(/^@/,'').trim();
+    if(!v)return;
+    if(!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(v))return say('⚠️ That does not look like a domain');
+    const next=[...new Set([...(d.extra||[]),v])];
+    setExtra('');save({allowedDomains:next});
+  };
+  const removeDomain=v=>save({allowedDomains:(d.extra||[]).filter(x=>x!==v)});
+
+  if(err)return<div style={{color:C.muted,fontSize:12,padding:14}}>{err}</div>;
+  if(!d)return<div style={{color:C.muted,fontSize:12,padding:14}}>Loading…</div>;
+
+  const on=!!d.on;
+  return(
+    <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:16}}>
+      <div style={{display:'flex',alignItems:'flex-start',gap:14,marginBottom:on?14:0}}>
+        <div style={{flex:1,minWidth:0}}>
+          <div style={{fontSize:12.5,fontWeight:700,color:C.text,marginBottom:3}}>Keep this demo inside the company</div>
+          <div style={{fontSize:11,color:C.muted,lineHeight:1.6}}>
+            {on
+              ? <>Only <b style={{color:C.text}}>{(d.allowed||[]).map(x=>'@'+x).join(' or ')}</b> addresses can be forwarded to or identify themselves. Subdomains count; lookalikes do not.</>
+              : <>Anyone with the link can open it{d.reason?` — ${d.reason}`:''}.</>}
+          </div>
+        </div>
+        <div onClick={()=>!busy&&save({on:!on})}
+          style={{width:40,height:22,borderRadius:20,flexShrink:0,cursor:busy?'default':'pointer',
+            background:on?C.green:C.border,position:'relative',transition:'background .18s',opacity:busy?.6:1}}>
+          <div style={{position:'absolute',top:2,left:on?20:2,width:18,height:18,borderRadius:'50%',
+            background:'#fff',transition:'left .18s'}}/>
+        </div>
+      </div>
+
+      {on&&(
+        <div style={{borderTop:`1px solid ${C.border}`,paddingTop:13}}>
+          <div style={{fontSize:9.5,color:C.muted,textTransform:'uppercase',letterSpacing:'.06em',marginBottom:7}}>
+            Allowed domains
+          </div>
+          <div style={{display:'flex',gap:7,flexWrap:'wrap',marginBottom:10}}>
+            {d.anchor?<Tag color={C.accent}>@{d.anchor} · from the recipient</Tag>:null}
+            {(d.extra||[]).map(x=>(
+              <span key={x} style={{display:'inline-flex',alignItems:'center',gap:6,fontSize:10,
+                background:`${C.muted}20`,color:C.text,borderRadius:20,padding:'3px 9px'}}>
+                @{x}
+                <button onClick={()=>removeDomain(x)}
+                  style={{background:'none',border:'none',color:C.muted,cursor:'pointer',fontSize:11,padding:0}}>✕</button>
+              </span>))}
+          </div>
+          <div style={{display:'flex',gap:7}}>
+            <input value={extra} onChange={e=>setExtra(e.target.value)}
+              onKeyDown={e=>{if(e.key==='Enter')addDomain();}}
+              placeholder="Add another — e.g. gong.com, or their law firm"
+              style={{flex:1,background:C.bg,border:`1px solid ${C.border}`,borderRadius:7,
+                padding:'7px 11px',color:C.text,fontSize:11.5,outline:'none'}}/>
+            <Btn color={C.accent} onClick={addDomain} style={{fontSize:11,padding:'6px 13px'}}>Add</Btn>
+          </div>
+          <div style={{fontSize:10,color:C.muted,marginTop:9,lineHeight:1.6}}>
+            Outside counsel, a parent company or a consultant all need adding here — otherwise their
+            forward is refused and you'll see it logged as a blocked share.
+          </div>
+        </div>)}
     </div>
   );
 }
