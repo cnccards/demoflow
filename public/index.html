@@ -496,7 +496,7 @@ function BoardModal({boardId,onClose,toast}){
 
         {/* Tabs */}
         <div style={{display:'flex',borderBottom:`1px solid ${C.border}`,flexShrink:0}}>
-          {[['overview','📊 Overview'],['plan','🤝 Partner Plan'],['consensus','🗳 Consensus'],['recipients','👤 Recipients'],['videos','🎬 Videos'],['timeline','⏱ Timeline'],['sharing','🔗 Sharing']].map(([t,l])=>(
+          {[['overview','📊 Overview'],['committee','🫂 Committee'],['plan','🤝 Partner Plan'],['consensus','🗳 Consensus'],['recipients','👤 Recipients'],['videos','🎬 Videos'],['timeline','⏱ Timeline'],['sharing','🔗 Sharing']].map(([t,l])=>(
             <button key={t} onClick={()=>setMTab(t)} style={{padding:'10px 16px',border:'none',cursor:'pointer',fontSize:11,fontWeight:600,background:mTab===t?`${accent}18`:'transparent',color:mTab===t?accent:C.muted,borderBottom:`2px solid ${mTab===t?accent:'transparent'}`}}>{l}</button>
           ))}
           <div style={{marginLeft:'auto',padding:'8px 16px',display:'flex',gap:7}}>
@@ -715,6 +715,8 @@ function BoardModal({boardId,onClose,toast}){
               })}
             </div>
           )}
+
+          {mTab==='committee'&&<CoveragePanel boardId={boardId}/>}
 
           {mTab==='plan'&&<PartnerPlanPanel boardId={boardId}/>}
 
@@ -1118,6 +1120,7 @@ function DealWorkspace({dealId,onBack,toast}){
   const[wTab,setWTab]=useState('work');const[note,setNote]=useState('');
   const[saving,setSaving]=useState(false);const[syncing,setSyncing]=useState(false);
   const[attach,setAttach]=useState(false);const[boards,setBoards]=useState([]);
+  const[followup,setFollowup]=useState(false);
 
   const load=()=>api(`/deals/${dealId}`).then(r=>{
     if(r&&r.error)setErr(r.error);else{setD(r);setErr('');}
@@ -1188,6 +1191,7 @@ function DealWorkspace({dealId,onBack,toast}){
             style={{background:'none',border:'none',color:C.text,fontSize:17,fontWeight:700,outline:'none',width:'100%'}}/>
         </div>
         {d.pendingSync>0&&<Tag color={C.amber}>{d.pendingSync} to sync</Tag>}
+        <Btn color={C.accent} onClick={()=>setFollowup(true)} style={{fontSize:11,padding:'6px 12px'}}>✍ Draft follow-up</Btn>
         <Btn color={C.border} variant="ghost" onClick={sync} disabled={syncing} style={{fontSize:11,padding:'6px 12px'}}>
           {syncing?'Syncing…':'⟳ Sync to CRM'}
         </Btn>
@@ -1229,7 +1233,7 @@ function DealWorkspace({dealId,onBack,toast}){
       </div>
 
       <div style={{display:'flex',gap:5,marginBottom:14,borderBottom:`1px solid ${C.border}`}}>
-        {[['work','📝 Notes'],['journey','🎬 Demo journey'],['plan','🤝 Partner Plan']].map(([id,label])=>(
+        {[['work','📝 Notes'],['committee','🫂 Committee'],['journey','🎬 Demo journey'],['plan','🤝 Partner Plan'],['roi','🧮 ROI'],['case','📄 Business case']].map(([id,label])=>(
           <div key={id} onClick={()=>setWTab(id)}
             style={{padding:'8px 13px',fontSize:12,fontWeight:600,cursor:'pointer',
               color:wTab===id?C.text:C.muted,borderBottom:`2px solid ${wTab===id?C.accent:'transparent'}`,marginBottom:-1}}>{label}</div>))}
@@ -1299,7 +1303,15 @@ function DealWorkspace({dealId,onBack,toast}){
             </div>))}
         </div>)}
 
+      {wTab==='committee'&&<CoveragePanel dealId={dealId}/>}
+
       {wTab==='plan'&&<PartnerPlanPanel dealId={dealId}/>}
+
+      {wTab==='roi'&&<RoiPanel dealId={dealId} toast={say}/>}
+
+      {wTab==='case'&&<CasePanel dealId={dealId} toast={say}/>}
+
+      {followup&&<FollowupModal dealId={dealId} toast={say} onClose={()=>setFollowup(false)}/>}
     </div>
   );
 }
@@ -1478,6 +1490,785 @@ function CRMPanel({toast}){
               </div>
             </div>))}
         </div>)}
+    </div>
+  );
+}
+
+// ── 1. DEAL INSPECTION: forecast from behaviour, not opinion ──
+const HEALTH={healthy:{label:'Healthy',color:'#22c55e'},watch:{label:'Watch',color:'#f59e0b'},
+  at_risk:{label:'At risk',color:'#f97316'},critical:{label:'Critical',color:'#ef4444'}};
+const SEV={high:'#ef4444',medium:'#f59e0b',low:'#6B7280'};
+
+function InspectionPanel({toast}){
+  const say=toast||(m=>alert(m));
+  const[d,setD]=useState(null);const[err,setErr]=useState('');
+  const[filter,setFilter]=useState('all');const[open,setOpen]=useState(null);
+  const[shown,setShown]=useState(null);   // which flag is expanded: "dealId:flagKey"
+
+  const load=()=>api('/pipeline').then(r=>{
+    if(r&&r.error)setErr(r.error);else{setD(r);setErr('');}
+  }).catch(e=>setErr(e.message));
+  useEffect(()=>{load();},[]);
+
+  if(err)return<div style={{color:C.muted,fontSize:12,padding:20}}>{err}</div>;
+  if(!d)return<div style={{color:C.muted,fontSize:12,padding:20}}>Reading the pipeline…</div>;
+  if(open)return <DealWorkspace dealId={open} toast={say} onBack={()=>{setOpen(null);load();}}/>;
+
+  const FILTERS=[['all','All open'],['risk','At risk'],['single','Single-threaded'],
+    ['econ','No economic buyer'],['event','No compelling event']];
+  const match=r=>filter==='all'?true
+    :filter==='risk'?(r.health==='at_risk'||r.health==='critical')
+    :filter==='single'?r.flags.some(f=>f.key==='single_threaded'||f.key==='no_engagement')
+    :filter==='econ'?r.flags.some(f=>f.key==='no_economic_buyer')
+    :r.flags.some(f=>f.key==='no_compelling_event');
+  const rows=d.deals.filter(match);
+  const s=d.summary;
+  const Stat=({label,value,sub,color})=>(
+    <div style={{flex:1,minWidth:130,background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:'13px 15px'}}>
+      <div style={{fontSize:9.5,color:C.muted,textTransform:'uppercase',letterSpacing:'.06em',marginBottom:5}}>{label}</div>
+      <div style={{fontSize:21,fontWeight:800,color:color||C.text,lineHeight:1}}>{value}</div>
+      {sub?<div style={{fontSize:10.5,color:C.muted,marginTop:4}}>{sub}</div>:null}
+    </div>);
+
+  return(
+    <div>
+      <div style={{fontSize:12,color:C.muted,lineHeight:1.65,marginBottom:14,maxWidth:620}}>
+        Every flag below is something the buying side did or didn't do — not a rep's read on the deal.
+        Click one to see the evidence behind it.
+      </div>
+
+      <div style={{display:'flex',gap:10,flexWrap:'wrap',marginBottom:16}}>
+        <Stat label="Open pipeline" value={money(s.value)||'—'} sub={`${s.deals} deal${s.deals===1?'':'s'}`}/>
+        <Stat label="At risk" value={money(s.atRiskValue)||'—'} sub={`${s.atRisk} deal${s.atRisk===1?'':'s'}`} color={s.atRisk?'#f97316':C.text}/>
+        <Stat label="Single-threaded" value={s.singleThreaded} sub="fewer than 3 engaged" color={s.singleThreaded?'#ef4444':C.text}/>
+        <Stat label="No economic buyer" value={s.noEconomicBuyer} sub="nobody with budget" color={s.noEconomicBuyer?'#ef4444':C.text}/>
+        <Stat label="No compelling event" value={s.noCompellingEvent} sub="no agreed date" color={s.noCompellingEvent?'#f59e0b':C.text}/>
+      </div>
+
+      <div style={{display:'flex',gap:6,marginBottom:14,flexWrap:'wrap'}}>
+        {FILTERS.map(([id,label])=>(
+          <div key={id} onClick={()=>setFilter(id)}
+            style={{fontSize:11,fontWeight:600,padding:'5px 11px',borderRadius:20,cursor:'pointer',
+              border:`1px solid ${filter===id?C.accent:C.border}`,
+              background:filter===id?`${C.accent}22`:'transparent',color:filter===id?C.accent:C.muted}}>{label}</div>))}
+      </div>
+
+      {!rows.length&&(
+        <div style={{textAlign:'center',padding:'44px 20px',color:C.muted}}>
+          <div style={{fontSize:30,marginBottom:9}}>{d.deals.length?'✓':'🧭'}</div>
+          <div style={{fontSize:12.5,color:C.text,fontWeight:600}}>
+            {d.deals.length?'Nothing matches that filter':'No open deals yet'}</div>
+          {!d.deals.length&&<div style={{fontSize:11,marginTop:5}}>Create a deal and attach your demos to it.</div>}
+        </div>)}
+
+      <div style={{display:'grid',gap:9}}>
+        {rows.map(r=>{
+          const h=HEALTH[r.health]||HEALTH.healthy;
+          return(
+            <div key={r.id} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,
+              padding:'13px 15px',borderLeft:`3px solid ${h.color}`}}>
+              <div style={{display:'flex',alignItems:'center',gap:12,marginBottom:r.flags.length?9:0}}>
+                <div onClick={()=>setOpen(r.id)} style={{flex:1,minWidth:0,cursor:'pointer'}}>
+                  <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:3}}>
+                    <span style={{fontSize:13.5,fontWeight:700,color:C.text}}>{r.name}</span>
+                    <Tag color={h.color}>{h.label}</Tag>
+                    {r.amount?<span style={{fontSize:11,color:C.muted}}>{money(r.amount)}</span>:null}
+                  </div>
+                  <div style={{fontSize:10.5,color:C.muted}}>
+                    {STAGE_LABEL[r.stage]||r.stage} · {r.engaged} engaged · {r.rolesMet}/{r.rolesTotal} roles
+                    {' · '}plan {r.plan?r.plan.pct:0}%
+                    {r.close_date?` · closes ${String(r.close_date).slice(0,10)}`:' · no close date'}
+                  </div>
+                </div>
+                <Btn variant="ghost" onClick={()=>setOpen(r.id)} style={{fontSize:11,padding:'6px 11px',flexShrink:0}}>Open</Btn>
+              </div>
+              {r.flags.length>0&&(
+                <div>
+                  <div style={{display:'flex',gap:6,flexWrap:'wrap'}}>
+                    {r.flags.map(f=>{
+                      const id=`${r.id}:${f.key}`;const on=shown===id;
+                      return(
+                        <div key={f.key} onClick={()=>setShown(on?null:id)}
+                          style={{fontSize:10,fontWeight:600,padding:'3px 9px',borderRadius:7,cursor:'pointer',
+                            background:on?SEV[f.severity]:`${SEV[f.severity]}18`,
+                            color:on?'#0b0d12':SEV[f.severity],
+                            border:`1px solid ${SEV[f.severity]}${on?'':'33'}`}}>
+                          {f.label}
+                        </div>);
+                    })}
+                  </div>
+                  {r.flags.filter(f=>shown===`${r.id}:${f.key}`).map(f=>(
+                    <div key={f.key} style={{marginTop:9,padding:'9px 11px',borderRadius:8,
+                      background:C.bg,border:`1px solid ${SEV[f.severity]}33`}}>
+                      <div style={{fontSize:11.5,color:C.text,lineHeight:1.55}}>{f.detail}</div>
+                      <div style={{fontSize:10,color:C.muted,marginTop:4}}>Evidence: {f.evidence}</div>
+                    </div>))}
+                </div>)}
+            </div>);
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ── 2. ROLE COVERAGE (rep side) ──
+function CoveragePanel({dealId,boardId}){
+  const[c,setC]=useState(null);const[err,setErr]=useState('');
+  const base=dealId?`/deals/${dealId}/coverage`:`/boards/${boardId}/coverage`;
+  useEffect(()=>{api(base).then(r=>{
+    if(r&&r.error)setErr(r.error);else setC(r.coverage?r.coverage:r);
+  }).catch(e=>setErr(e.message));},[base]);
+
+  if(err)return<div style={{color:C.muted,fontSize:12,padding:16}}>{err}</div>;
+  if(!c)return<div style={{color:C.muted,fontSize:12,padding:16}}>Loading the committee…</div>;
+
+  return(
+    <div>
+      <div style={{display:'flex',alignItems:'center',gap:12,marginBottom:14}}>
+        <div style={{flex:1,height:6,background:C.border,borderRadius:20,overflow:'hidden'}}>
+          <div style={{width:`${c.requiredTotal?Math.round(c.requiredMet/c.requiredTotal*100):0}%`,height:'100%',
+            background:c.requiredMet===c.requiredTotal?C.green:C.amber,borderRadius:20,transition:'width .4s'}}/>
+        </div>
+        <div style={{fontSize:11.5,fontWeight:700,color:c.requiredMet===c.requiredTotal?C.green:C.amber,minWidth:120,textAlign:'right'}}>
+          {c.requiredMet} of {c.requiredTotal} seats filled
+        </div>
+      </div>
+      {c.roles.map(r=>(
+        <div key={r.key} style={{borderTop:`1px solid ${C.border}`,padding:'10px 0',display:'flex',gap:12,alignItems:'flex-start'}}>
+          <div style={{width:17,flexShrink:0,marginTop:1,fontSize:12,
+            color:r.engaged?C.green:(r.required?'#ef4444':C.border)}}>{r.engaged?'●':'○'}</div>
+          <div style={{flex:1,minWidth:0}}>
+            <div style={{fontSize:12.5,fontWeight:600,color:r.engaged?C.text:C.muted}}>
+              {r.label}{r.required?'':<span style={{fontSize:9.5,color:C.muted,fontWeight:400}}> · optional</span>}
+            </div>
+            {r.people.length?(
+              <div style={{marginTop:5,display:'flex',gap:7,flexWrap:'wrap'}}>
+                {r.people.map((p,i)=>(
+                  <div key={i} style={{display:'flex',alignItems:'center',gap:6,fontSize:11,
+                    background:C.bg,border:`1px solid ${C.border}`,borderRadius:20,padding:'3px 10px'}}>
+                    <span style={{width:6,height:6,borderRadius:'50%',flexShrink:0,
+                      background:p.engaged?(p.band?p.band.color:C.green):C.border}}/>
+                    <span style={{color:p.engaged?C.text:C.muted}}>{p.name||p.email||'Unnamed'}</span>
+                    {p.engaged?<span style={{color:C.muted,fontSize:9.5}}>{p.score}</span>
+                      :<span style={{color:C.muted,fontSize:9.5}}>{p.status==='invited'?'invited':'not watched'}</span>}
+                  </div>))}
+              </div>
+            ):(
+              <div style={{fontSize:10.5,color:C.muted,marginTop:3}}>
+                {r.required?'Nobody in this seat yet.':'None.'}
+              </div>)}
+          </div>
+        </div>))}
+      <div style={{fontSize:10.5,color:C.muted,marginTop:12,lineHeight:1.6}}>
+        Roles are read from what each person told us on the demo page. Your champion sees the empty
+        seats on their side too, and can invite colleagues directly.
+      </div>
+    </div>
+  );
+}
+
+// ── 3. FOLLOW-UP DRAFT ──
+function FollowupModal({dealId,boardId,onClose,toast}){
+  const say=toast||(m=>alert(m));
+  const[d,setD]=useState(null);const[err,setErr]=useState('');
+  const[subject,setSubject]=useState('');const[bodyTxt,setBodyTxt]=useState('');
+  const[saving,setSaving]=useState(false);
+
+  useEffect(()=>{
+    const path=dealId?`/deals/${dealId}/followup`:`/boards/${boardId}/followup`;
+    api(path,{method:'POST',body:JSON.stringify({})}).then(r=>{
+      if(r&&r.error)return setErr(r.error);
+      setD(r);setSubject(r.subject||'');setBodyTxt(r.draft||'');
+    }).catch(e=>setErr(e.message));
+  },[dealId,boardId]);
+
+  const copy=()=>{navigator.clipboard?.writeText(`${subject}\n\n${bodyTxt}`).then(()=>say('📋 Copied'));};
+  const saveNote=async()=>{
+    if(!dealId)return say('Attach this demo to a deal to save notes');
+    setSaving(true);
+    try{await api(`/deals/${dealId}/notes`,{method:'POST',body:JSON.stringify({body:'Follow-up sent:\n\n'+bodyTxt,kind:'followup'})});
+      say('✅ Saved to the deal');onClose();}
+    catch(e){say('⚠️ '+e.message);}
+    setSaving(false);
+  };
+
+  return(
+    <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.9)',zIndex:60,display:'flex',alignItems:'center',justifyContent:'center',padding:20}}
+      onClick={e=>{if(e.target===e.currentTarget)onClose();}}>
+      <div style={{background:C.surf,border:`1px solid ${C.border}`,borderRadius:16,width:'100%',maxWidth:660,maxHeight:'90vh',display:'flex',flexDirection:'column'}}>
+        <div style={{padding:'16px 20px',borderBottom:`1px solid ${C.border}`,display:'flex',justifyContent:'space-between',alignItems:'center'}}>
+          <div>
+            <div style={{fontSize:15,fontWeight:700}}>Follow-up draft</div>
+            <div style={{fontSize:10.5,color:C.muted,marginTop:2}}>Built from what they actually watched and flagged</div>
+          </div>
+          <button onClick={onClose} style={{background:'none',border:'none',color:C.muted,fontSize:19,cursor:'pointer'}}>×</button>
+        </div>
+        <div style={{padding:20,overflowY:'auto',flex:1}}>
+          {err&&<div style={{color:C.muted,fontSize:12}}>{err}</div>}
+          {!d&&!err&&<div style={{color:C.muted,fontSize:12}}>Reading the signals…</div>}
+          {d&&(
+            <div>
+              {d.context&&(
+                <div style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:14}}>
+                  {d.context.mustSee.slice(0,4).map(t=><Tag key={t} color={C.green}>★ {t}</Tag>)}
+                  {d.context.notRelevant.slice(0,3).map(t=><Tag key={t} color="#ef4444">skip {t}</Tag>)}
+                  {d.context.missingRoles.slice(0,3).map(t=><Tag key={t} color={C.amber}>missing {t}</Tag>)}
+                </div>)}
+              <div style={{fontSize:9.5,color:C.muted,textTransform:'uppercase',letterSpacing:'.06em',marginBottom:4}}>Subject</div>
+              <input value={subject} onChange={e=>setSubject(e.target.value)}
+                style={{width:'100%',background:C.bg,border:`1px solid ${C.border}`,borderRadius:8,padding:'9px 12px',color:C.text,fontSize:12,outline:'none',marginBottom:12}}/>
+              <textarea value={bodyTxt} onChange={e=>setBodyTxt(e.target.value)} rows={15}
+                style={{width:'100%',background:C.bg,border:`1px solid ${C.border}`,borderRadius:8,padding:'11px 13px',
+                  color:C.text,fontSize:12.5,lineHeight:1.65,outline:'none',resize:'vertical',fontFamily:'inherit'}}/>
+              {d.source==='template'&&(
+                <div style={{fontSize:10,color:C.muted,marginTop:8}}>
+                  Written from your data. Set ANTHROPIC_API_KEY to have it drafted in prose instead.
+                </div>)}
+            </div>)}
+        </div>
+        <div style={{padding:'14px 20px',borderTop:`1px solid ${C.border}`,display:'flex',gap:9,justifyContent:'flex-end'}}>
+          <Btn variant="ghost" onClick={onClose} style={{fontSize:11,padding:'7px 13px'}}>Close</Btn>
+          <Btn variant="ghost" onClick={saveNote} disabled={saving||!dealId} style={{fontSize:11,padding:'7px 13px'}}>
+            {saving?'Saving…':'Save to deal'}</Btn>
+          <Btn color={C.accent} onClick={copy} style={{fontSize:11,padding:'7px 15px'}}>📋 Copy</Btn>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── 4. BUSINESS CASE (rep preview of what the champion sees) ──
+function CasePanel({dealId,toast}){
+  const say=toast||(m=>alert(m));
+  const[c,setC]=useState(null);const[err,setErr]=useState('');
+  useEffect(()=>{api(`/deals/${dealId}/case`).then(r=>{
+    if(r&&r.error)setErr(r.error);else setC(r);
+  }).catch(e=>setErr(e.message));},[dealId]);
+  if(err)return<div style={{color:C.muted,fontSize:12,padding:16}}>{err}</div>;
+  if(!c)return<div style={{color:C.muted,fontSize:12,padding:16}}>Building the case…</div>;
+
+  const Sec=({title,children})=>(
+    <div style={{borderTop:`1px solid ${C.border}`,padding:'12px 0'}}>
+      <div style={{fontSize:9.5,color:C.muted,textTransform:'uppercase',letterSpacing:'.06em',marginBottom:6}}>{title}</div>
+      {children}
+    </div>);
+  const copy=()=>{
+    const L=[c.title,''];
+    if(c.problem){L.push('The problem',c.problem,'')}
+    if(c.priorities.length){L.push('What our team said matters most',...c.priorities.map(p=>'  • '+p),'')}
+    if(c.supporters.length){L.push('Who has reviewed it',...c.supporters.map(s=>`  • ${s.name}${s.role?' — '+s.role:''}`),'')}
+    if(c.openQuestions.length){L.push('Open questions',...c.openQuestions.map(q=>'  • '+q),'')}
+    if(c.timeline){L.push('Timeline',c.timeline,'')}
+    if(c.nextSteps.length){L.push('Next steps',...c.nextSteps.map(s=>'  • '+s.title))}
+    navigator.clipboard?.writeText(L.join('\n')).then(()=>say('📋 Copied'));
+  };
+
+  return(
+    <div>
+      <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:10}}>
+        <div style={{fontSize:11.5,color:C.muted,maxWidth:470,lineHeight:1.6}}>
+          This is what your champion sees on their own page, built from their colleagues' behaviour —
+          so they present their team's view back to the room, not your pitch.
+        </div>
+        <Btn variant="ghost" onClick={copy} style={{fontSize:11,padding:'6px 12px'}}>📋 Copy</Btn>
+      </div>
+      {c.problem?<Sec title="The problem"><div style={{fontSize:12.5,color:C.text,lineHeight:1.6}}>{c.problem}</div></Sec>
+        :<Sec title="The problem"><div style={{fontSize:11.5,color:C.muted}}>
+          Empty. Fill in "Problems we solve" in the Partner Plan and it appears here.</div></Sec>}
+      <Sec title="What their team said matters most">
+        {c.priorities.length?<ul style={{margin:0,paddingLeft:17,fontSize:12.5,color:C.text,lineHeight:1.75}}>
+          {c.priorities.map(p=><li key={p}>{p}</li>)}</ul>
+          :<div style={{fontSize:11.5,color:C.muted}}>Nobody has marked anything green yet.</div>}
+      </Sec>
+      {c.outOfScope.length>0&&<Sec title="Ruled out"><div style={{fontSize:11.5,color:C.muted}}>{c.outOfScope.join(' · ')}</div></Sec>}
+      <Sec title="Who has reviewed it">
+        {c.supporters.length?<div style={{display:'flex',gap:7,flexWrap:'wrap'}}>
+          {c.supporters.map((s,i)=><Tag key={i} color={C.green}>{s.name}{s.role?` · ${s.role}`:''}</Tag>)}</div>
+          :<div style={{fontSize:11.5,color:C.muted}}>Nobody has watched yet.</div>}
+      </Sec>
+      {c.notYetInvolved.length>0&&<Sec title="Not yet involved">
+        <div style={{display:'flex',gap:7,flexWrap:'wrap'}}>
+          {c.notYetInvolved.map(r=><Tag key={r} color={C.amber}>{r}</Tag>)}</div></Sec>}
+      {c.openQuestions.length>0&&<Sec title="Open questions">
+        <ul style={{margin:0,paddingLeft:17,fontSize:12.5,color:C.text,lineHeight:1.75}}>
+          {c.openQuestions.map((q,i)=><li key={i}>{q}</li>)}</ul></Sec>}
+      {c.timeline?<Sec title="Timeline"><div style={{fontSize:12.5,color:C.text}}>{c.timeline}</div></Sec>:null}
+      {c.nextSteps.length>0&&<Sec title="Next steps">
+        <ul style={{margin:0,paddingLeft:17,fontSize:12.5,color:C.text,lineHeight:1.75}}>
+          {c.nextSteps.map((s,i)=><li key={i}>{s.title}{s.due?` — by ${String(s.due).slice(0,10)}`:''}</li>)}</ul></Sec>}
+    </div>
+  );
+}
+
+// ── 5. PROCUREMENT & SECURITY PACK (rep side) ──
+function DocsPanel({toast}){
+  const say=toast||(m=>alert(m));
+  const[d,setD]=useState(null);const[err,setErr]=useState('');
+  const[f,setF]=useState({title:'',url:'',category:'security',description:''});
+  const[adding,setAdding]=useState(false);
+
+  const load=()=>api('/docs').then(r=>{
+    if(r&&r.error)setErr(r.error);else{setD(r);setErr('');}
+  }).catch(e=>setErr(e.message));
+  useEffect(()=>{load();},[]);
+
+  const add=async()=>{
+    if(!f.title.trim()||!f.url.trim())return say('A title and a link are both needed');
+    try{const r=await api('/docs',{method:'POST',body:JSON.stringify(f)});
+      if(r&&r.error)return say('⚠️ '+r.error);
+      setF({title:'',url:'',category:f.category,description:''});setAdding(false);load();}
+    catch(e){say('⚠️ '+e.message);}
+  };
+  const remove=async(id)=>{
+    if(!confirm('Remove this document?'))return;
+    try{await api(`/docs/${id}`,{method:'DELETE'});load();}catch(e){say('⚠️ '+e.message);}
+  };
+
+  if(err)return<div style={{color:C.muted,fontSize:12,padding:20}}>{err}</div>;
+  if(!d)return<div style={{color:C.muted,fontSize:12,padding:20}}>Loading…</div>;
+  const inputCss={background:C.bg,border:`1px solid ${C.border}`,borderRadius:7,padding:'8px 11px',color:C.text,fontSize:12,outline:'none'};
+  const byCat={};(d.docs||[]).forEach(x=>{(byCat[x.category]=byCat[x.category]||[]).push(x);});
+
+  return(
+    <div style={{maxWidth:860}}>
+      <div style={{display:'flex',alignItems:'flex-start',justifyContent:'space-between',gap:16,marginBottom:16}}>
+        <div style={{fontSize:12,color:C.muted,lineHeight:1.65,maxWidth:560}}>
+          Security questionnaires, DPAs and architecture docs live here once. Every prospect can pull
+          them from their own demo page at 11pm instead of waiting three days on you — and you see
+          exactly who opened what, which is itself a procurement signal.
+        </div>
+        <Btn color={C.accent} onClick={()=>setAdding(v=>!v)} style={{fontSize:11,padding:'7px 13px',flexShrink:0}}>
+          {adding?'Cancel':'+ Add document'}</Btn>
+      </div>
+
+      {adding&&(
+        <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:15,marginBottom:16,
+          display:'grid',gridTemplateColumns:'1fr 1fr',gap:9}}>
+          <input value={f.title} onChange={e=>setF(v=>({...v,title:e.target.value}))} placeholder="Title — e.g. SOC 2 Type II report" style={inputCss}/>
+          <select value={f.category} onChange={e=>setF(v=>({...v,category:e.target.value}))} style={inputCss}>
+            {(d.categories||[]).map(c2=><option key={c2.key} value={c2.key}>{c2.label}</option>)}
+          </select>
+          <input value={f.url} onChange={e=>setF(v=>({...v,url:e.target.value}))} placeholder="Link (https://…)" style={inputCss}/>
+          <input value={f.description} onChange={e=>setF(v=>({...v,description:e.target.value}))} placeholder="One line on what it covers" style={inputCss}/>
+          <div style={{gridColumn:'1 / -1',display:'flex',justifyContent:'flex-end'}}>
+            <Btn color={C.accent} onClick={add} style={{fontSize:11,padding:'7px 15px'}}>Add</Btn>
+          </div>
+        </div>)}
+
+      {!d.docs.length&&!adding&&(
+        <div style={{textAlign:'center',padding:'44px 20px',color:C.muted}}>
+          <div style={{fontSize:32,marginBottom:9}}>🗂</div>
+          <div style={{fontSize:12.5,color:C.text,fontWeight:600,marginBottom:4}}>No documents yet</div>
+          <div style={{fontSize:11,maxWidth:400,margin:'0 auto 15px',lineHeight:1.6}}>
+            Add the things procurement and security always ask for. Link to wherever they already
+            live — a drive, a trust centre, anywhere reachable by link.
+          </div>
+          <Btn color={C.accent} onClick={()=>setAdding(true)}>Add your first document</Btn>
+        </div>)}
+
+      {(d.categories||[]).filter(c2=>byCat[c2.key]).map(c2=>(
+        <div key={c2.key} style={{marginBottom:18}}>
+          <div style={{fontSize:9.5,color:C.muted,textTransform:'uppercase',letterSpacing:'.06em',marginBottom:7}}>{c2.label}</div>
+          {byCat[c2.key].map(doc=>(
+            <div key={doc.id} style={{display:'flex',alignItems:'center',gap:11,background:C.card,
+              border:`1px solid ${C.border}`,borderRadius:10,padding:'10px 13px',marginBottom:7}}>
+              <div style={{flex:1,minWidth:0}}>
+                <div style={{fontSize:12.5,fontWeight:600,color:C.text}}>{doc.title}</div>
+                {doc.description?<div style={{fontSize:10.5,color:C.muted,marginTop:2}}>{doc.description}</div>:null}
+              </div>
+              <a href={doc.url} target="_blank" rel="noopener" style={{color:C.muted,fontSize:10.5,textDecoration:'none'}}>open ↗</a>
+              <button onClick={()=>remove(doc.id)} style={{background:'none',border:'none',color:C.border,cursor:'pointer',fontSize:13}}>✕</button>
+            </div>))}
+        </div>))}
+
+      {d.requests&&d.requests.length>0&&(
+        <div style={{marginTop:22,paddingTop:16,borderTop:`1px solid ${C.border}`}}>
+          <div style={{fontSize:12.5,fontWeight:700,color:C.text,marginBottom:3}}>Buyer activity</div>
+          <div style={{fontSize:10.5,color:C.muted,marginBottom:11}}>Who opened what, and anything they asked for that you don't have yet.</div>
+          {d.requests.slice(0,20).map(r=>(
+            <div key={r.id} style={{display:'flex',gap:10,alignItems:'flex-start',borderTop:`1px solid ${C.border}`,padding:'9px 0'}}>
+              <Tag color={r.kind==='request'?C.amber:C.green}>{r.kind==='request'?'asked for':'opened'}</Tag>
+              <div style={{flex:1,fontSize:12,color:C.text}}>{r.body||'—'}</div>
+              <div style={{fontSize:10,color:C.muted,flexShrink:0}}>
+                {r.viewer_name||r.viewer_email||'Anonymous'} · {new Date(r.created_at).toLocaleDateString()}
+              </div>
+            </div>))}
+        </div>)}
+    </div>
+  );
+}
+
+// ── ROI: the business case, with its working shown ──
+const fmtMoney=v=>v===null||v===undefined?'—':(v<0?'-':'')+'$'+Math.abs(Math.round(v)).toLocaleString();
+
+function RoiPanel({dealId,toast}){
+  const say=toast||(m=>alert(m));
+  const[r,setR]=useState(null);const[err,setErr]=useState('');const[saving,setSaving]=useState(false);
+  const[f,setF]=useState(null);
+
+  const load=()=>api(`/deals/${dealId}/roi`).then(x=>{
+    if(x&&x.error)return setErr(x.error);
+    setR(x);const i=x.inputs||{};
+    setF({people:i.people||'',hoursPerWeek:i.hours_per_week||'',hourlyCost:i.hourly_cost||'',
+      weeksPerYear:i.weeks_per_year||46,efficiencyGain:i.efficiency_gain?Math.round(i.efficiency_gain*100):'',
+      otherSavings:i.other_savings||'',otherSavingsLabel:i.other_savings_label||'',
+      toolsReplaced:i.tools_replaced||'',toolsReplacedLabel:i.tools_replaced_label||'',
+      oneTimeCost:i.one_time_cost||'',annualCost:i.annual_cost||'',notes:i.notes||''});
+  }).catch(e=>setErr(e.message));
+  useEffect(()=>{load();},[dealId]);
+
+  const save=async()=>{
+    setSaving(true);
+    try{const x=await api(`/deals/${dealId}/roi`,{method:'PATCH',body:JSON.stringify(f)});
+      if(x&&x.error)say('⚠️ '+x.error);else{setR(x);say('✅ Business case saved');}}
+    catch(e){say('⚠️ '+e.message);}
+    setSaving(false);
+  };
+
+  if(err)return<div style={{color:C.muted,fontSize:12,padding:16}}>{err}</div>;
+  if(!r||!f)return<div style={{color:C.muted,fontSize:12,padding:16}}>Loading…</div>;
+
+  const iCss={width:'100%',background:C.bg,border:`1px solid ${C.border}`,borderRadius:7,padding:'7px 10px',color:C.text,fontSize:12,outline:'none'};
+  const set=(k,v)=>setF(s=>({...s,[k]:v}));
+  const Num=({label,k,suffix,placeholder})=>(
+    <div style={{flex:'1 1 130px'}}>
+      <div style={{fontSize:9.5,color:C.muted,textTransform:'uppercase',letterSpacing:'.05em',marginBottom:4}}>{label}</div>
+      <div style={{display:'flex',alignItems:'center',gap:6}}>
+        <input type="number" value={f[k]} placeholder={placeholder||'0'}
+          onChange={e=>set(k,e.target.value)} style={iCss}/>
+        {suffix?<span style={{fontSize:10.5,color:C.muted,flexShrink:0}}>{suffix}</span>:null}
+      </div>
+    </div>);
+  const Row=({label,value,strong,color})=>(
+    <div style={{display:'flex',justifyContent:'space-between',alignItems:'baseline',padding:'5px 0'}}>
+      <span style={{fontSize:11.5,color:strong?C.text:C.muted,fontWeight:strong?600:400}}>{label}</span>
+      <span style={{fontSize:strong?13:12,fontWeight:strong?700:500,color:color||(strong?C.text:C.muted)}}>{value}</span>
+    </div>);
+
+  return(
+    <div>
+      <div style={{fontSize:11.5,color:C.muted,lineHeight:1.6,marginBottom:14,maxWidth:560}}>
+        A handful of inputs, and every step of the arithmetic shown below them. Your champion sees the
+        same calculator on their own page and can run it on their numbers — a case the buyer built
+        themselves is one they will defend in the room.
+      </div>
+
+      <div style={{display:'flex',gap:16,flexWrap:'wrap',alignItems:'flex-start'}}>
+        <div style={{flex:'1 1 380px',minWidth:300}}>
+          <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:15,marginBottom:11}}>
+            <div style={{fontSize:12,fontWeight:700,color:C.text,marginBottom:11}}>What it costs them today</div>
+            <div style={{display:'flex',gap:10,flexWrap:'wrap',marginBottom:10}}>
+              <Num label="People affected" k="people"/>
+              <Num label="Hours each / week" k="hoursPerWeek"/>
+              <Num label="Fully loaded rate" k="hourlyCost" suffix="/hr"/>
+            </div>
+            <div style={{display:'flex',gap:10,flexWrap:'wrap'}}>
+              <Num label="Working weeks / yr" k="weeksPerYear" placeholder="46"/>
+              <Num label="Time they'd save" k="efficiencyGain" suffix="%"/>
+            </div>
+          </div>
+
+          <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:15,marginBottom:11}}>
+            <div style={{fontSize:12,fontWeight:700,color:C.text,marginBottom:11}}>Other annual savings</div>
+            <div style={{display:'flex',gap:10,flexWrap:'wrap',marginBottom:9}}>
+              <Num label="Hard savings / yr" k="otherSavings"/>
+              <div style={{flex:'2 1 190px'}}>
+                <div style={{fontSize:9.5,color:C.muted,textTransform:'uppercase',letterSpacing:'.05em',marginBottom:4}}>What it is</div>
+                <input value={f.otherSavingsLabel} onChange={e=>set('otherSavingsLabel',e.target.value)}
+                  placeholder="e.g. rework and error costs" style={iCss}/>
+              </div>
+            </div>
+            <div style={{display:'flex',gap:10,flexWrap:'wrap'}}>
+              <Num label="Tools replaced / yr" k="toolsReplaced"/>
+              <div style={{flex:'2 1 190px'}}>
+                <div style={{fontSize:9.5,color:C.muted,textTransform:'uppercase',letterSpacing:'.05em',marginBottom:4}}>Which ones</div>
+                <input value={f.toolsReplacedLabel} onChange={e=>set('toolsReplacedLabel',e.target.value)}
+                  placeholder="e.g. legacy intake licence" style={iCss}/>
+              </div>
+            </div>
+          </div>
+
+          <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:15}}>
+            <div style={{fontSize:12,fontWeight:700,color:C.text,marginBottom:11}}>What it costs</div>
+            <div style={{display:'flex',gap:10,flexWrap:'wrap'}}>
+              <Num label="Annual cost" k="annualCost" placeholder="deal amount"/>
+              <Num label="One-time / setup" k="oneTimeCost"/>
+            </div>
+            <div style={{fontSize:10,color:C.muted,marginTop:8}}>Leave the annual cost blank to use the deal amount.</div>
+          </div>
+
+          <div style={{display:'flex',gap:9,marginTop:12}}>
+            <Btn color={C.accent} onClick={save} disabled={saving}>{saving?'Saving…':'Save business case'}</Btn>
+          </div>
+        </div>
+
+        <div style={{flex:'1 1 300px',minWidth:280,position:'sticky',top:0}}>
+          <div style={{background:r.complete?`${C.green}0d`:C.card,
+            border:`1px solid ${r.complete?`${C.green}44`:C.border}`,borderRadius:12,padding:17}}>
+            {r.complete?(
+              <div>
+                <div style={{display:'flex',gap:18,marginBottom:14,flexWrap:'wrap'}}>
+                  <div>
+                    <div style={{fontSize:9.5,color:C.muted,textTransform:'uppercase',letterSpacing:'.06em'}}>Year-one ROI</div>
+                    <div style={{fontSize:28,fontWeight:800,color:r.roiPct>=0?C.green:'#ef4444',lineHeight:1.1}}>
+                      {r.roiPct}%</div>
+                  </div>
+                  <div>
+                    <div style={{fontSize:9.5,color:C.muted,textTransform:'uppercase',letterSpacing:'.06em'}}>Payback</div>
+                    <div style={{fontSize:28,fontWeight:800,color:C.text,lineHeight:1.1}}>
+                      {r.paybackMonths}<span style={{fontSize:13,fontWeight:600,color:C.muted}}> mo</span></div>
+                  </div>
+                </div>
+                <div style={{borderTop:`1px solid ${C.border}`,paddingTop:10}}>
+                  <Row label={`${r.hoursPerYear.toLocaleString()} hrs/yr spent today`} value={fmtMoney(r.labourCostToday)}/>
+                  <Row label={`${r.hoursSaved.toLocaleString()} hrs/yr given back`} value={fmtMoney(r.labourSaving)}/>
+                  {r.otherSavings>0&&<Row label={f.otherSavingsLabel||'Other savings'} value={fmtMoney(r.otherSavings)}/>}
+                  {r.toolsReplaced>0&&<Row label={f.toolsReplacedLabel||'Tools replaced'} value={fmtMoney(r.toolsReplaced)}/>}
+                  <div style={{borderTop:`1px solid ${C.border}`,margin:'7px 0'}}/>
+                  <Row label="Annual benefit" value={fmtMoney(r.annualBenefit)} strong color={C.green}/>
+                  <Row label="Annual cost" value={fmtMoney(-r.annualCost)}/>
+                  {r.oneTimeCost>0&&<Row label="One-time cost" value={fmtMoney(-r.oneTimeCost)}/>}
+                  <div style={{borderTop:`1px solid ${C.border}`,margin:'7px 0'}}/>
+                  <Row label="Net, year one" value={fmtMoney(r.netYearOne)} strong color={r.netYearOne>=0?C.green:'#ef4444'}/>
+                  <Row label="Net over three years" value={fmtMoney(r.threeYearNet)} strong
+                    color={r.threeYearNet>=0?C.green:'#ef4444'}/>
+                </div>
+              </div>
+            ):(
+              <div style={{textAlign:'center',padding:'22px 6px',color:C.muted}}>
+                <div style={{fontSize:28,marginBottom:9}}>🧮</div>
+                <div style={{fontSize:12.5,color:C.text,fontWeight:600,marginBottom:5}}>Not enough to calculate yet</div>
+                <div style={{fontSize:11,lineHeight:1.6}}>
+                  Fill in people, hours, rate and the time they'd save — plus a cost, or an amount on the deal.
+                </div>
+              </div>)}
+          </div>
+          {r.inputs&&r.inputs.updated_by?(
+            <div style={{fontSize:10,color:C.muted,marginTop:9,textAlign:'right'}}>
+              Last edited by {r.inputs.updated_by}
+            </div>):null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── LEADERSHIP DASHBOARD ──
+function LeadershipPanel({toast}){
+  const say=toast||(m=>alert(m));
+  const[d,setD]=useState(null);const[err,setErr]=useState('');
+  const[open,setOpen]=useState(null);const[editQuota,setEditQuota]=useState(false);
+  const[q,setQ]=useState({quotaAmount:'',quotaPeriod:'quarter',coverageTarget:3});
+
+  const load=()=>api('/leadership').then(r=>{
+    if(r&&r.error)return setErr(r.error);
+    setD(r);setErr('');
+    setQ({quotaAmount:r.settings.quota||'',quotaPeriod:r.settings.quotaPeriod||'quarter',
+      coverageTarget:r.settings.coverageTarget||3});
+  }).catch(e=>setErr(e.message));
+  useEffect(()=>{load();},[]);
+
+  const saveQuota=async()=>{
+    try{await api('/settings/leadership',{method:'POST',body:JSON.stringify(q)});
+      setEditQuota(false);load();say('✅ Target saved');}
+    catch(e){say('⚠️ '+e.message);}
+  };
+
+  if(err)return<div style={{color:C.muted,fontSize:12,padding:20}}>{err}</div>;
+  if(!d)return<div style={{color:C.muted,fontSize:12,padding:20}}>Building the view…</div>;
+  if(open)return <DealWorkspace dealId={open} toast={say} onBack={()=>{setOpen(null);load();}}/>;
+
+  const {pipeline,health,outcomes,roi,reps,demos,attention}=d;
+  const cov=pipeline.coverage;
+  const covOk=cov!==null&&cov>=pipeline.coverageTarget;
+  const Card=({children,style})=>(
+    <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:16,...(style||{})}}>{children}</div>);
+  const H=({children,right})=>(
+    <div style={{display:'flex',alignItems:'baseline',justifyContent:'space-between',marginBottom:11}}>
+      <div style={{fontSize:12.5,fontWeight:700,color:C.text}}>{children}</div>
+      {right?<div style={{fontSize:10.5,color:C.muted}}>{right}</div>:null}
+    </div>);
+  const Big=({label,value,sub,color})=>(
+    <div style={{flex:'1 1 150px'}}>
+      <div style={{fontSize:9.5,color:C.muted,textTransform:'uppercase',letterSpacing:'.06em',marginBottom:5}}>{label}</div>
+      <div style={{fontSize:23,fontWeight:800,color:color||C.text,lineHeight:1}}>{value}</div>
+      {sub?<div style={{fontSize:10.5,color:C.muted,marginTop:4}}>{sub}</div>:null}
+    </div>);
+  const maxStage=Math.max(1,...pipeline.byStage.map(s=>s.value));
+
+  return(
+    <div>
+      {/* headline */}
+      <Card style={{marginBottom:12}}>
+        <div style={{display:'flex',gap:20,flexWrap:'wrap',alignItems:'flex-start'}}>
+          <Big label="Open pipeline" value={fmtMoney(pipeline.openValue)} sub={`${pipeline.openCount} deal${pipeline.openCount===1?'':'s'}`}/>
+          <Big label="Coverage" value={cov===null?'—':`${cov}×`}
+            sub={cov===null?'set a target':`target ${pipeline.coverageTarget}×`}
+            color={cov===null?C.muted:(covOk?C.green:'#f97316')}/>
+          <Big label="At risk" value={fmtMoney(health.atRiskValue)} sub={`${health.atRisk} deal${health.atRisk===1?'':'s'}`}
+            color={health.atRisk?'#f97316':C.text}/>
+          <Big label="Win rate" value={outcomes.winRate===null?'—':`${outcomes.winRate}%`}
+            sub={outcomes.winRate===null?'no closed deals yet':`${outcomes.won} won · ${outcomes.lost} lost`}/>
+          <Big label="Median cycle" value={outcomes.medianCycleDays===null?'—':`${outcomes.medianCycleDays}d`}
+            sub="created to closed won"/>
+          <div style={{flexShrink:0}}>
+            <Btn variant="ghost" onClick={()=>setEditQuota(v=>!v)} style={{fontSize:11,padding:'6px 12px'}}>
+              {editQuota?'Cancel':'Set target'}</Btn>
+          </div>
+        </div>
+        {editQuota&&(
+          <div style={{display:'flex',gap:9,marginTop:14,paddingTop:14,borderTop:`1px solid ${C.border}`,flexWrap:'wrap',alignItems:'flex-end'}}>
+            <div style={{flex:'1 1 150px'}}>
+              <div style={{fontSize:9.5,color:C.muted,textTransform:'uppercase',marginBottom:4}}>Quota</div>
+              <input type="number" value={q.quotaAmount} onChange={e=>setQ(s=>({...s,quotaAmount:e.target.value}))}
+                style={{width:'100%',background:C.bg,border:`1px solid ${C.border}`,borderRadius:7,padding:'7px 10px',color:C.text,fontSize:12,outline:'none'}}/>
+            </div>
+            <div style={{flex:'1 1 120px'}}>
+              <div style={{fontSize:9.5,color:C.muted,textTransform:'uppercase',marginBottom:4}}>Period</div>
+              <select value={q.quotaPeriod} onChange={e=>setQ(s=>({...s,quotaPeriod:e.target.value}))}
+                style={{width:'100%',background:C.bg,border:`1px solid ${C.border}`,borderRadius:7,padding:'7px 10px',color:C.text,fontSize:12,outline:'none'}}>
+                <option value="quarter">Quarter</option><option value="year">Year</option><option value="month">Month</option>
+              </select>
+            </div>
+            <div style={{flex:'1 1 120px'}}>
+              <div style={{fontSize:9.5,color:C.muted,textTransform:'uppercase',marginBottom:4}}>Coverage target</div>
+              <input type="number" step="0.5" value={q.coverageTarget} onChange={e=>setQ(s=>({...s,coverageTarget:e.target.value}))}
+                style={{width:'100%',background:C.bg,border:`1px solid ${C.border}`,borderRadius:7,padding:'7px 10px',color:C.text,fontSize:12,outline:'none'}}/>
+            </div>
+            <Btn color={C.accent} onClick={saveQuota} style={{fontSize:11,padding:'8px 15px'}}>Save</Btn>
+          </div>)}
+      </Card>
+
+      <div style={{display:'flex',gap:12,flexWrap:'wrap',marginBottom:12}}>
+        {/* stages */}
+        <Card style={{flex:'1 1 340px'}}>
+          <H right={`${pipeline.openCount} open`}>Pipeline by stage</H>
+          {pipeline.byStage.map(s=>(
+            <div key={s.stage} style={{marginBottom:9}}>
+              <div style={{display:'flex',justifyContent:'space-between',fontSize:11,marginBottom:4}}>
+                <span style={{color:C.text}}>{STAGE_LABEL[s.stage]||s.stage}</span>
+                <span style={{color:C.muted}}>{s.count} · {fmtMoney(s.value)}</span>
+              </div>
+              <div style={{height:7,background:C.border,borderRadius:20,overflow:'hidden'}}>
+                <div style={{width:`${Math.round(s.value/maxStage*100)}%`,height:'100%',
+                  background:stageColor(s.stage),borderRadius:20,transition:'width .5s'}}/>
+              </div>
+            </div>))}
+          {!pipeline.byStage.some(s=>s.count)&&<div style={{fontSize:11,color:C.muted}}>No open deals yet.</div>}
+        </Card>
+
+        {/* committee health */}
+        <Card style={{flex:'1 1 300px'}}>
+          <H>Committee health</H>
+          <div style={{display:'flex',gap:16,flexWrap:'wrap',marginBottom:12}}>
+            <Big label="Avg stakeholders" value={health.avgStakeholders} sub="engaged per deal"
+              color={health.avgStakeholders>=3?C.green:'#f97316'}/>
+            <Big label="Seats covered" value={`${health.rolesPct}%`} sub="of required roles"
+              color={health.rolesPct>=80?C.green:health.rolesPct>=50?C.amber:'#f97316'}/>
+          </div>
+          <div style={{borderTop:`1px solid ${C.border}`,paddingTop:10}}>
+            {[['Single-threaded',health.singleThreaded],['No economic buyer',health.noEconomicBuyer],
+              ['No compelling event',health.noCompellingEvent]].map(([l,v])=>(
+              <div key={l} style={{display:'flex',justifyContent:'space-between',padding:'4px 0',fontSize:11.5}}>
+                <span style={{color:C.muted}}>{l}</span>
+                <span style={{color:v?'#ef4444':C.green,fontWeight:700}}>{v} deal{v===1?'':'s'}</span>
+              </div>))}
+          </div>
+        </Card>
+
+        {/* ROI */}
+        <Card style={{flex:'1 1 280px'}}>
+          <H right={`${roi.pct}% of open deals`}>Quantified business cases</H>
+          {roi.dealsWithCase?(
+            <div>
+              <div style={{display:'flex',gap:16,flexWrap:'wrap',marginBottom:12}}>
+                <Big label="Annual benefit" value={fmtMoney(roi.annualBenefit)} sub="across the pipeline" color={C.green}/>
+                <Big label="Median ROI" value={roi.medianRoiPct===null?'—':`${roi.medianRoiPct}%`}
+                  sub={roi.medianPayback===null?'':`payback ${roi.medianPayback} mo`}/>
+              </div>
+              <div style={{fontSize:11,color:C.muted,lineHeight:1.6,borderTop:`1px solid ${C.border}`,paddingTop:10}}>
+                {roi.dealsWithCase} of {pipeline.openCount} open deals carry a costed case,
+                covering {fmtMoney(roi.valueWithCase)} of pipeline.
+              </div>
+            </div>
+          ):(
+            <div style={{fontSize:11.5,color:C.muted,lineHeight:1.6,padding:'10px 0'}}>
+              No deal has a costed business case yet. Open a deal and fill in the ROI tab —
+              deals with a number attached are the ones that survive a CFO review.
+            </div>)}
+        </Card>
+      </div>
+
+      <div style={{display:'flex',gap:12,flexWrap:'wrap',marginBottom:12}}>
+        {/* reps */}
+        <Card style={{flex:'1 1 430px'}}>
+          <H right="by pipeline + closed">Reps</H>
+          {!reps.length&&<div style={{fontSize:11,color:C.muted}}>No deals assigned yet.</div>}
+          {reps.length>0&&(
+            <div>
+              <div style={{display:'flex',fontSize:9.5,color:C.muted,textTransform:'uppercase',
+                letterSpacing:'.05em',paddingBottom:6,borderBottom:`1px solid ${C.border}`}}>
+                <span style={{flex:1}}>Rep</span>
+                <span style={{width:84,textAlign:'right'}}>Pipeline</span>
+                <span style={{width:52,textAlign:'right'}}>Won</span>
+                <span style={{width:60,textAlign:'right'}}>Threads</span>
+                <span style={{width:46,textAlign:'right'}}>Plan</span>
+                <span style={{width:52,textAlign:'right'}}>At risk</span>
+              </div>
+              {reps.map(r=>(
+                <div key={r.id} style={{display:'flex',alignItems:'center',fontSize:11.5,
+                  padding:'8px 0',borderBottom:`1px solid ${C.border}`}}>
+                  <span style={{flex:1,color:C.text,fontWeight:600,minWidth:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.name}</span>
+                  <span style={{width:84,textAlign:'right',color:C.text}}>{fmtMoney(r.pipeline)}</span>
+                  <span style={{width:52,textAlign:'right',color:r.won?C.green:C.muted}}>{r.won}</span>
+                  <span style={{width:60,textAlign:'right',color:r.avgStakeholders>=3?C.green:'#f97316'}}>{r.avgStakeholders}</span>
+                  <span style={{width:46,textAlign:'right',color:C.muted}}>{r.planPct}%</span>
+                  <span style={{width:52,textAlign:'right',color:r.atRisk?'#ef4444':C.muted}}>{r.atRisk}</span>
+                </div>))}
+              <div style={{fontSize:10,color:C.muted,marginTop:9,lineHeight:1.6}}>
+                Threads is the average number of people engaged per deal — the number that moves win rate most.
+              </div>
+            </div>)}
+        </Card>
+
+        {/* demos */}
+        <Card style={{flex:'1 1 330px'}}>
+          <H right="most watched first">Demos</H>
+          {!demos.length&&<div style={{fontSize:11,color:C.muted}}>No watch data yet.</div>}
+          {demos.map(v=>(
+            <div key={v.id} style={{display:'flex',alignItems:'center',gap:10,padding:'8px 0',borderBottom:`1px solid ${C.border}`}}>
+              <div style={{flex:1,minWidth:0}}>
+                <div style={{fontSize:12,color:C.text,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{v.title||'Untitled'}</div>
+                <div style={{fontSize:10,color:C.muted,marginTop:2}}>
+                  {v.viewers} viewer{v.viewers===1?'':'s'} · {v.minutes} min watched
+                </div>
+              </div>
+              {v.greenPct!==null&&(
+                <Tag color={v.greenPct>=60?C.green:v.greenPct>=30?C.amber:'#ef4444'}>{v.greenPct}% must-see</Tag>)}
+            </div>))}
+        </Card>
+      </div>
+
+      {/* attention */}
+      {attention.length>0&&(
+        <Card>
+          <H right="worst first">Needs attention</H>
+          {attention.map(a=>(
+            <div key={a.id} onClick={()=>setOpen(a.id)}
+              style={{display:'flex',alignItems:'center',gap:11,padding:'9px 0',
+                borderBottom:`1px solid ${C.border}`,cursor:'pointer'}}>
+              <span style={{width:7,height:7,borderRadius:'50%',flexShrink:0,
+                background:(HEALTH[a.health]||{}).color||C.muted}}/>
+              <div style={{flex:1,minWidth:0}}>
+                <div style={{fontSize:12.5,color:C.text,fontWeight:600}}>{a.name}</div>
+                <div style={{fontSize:10.5,color:C.muted}}>
+                  {STAGE_LABEL[a.stage]||a.stage}{a.close_date?` · closes ${String(a.close_date).slice(0,10)}`:' · no close date'}
+                </div>
+              </div>
+              <Tag color={SEV.high}>{a.reason}</Tag>
+              <span style={{fontSize:11.5,color:C.text,width:76,textAlign:'right'}}>{fmtMoney(a.amount)}</span>
+            </div>))}
+        </Card>)}
     </div>
   );
 }
@@ -3282,7 +4073,7 @@ function Dashboard(){
 
   if(loading)return <div style={{height:'100vh',display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:16}}><Spinner/><div style={{color:C.muted,fontSize:13}}>Loading DemoFlow…</div></div>;
 
-  const NAV=[{id:'deals',icon:'🧭',label:'Deals'},{id:'boards',icon:'⊞',label:'DemoBoards'},{id:'rooms',icon:'🏛',label:'Deal Rooms'},{id:'videos',icon:'▶',label:'Video Library'},{id:'tours',icon:'🗺',label:'Tours'},{id:'overview',icon:'▦',label:'Overview'},{id:'nerve',icon:'⚡',label:'Nerve Centre'},{id:'analytics',icon:'〜',label:'Demolytics'},{id:'team',icon:'👥',label:'Team Perf'},{id:'demos',icon:'📊',label:'Demo Perf'},{id:'buyers',icon:'🫂',label:'Buyer Groups'},{id:'signals',icon:'📡',label:'Signal Library'},{id:'integrations',icon:'🔗',label:'Integrations'},{id:'crm',icon:'⇄',label:'CRM Sync'},{id:'api',icon:'⚡',label:'Open API'},{id:'leads',icon:'🎬',label:'Tour Leads'}];
+  const NAV=[{id:'leadership',icon:'📈',label:'Leadership'},{id:'inspect',icon:'🔍',label:'Deal Inspection'},{id:'deals',icon:'🧭',label:'Deals'},{id:'boards',icon:'⊞',label:'DemoBoards'},{id:'rooms',icon:'🏛',label:'Deal Rooms'},{id:'videos',icon:'▶',label:'Video Library'},{id:'tours',icon:'🗺',label:'Tours'},{id:'overview',icon:'▦',label:'Overview'},{id:'nerve',icon:'⚡',label:'Nerve Centre'},{id:'analytics',icon:'〜',label:'Demolytics'},{id:'team',icon:'👥',label:'Team Perf'},{id:'demos',icon:'📊',label:'Demo Perf'},{id:'buyers',icon:'🫂',label:'Buyer Groups'},{id:'signals',icon:'📡',label:'Signal Library'},{id:'integrations',icon:'🔗',label:'Integrations'},{id:'crm',icon:'⇄',label:'CRM Sync'},{id:'docs',icon:'🗂',label:'Trust Pack'},{id:'api',icon:'⚡',label:'Open API'},{id:'leads',icon:'🎬',label:'Tour Leads'}];
 
   return(
     <div style={{display:'flex',height:'100vh',background:C.bg,overflow:'hidden'}}>
@@ -3317,11 +4108,11 @@ function Dashboard(){
       <div style={{flex:1,display:'flex',flexDirection:'column',overflow:'hidden'}}>
         <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'14px 24px',borderBottom:`1px solid ${C.border}`,background:C.surf,flexShrink:0}}>
           <div>
-            <div style={{fontSize:16,fontWeight:700}}>{tab==='deals'?'Deals':tab==='crm'?'CRM Sync':tab==='boards'?'DemoBoards':tab==='rooms'?'Deal Rooms':tab==='videos'?'Video Library':tab==='tours'?'Interactive Tours':tab==='overview'?'Overview':tab==='api'?'Open API':tab==='team'?'Team Performance':tab==='demos'?'Demo Performance':tab==='signals'?'Signal Library':tab==='buyers'?'Buyer Groups':tab==='integrations'?'Integrations':tab==='nerve'?'Nerve Centre':tab==='leads'?'Tour Leads':'Demolytics'}</div>
-            <div style={{color:C.muted,fontSize:11,marginTop:1}}>{tab==='deals'?'Group demos into one journey — shared partner plan, notes and pipeline in one place':tab==='crm'?'Works with any CRM — webhook or REST, with your own field names':tab==='rooms'?'Champion enablement — build the internal business case':tab==='videos'?'Upload, record and manage your demo videos':tab==='tours'?'No-code product tours — upload screenshots, add hotspots, attach to boards':tab==='api'?'Integrate DemoFlow with your CRM, Slack, or any tool':tab==='team'?'Per-rep boards sent, views, and engagement rates':tab==='demos'?'Per-video performance across all boards and deals':tab==='buyers'?'All stakeholders per deal with organic viewer discovery':tab==='integrations'?'Connect DemoFlow to Slack, HubSpot, Zapier, Google Tag Manager, and more':tab==='nerve'?'AI engagement scores and deal signals — your hottest deals, ranked':'AI-powered demo automation with real-time engagement'}</div>
+            <div style={{fontSize:16,fontWeight:700}}>{tab==='leadership'?'Leadership':tab==='inspect'?'Deal Inspection':tab==='docs'?'Trust Pack':tab==='deals'?'Deals':tab==='crm'?'CRM Sync':tab==='boards'?'DemoBoards':tab==='rooms'?'Deal Rooms':tab==='videos'?'Video Library':tab==='tours'?'Interactive Tours':tab==='overview'?'Overview':tab==='api'?'Open API':tab==='team'?'Team Performance':tab==='demos'?'Demo Performance':tab==='signals'?'Signal Library':tab==='buyers'?'Buyer Groups':tab==='integrations'?'Integrations':tab==='nerve'?'Nerve Centre':tab==='leads'?'Tour Leads':'Demolytics'}</div>
+            <div style={{color:C.muted,fontSize:11,marginTop:1}}>{tab==='leadership'?'Pipeline, coverage, committee health and quantified ROI in one place':tab==='inspect'?'Every flag is something the buyer did or didn\u2019t do — not a rep\u2019s opinion':tab==='docs'?'Security, legal and privacy docs your champion can pull without chasing you':tab==='deals'?'Group demos into one journey — shared partner plan, notes and pipeline in one place':tab==='crm'?'Works with any CRM — webhook or REST, with your own field names':tab==='rooms'?'Champion enablement — build the internal business case':tab==='videos'?'Upload, record and manage your demo videos':tab==='tours'?'No-code product tours — upload screenshots, add hotspots, attach to boards':tab==='api'?'Integrate DemoFlow with your CRM, Slack, or any tool':tab==='team'?'Per-rep boards sent, views, and engagement rates':tab==='demos'?'Per-video performance across all boards and deals':tab==='buyers'?'All stakeholders per deal with organic viewer discovery':tab==='integrations'?'Connect DemoFlow to Slack, HubSpot, Zapier, Google Tag Manager, and more':tab==='nerve'?'AI engagement scores and deal signals — your hottest deals, ranked':'AI-powered demo automation with real-time engagement'}</div>
           </div>
           <div style={{display:'flex',gap:9,alignItems:'center'}}>
-            {tab==='rooms'?<Btn onClick={()=>setCreateRoom(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>+ New Deal Room</Btn>:tab==='videos'?<Btn onClick={()=>setUploadModal(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>⬆ Upload Video</Btn>:(tab==='api'||tab==='team'||tab==='demos'||tab==='buyers'||tab==='analytics'||tab==='integrations'||tab==='nerve'||tab==='tours'||tab==='deals'||tab==='crm')?null:<><a href='/tour' target='_blank' rel='noopener' style={{color:C.muted,fontSize:12,textDecoration:'none',marginRight:12,opacity:0.75}}>🎬 See how it works</a><Btn onClick={()=>{navigator.clipboard?.writeText(`${window.location.origin}/tour`).then(()=>toast('🔗 Tour link copied!'));}} color={C.border} style={{fontSize:11,padding:'7px 13px',color:C.text,marginRight:6}} title="Copy shareable tour link">🗺 Tour Link</Btn><Btn onClick={()=>setSendModal(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>+ Create New Demo</Btn></>}
+            {tab==='rooms'?<Btn onClick={()=>setCreateRoom(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>+ New Deal Room</Btn>:tab==='videos'?<Btn onClick={()=>setUploadModal(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>⬆ Upload Video</Btn>:(tab==='api'||tab==='team'||tab==='demos'||tab==='buyers'||tab==='analytics'||tab==='integrations'||tab==='nerve'||tab==='tours'||tab==='deals'||tab==='crm'||tab==='inspect'||tab==='docs'||tab==='leadership')?null:<><a href='/tour' target='_blank' rel='noopener' style={{color:C.muted,fontSize:12,textDecoration:'none',marginRight:12,opacity:0.75}}>🎬 See how it works</a><Btn onClick={()=>{navigator.clipboard?.writeText(`${window.location.origin}/tour`).then(()=>toast('🔗 Tour link copied!'));}} color={C.border} style={{fontSize:11,padding:'7px 13px',color:C.text,marginRight:6}} title="Copy shareable tour link">🗺 Tour Link</Btn><Btn onClick={()=>setSendModal(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>+ Create New Demo</Btn></>}
           </div>
         </div>
         <div style={{flex:1,overflowY:'auto',padding:22}}>
@@ -3560,6 +4351,9 @@ function Dashboard(){
           {tab==='team'&&<TeamPerformancePanel/>}
           {tab==='demos'&&<DemoPerformancePanel/>}
           {tab==='buyers'&&<BuyerGroupPanel/>}
+          {tab==='leadership'&&<LeadershipPanel toast={toast}/>}
+          {tab==='inspect'&&<InspectionPanel toast={toast}/>}
+          {tab==='docs'&&<DocsPanel toast={toast}/>}
           {tab==='deals'&&<DealsPanel toast={toast}/>}
           {tab==='crm'&&<CRMPanel toast={toast}/>}
           {tab==='signals'&&<SignalLibraryPanel/>}
