@@ -271,6 +271,13 @@ app.get('/api/boards', requireAuth, async (req, res) => {
       const viewers = await sql`
         SELECT board_id, COUNT(*)::int AS n FROM board_viewers
         WHERE board_id = ANY(${ids}) GROUP BY board_id`.catch(() => []);
+      // board_summary is a legacy table that may hold nothing for these boards,
+      // so count the opens we logged ourselves and use whichever is higher.
+      const opens = await sql`
+        SELECT board_id::text AS board_id, COUNT(*)::int AS n,
+               MAX(created_at) AS last_at
+        FROM board_view_log WHERE board_id::text = ANY(${ids})
+        GROUP BY board_id`.catch(() => []);
       boards.forEach(b => {
         const bid = String(b.id);
         const avail = (durations.find(d => String(d.board_id) === bid) || {}).total || 0;
@@ -283,6 +290,13 @@ app.get('/api/boards', requireAuth, async (req, res) => {
         b.engagement = scores.length ? Math.max(...scores) : 0;
         b.engagement_band = engagementBand(b.engagement);
         b.stakeholders = (viewers.find(v => v.board_id === bid) || {}).n || 0;
+        // Whichever source knows about more opens wins; the summary table is
+        // often empty for boards this app created.
+        const logged = (opens.find(o => o.board_id === bid) || {}).n || 0;
+        b.views = Math.max(Number(b.views) || 0, logged, b.stakeholders);
+        if (!b.last_activity_at) {
+          b.last_activity_at = (opens.find(o => o.board_id === bid) || {}).last_at || null;
+        }
       });
     }
     res.json(boards);
@@ -372,7 +386,22 @@ Rules:
 });
 
 // Ensure the board tables have what the inserts below need.
+
+// Schema migrations are idempotent, but they were re-running on every call —
+// and the leadership and pipeline views call them once per deal. Twenty-five
+// deals meant roughly a thousand round trips before any real work began. They
+// now run once per process; a deploy restarts the process, so a new column
+// still lands on the next boot.
+const _migrations = {};
+function runOnce(key, fn) {
+  if (!_migrations[key]) {
+    _migrations[key] = fn().catch(err => { delete _migrations[key]; throw err; });
+  }
+  return _migrations[key];
+}
+
 async function ensureBoardTables() {
+  return runOnce('ensureBoardTables', async () => {
   await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS share_token TEXT`.catch(() => {});
   await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS personalized_intro TEXT`.catch(() => {});
   await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS first_view_notified TIMESTAMPTZ`.catch(() => {});
@@ -409,6 +438,7 @@ async function ensureBoardTables() {
   // Backfill any board left without a share token by an earlier version.
   await sql`UPDATE boards SET share_token = encode(gen_random_bytes(12),'hex')
             WHERE share_token IS NULL OR share_token = ''`.catch(() => {});
+  });
 }
 
 app.post('/api/boards', requireAuth, async (req, res) => {
@@ -726,6 +756,7 @@ app.post('/api/videos/sign', requireAuth, (req, res) => {
 // Make sure the videos table has every column the insert below needs.
 // The table predates this file, so older deployments may be missing columns.
 async function ensureVideosTable() {
+  return runOnce('ensureVideosTable', async () => {
   await sql`CREATE TABLE IF NOT EXISTS videos (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     org_id UUID,
@@ -745,6 +776,7 @@ async function ensureVideosTable() {
   await sql`ALTER TABLE videos ADD COLUMN IF NOT EXISTS important BOOLEAN DEFAULT false`.catch(() => {});
   await sql`ALTER TABLE videos ADD COLUMN IF NOT EXISTS chapters TEXT DEFAULT '[]'`.catch(() => {});
   await sql`ALTER TABLE videos ADD COLUMN IF NOT EXISTS avg_watch_seconds INT DEFAULT 0`.catch(() => {});
+  });
 }
 
 app.post('/api/videos', requireAuth, async (req, res) => {
@@ -994,14 +1026,19 @@ app.post('/api/share/:token/view', async (req, res) => {
     `;
     if (!board) return;
 
-    // Increment view count
+    // Views used to go into board_events, falling back to an UPDATE on
+    // board_summary — a row the app never inserts, so the UPDATE matched
+    // nothing and every board read "—" forever. board_view_log below is the
+    // reliable record; this keeps the legacy tables in step where they exist.
     await sql`
       INSERT INTO board_events (board_id, event_type, created_at)
-      VALUES (${board.id}, 'view', NOW())
-    `.catch(() => {
-      sql`UPDATE board_summary SET views = COALESCE(views, 0) + 1, last_activity_at = NOW()
-          WHERE id = ${board.id}`.catch(() => {});
-    });
+      VALUES (${board.id}, 'view', NOW())`.catch(() => {});
+    await sql`
+      INSERT INTO board_summary (id, views, last_activity_at)
+      VALUES (${board.id}, 1, NOW())
+      ON CONFLICT (id) DO UPDATE SET
+        views = COALESCE(board_summary.views, 0) + 1,
+        last_activity_at = NOW()`.catch(() => {});
 
     // Track unique viewer IPs for champion detection
     const viewerIp = req.headers['x-forwarded-for']?.split(',')[0] || req.socket.remoteAddress || 'unknown';
@@ -1372,10 +1409,10 @@ app.post('/api/debug/email/test', requireAuth, async (req, res) => {
   res.json({ to, ...result });
 });
 
-// ── CONSENSUS MAP ─────────────────────────────────────────────────────────────
+// ── ALIGNMENT MAP ──────────────────────────────────────────────────────────────
 // Every stakeholder's traffic lights for one board, side by side, so the rep can
 // see where the buying committee agrees, splits, or hasn't shown up at all.
-app.get('/api/boards/:id/consensus', requireAuth, async (req, res) => {
+const alignmentHandler = async (req, res) => {
   try {
     await ensureViewerTables();
     const [board] = await sql`SELECT * FROM boards WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
@@ -1431,10 +1468,15 @@ app.get('/api/boards/:id/consensus', requireAuth, async (req, res) => {
       splits: rows.filter(x => x.verdict === 'split').length,
     });
   } catch (err) {
-    console.error('consensus error:', err);
-    res.status(500).json({ error: 'Failed to build consensus map: ' + (err.message || String(err)) });
+    console.error('alignment error:', err);
+    res.status(500).json({ error: 'Failed to read the committee: ' + (err.message || String(err)) });
   }
-});
+};
+
+app.get('/api/boards/:id/alignment', requireAuth, alignmentHandler);
+// The old path, so a tab left open on the previous build keeps working.
+app.get('/api/boards/:id/consensus', requireAuth, alignmentHandler);
+
 
 // ── SIGNAL LIBRARY ────────────────────────────────────────────────────────────
 // What actually lands, aggregated across every board this org has ever sent.
@@ -1565,6 +1607,7 @@ app.get('/api/analytics/buyer-group', requireAuth, async (req, res) => {
 // ── TOURS ─────────────────────────────────────────────────────────────────────
 // The client has always called these routes; they were never implemented.
 async function ensureTourTables() {
+  return runOnce('ensureTourTables', async () => {
   await sql`CREATE TABLE IF NOT EXISTS tours (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     org_id UUID,
@@ -1585,6 +1628,7 @@ async function ensureTourTables() {
   await sql`ALTER TABLE tour_steps ADD COLUMN IF NOT EXISTS hotspots JSONB DEFAULT '[]'::jsonb`.catch(() => {});
   await sql`ALTER TABLE tour_steps ADD COLUMN IF NOT EXISTS sort_order INT DEFAULT 0`.catch(() => {});
   await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS tour_id UUID`.catch(() => {});
+  });
 }
 
 app.get('/api/tours', requireAuth, async (req, res) => {
@@ -1658,18 +1702,22 @@ app.post('/api/tours/sign-image', requireAuth, (req, res) => {
 });
 
 app.post('/api/tours/:id/steps', requireAuth, async (req, res) => {
-  const { imageUrl, title, description, hotspots } = req.body || {};
-  if (!imageUrl) return res.status(400).json({ error: 'imageUrl required' });
+  const { imageUrl, title, description, hotspots, stepType, prompt, choices, persona } = req.body || {};
+  const type = STEP_TYPES.includes(stepType) ? stepType : 'screen';
+  // Only a screen needs a picture; a question, a gate or an ending does not.
+  if (type === 'screen' && !imageUrl) return res.status(400).json({ error: 'imageUrl required' });
   try {
-    await ensureTourTables();
+    await ensureTour2Tables();
     const [tour] = await sql`SELECT id FROM tours WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
     if (!tour) return res.status(404).json({ error: 'Tour not found' });
     const [{ next }] = await sql`
       SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM tour_steps WHERE tour_id = ${tour.id}`;
     const [step] = await sql`
-      INSERT INTO tour_steps (tour_id, image_url, title, description, hotspots, sort_order)
-      VALUES (${tour.id}, ${imageUrl}, ${title || ''}, ${description || ''},
-              ${JSON.stringify(hotspots || [])}::jsonb, ${next})
+      INSERT INTO tour_steps (tour_id, image_url, title, description, hotspots, sort_order,
+                              step_type, prompt, choices, persona)
+      VALUES (${tour.id}, ${imageUrl || ''}, ${title || ''}, ${description || ''},
+              ${JSON.stringify(hotspots || [])}::jsonb, ${next},
+              ${type}, ${prompt || ''}, ${JSON.stringify(choices || [])}::jsonb, ${persona || ''})
       RETURNING *`;
     res.json(step);
   } catch (err) {
@@ -1679,17 +1727,23 @@ app.post('/api/tours/:id/steps', requireAuth, async (req, res) => {
 });
 
 app.patch('/api/tours/:id/steps/:stepId', requireAuth, async (req, res) => {
-  const { title, description, hotspots } = req.body || {};
+  const { title, description, hotspots, stepType, prompt, choices, persona, nextStepId, sortOrder } = req.body || {};
   try {
     if (!(await ownsTour(req.user.orgId, req.params.id))) return res.status(404).json(DENY);
-    await ensureTourTables();
+    await ensureTour2Tables();
     const [existing] = await sql`SELECT * FROM tour_steps WHERE id = ${req.params.stepId} AND tour_id = ${req.params.id}`;
     if (!existing) return res.status(404).json({ error: 'Step not found' });
     const [step] = await sql`
       UPDATE tour_steps SET
-        title       = ${title === undefined ? existing.title : title},
-        description = ${description === undefined ? existing.description : description},
-        hotspots    = ${JSON.stringify(hotspots === undefined ? (existing.hotspots || []) : (hotspots || []))}::jsonb
+        title        = ${title === undefined ? existing.title : title},
+        description  = ${description === undefined ? existing.description : description},
+        hotspots     = ${JSON.stringify(hotspots === undefined ? (existing.hotspots || []) : (hotspots || []))}::jsonb,
+        step_type    = ${stepType === undefined ? (existing.step_type || 'screen') : (STEP_TYPES.includes(stepType) ? stepType : 'screen')},
+        prompt       = ${prompt === undefined ? (existing.prompt || '') : prompt},
+        choices      = ${JSON.stringify(choices === undefined ? (existing.choices || []) : (choices || []))}::jsonb,
+        persona      = ${persona === undefined ? (existing.persona || '') : persona},
+        next_step_id = ${nextStepId === undefined ? existing.next_step_id : (nextStepId || null)},
+        sort_order   = ${sortOrder === undefined ? existing.sort_order : Number(sortOrder)}
       WHERE id = ${req.params.stepId} AND tour_id = ${req.params.id}
       RETURNING *`;
     res.json(step);
@@ -1797,6 +1851,7 @@ app.get('/api/public/tours/:id', async (req, res) => {
 // The deal checklist the rep and the champion run together. Nested, and either
 // side can tick items, add notes, or add steps of their own.
 async function ensurePlanTables() {
+  return runOnce('ensurePlanTables', async () => {
   await sql`CREATE TABLE IF NOT EXISTS partner_plan (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     board_id TEXT NOT NULL,
@@ -1812,6 +1867,7 @@ async function ensurePlanTables() {
     created_at TIMESTAMPTZ DEFAULT NOW()
   )`.catch(() => {});
   await sql`CREATE INDEX IF NOT EXISTS partner_plan_board_idx ON partner_plan (board_id)`.catch(() => {});
+  });
 }
 
 // The standard enterprise path to signature. Seeded per board, then edited.
@@ -2058,10 +2114,11 @@ app.post('/api/share/:token/plan', async (req, res) => {
 });
 
 // ── PER-VIEWER TRACKING ───────────────────────────────────────────────────────
-// Everything below (engagement meter, consensus map, signal library, buyer
+// Everything below (engagement meter, alignment map, signal library, buyer
 // groups) needs to know WHO did WHAT. Ratings used to be stored once per board
 // and watch time was a single global number per video, so neither was possible.
 async function ensureViewerTables() {
+  return runOnce('ensureViewerTables', async () => {
   await sql`CREATE TABLE IF NOT EXISTS board_viewers (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     board_id TEXT NOT NULL,
@@ -2095,8 +2152,24 @@ async function ensureViewerTables() {
     created_at TIMESTAMPTZ DEFAULT NOW()
   )`.catch(() => {});
   await sql`CREATE INDEX IF NOT EXISTS watch_events_board_idx ON watch_events (board_id)`.catch(() => {});
+  // This has to be created before it is altered. It wasn't, so on a fresh
+  // database both ALTERs failed, the forward endpoint then created the table
+  // without these two columns, and every forward insert failed silently.
+  await sql`CREATE TABLE IF NOT EXISTS board_forwards (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    board_id UUID NOT NULL,
+    forwarded_by_email TEXT,
+    forwarded_to_email TEXT NOT NULL,
+    role TEXT,
+    note TEXT,
+    forward_token TEXT,
+    video_ids JSONB DEFAULT '[]'::jsonb,
+    viewed_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+  )`.catch(() => {});
   await sql`ALTER TABLE board_forwards ADD COLUMN IF NOT EXISTS forward_token TEXT`.catch(() => {});
   await sql`ALTER TABLE board_forwards ADD COLUMN IF NOT EXISTS video_ids JSONB DEFAULT '[]'::jsonb`.catch(() => {});
+  });
 }
 
 // Resolve (or create) the viewer behind a request. viewerKey is a random id the
@@ -2306,22 +2379,17 @@ app.post('/api/share/:token/forward', async (req, res) => {
   try {
     const forwardToken = crypto.randomBytes(9).toString('hex');
 
-    // Track the forward
-    await sql`CREATE TABLE IF NOT EXISTS board_forwards (
-      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-      board_id UUID NOT NULL,
-      forwarded_by_email TEXT,
-      forwarded_to_email TEXT NOT NULL,
-      role TEXT,
-      note TEXT,
-      viewed_at TIMESTAMPTZ,
-      created_at TIMESTAMPTZ DEFAULT NOW()
-    )`.catch(()=>{});
-
+    // The table and its columns are owned by ensureViewerTables, called above.
     await sql`INSERT INTO board_forwards (board_id, forwarded_by_email, forwarded_to_email, role, note, forward_token, video_ids)
       VALUES (${board.id}, ${fromEmail || null}, ${email}, ${role || null}, ${note || null},
               ${forwardToken}, ${JSON.stringify(Array.isArray(videoIds) ? videoIds : [])}::jsonb)
-    `.catch((e)=>console.error('forward insert failed:', e.message));
+    `.catch(async (e) => {
+      console.error('forward insert failed:', e.message);
+      // Last resort so the share is never lost, even on an odd legacy table.
+      await sql`INSERT INTO board_forwards (board_id, forwarded_by_email, forwarded_to_email, role, note)
+                VALUES (${board.id}, ${fromEmail || null}, ${email}, ${role || null}, ${note || null})`
+        .catch(e2 => console.error('forward fallback insert failed too:', e2.message));
+    });
 
     // Carries the forward token so we know who this is and what they were sent.
     const shareUrl = `${process.env.APP_URL || 'https://demoflow.onrender.com'}/share/${board.share_token}?fwd=${forwardToken}`;
@@ -2684,6 +2752,7 @@ app.patch('/api/org/settings', requireAuth, async (req, res) => {
 const DEAL_STAGES = ['discovery', 'demo', 'evaluation', 'business_case', 'procurement', 'closed_won', 'closed_lost'];
 
 async function ensureDealTables() {
+  return runOnce('ensureDealTables', async () => {
   await sql`CREATE TABLE IF NOT EXISTS deals (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     org_id TEXT,
@@ -2764,6 +2833,7 @@ async function ensureDealTables() {
     synced_at TIMESTAMPTZ
   )`.catch(() => {});
   await sql`CREATE INDEX IF NOT EXISTS crm_events_pending_idx ON crm_events (org_id, status)`.catch(() => {});
+  });
 }
 
 // The Partner Plan belongs to the deal when the board is part of one, so every
@@ -3999,6 +4069,7 @@ const DOC_CATEGORIES = [
 ];
 
 async function ensureDocTables() {
+  return runOnce('ensureDocTables', async () => {
   await sql`CREATE TABLE IF NOT EXISTS trust_docs (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     org_id TEXT,
@@ -4018,6 +4089,7 @@ async function ensureDocTables() {
     created_at TIMESTAMPTZ DEFAULT NOW()
   )`.catch(() => {});
   await sql`CREATE INDEX IF NOT EXISTS doc_requests_board_idx ON doc_requests (board_id)`.catch(() => {});
+  });
 }
 
 app.get('/api/docs', requireAuth, async (req, res) => {
@@ -4139,6 +4211,7 @@ app.post('/api/share/:token/docs/request', async (req, res) => {
 // ══════════════════════════════════════════════════════════════════════════════
 
 async function ensureRoiTables() {
+  return runOnce('ensureRoiTables', async () => {
   await sql`CREATE TABLE IF NOT EXISTS deal_roi (
     deal_id UUID PRIMARY KEY,
     people NUMERIC DEFAULT 0,
@@ -4165,6 +4238,7 @@ async function ensureRoiTables() {
     updated_at TIMESTAMPTZ DEFAULT NOW()
   )`.catch(() => {});
   await sql`ALTER TABLE deals ADD COLUMN IF NOT EXISTS owner_id UUID`.catch(() => {});
+  });
 }
 
 const ROI_DEFAULTS = {
@@ -4545,11 +4619,13 @@ app.get('/api/leadership', requireAuth, async (req, res) => {
 // ══════════════════════════════════════════════════════════════════════════════
 
 async function ensureProfileColumns() {
+  return runOnce('ensureProfileColumns', async () => {
   await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT`.catch(() => {});
   await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS job_title TEXT`.catch(() => {});
   await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT`.catch(() => {});
   await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS calendar_url TEXT`.catch(() => {});
   await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS bio TEXT`.catch(() => {});
+  });
 }
 
 app.get('/api/me/profile', requireAuth, async (req, res) => {
@@ -4653,6 +4729,7 @@ function requireSuperAdmin(req, res, next) {
 const SANDBOX_TABS = ['boards', 'videos', 'tours', 'profile'];
 
 async function ensureAccountColumns() {
+  return runOnce('ensureAccountColumns', async () => {
   await sql`ALTER TABLE organizations ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'active'`.catch(() => {});
   await sql`ALTER TABLE organizations ADD COLUMN IF NOT EXISTS tier TEXT DEFAULT 'full'`.catch(() => {});
   await sql`ALTER TABLE organizations ADD COLUMN IF NOT EXISTS requested_at TIMESTAMPTZ DEFAULT NOW()`.catch(() => {});
@@ -4664,6 +4741,7 @@ async function ensureAccountColumns() {
   // Everything that existed before this feature keeps working: no status means active.
   await sql`UPDATE organizations SET status = 'active' WHERE status IS NULL`.catch(() => {});
   await sql`UPDATE organizations SET tier = 'full' WHERE tier IS NULL`.catch(() => {});
+  });
 }
 
 function accountEmailHtml({ name, orgName, appUrl, approved, reason }) {
@@ -4987,6 +5065,7 @@ function domainMatches(candidate, allowed) {
 }
 
 async function ensureDomainColumns() {
+  return runOnce('ensureDomainColumns', async () => {
   await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS domain_lock BOOLEAN`.catch(() => {});
   await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS locked_domain TEXT`.catch(() => {});
   await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS allowed_domains JSONB DEFAULT '[]'::jsonb`.catch(() => {});
@@ -5005,6 +5084,7 @@ async function ensureDomainColumns() {
     const r = await sql`UPDATE boards SET domain_lock = FALSE WHERE domain_lock IS NULL`.catch(() => null);
     console.log('domain lock: existing boards left unlocked', r ? '' : '(backfill skipped)');
   }
+  });
 }
 
 // Work out the policy for one board: is the lock on, and which domains pass.
@@ -5105,6 +5185,620 @@ app.patch('/api/settings/domain-lock', requireAuth, async (req, res) => {
     res.json({ ok: true, on: !!on });
   } catch (err) {
     res.status(500).json({ error: 'Failed to save: ' + (err.message || String(err)) });
+  }
+});
+
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  THE FOUR PANELS THAT WERE CALLING ROUTES THAT DID NOT EXIST
+// ══════════════════════════════════════════════════════════════════════════════
+
+// ── Per-board demolytics: who watched what, in which order, how far ─────────
+app.get('/api/boards/:id/demolytics', requireAuth, async (req, res) => {
+  try {
+    if (!(await ownsBoard(req.user.orgId, req.params.id))) return res.status(404).json(DENY);
+    await ensureViewerTables().catch(() => {});
+    const bid = String(req.params.id);
+
+    const videos = await sql`
+      SELECT v.id::text AS id, v.title, v.duration
+      FROM videos v JOIN board_videos bv ON bv.video_id::text = v.id::text
+      WHERE bv.board_id::text = ${bid}`.catch(() => []);
+    const viewers = await sql`
+      SELECT id, name, email, first_seen FROM board_viewers
+      WHERE board_id::text = ${bid} ORDER BY first_seen ASC`.catch(() => []);
+    const events = await sql`
+      SELECT viewer_id, video_id::text AS video_id, MAX(seconds)::int AS seconds,
+             MAX(pct)::int AS pct, COUNT(*)::int AS plays, MIN(created_at) AS started
+      FROM watch_events WHERE board_id::text = ${bid}
+      GROUP BY viewer_id, video_id`.catch(() => []);
+
+    const titleOf = {};
+    videos.forEach(v => { titleOf[v.id] = v.title || 'Untitled'; });
+
+    // One session per viewer: everything they have watched on this board.
+    const sessions = viewers.map(vw => {
+      const mine = events.filter(e => e.viewer_id === vw.id);
+      const videoSessions = mine.map(e => {
+        const dur = (videos.find(v => v.id === e.video_id) || {}).duration || 0;
+        return {
+          videoId: e.video_id, title: titleOf[e.video_id] || 'Untitled',
+          watchDuration: e.seconds || 0, avgPct: e.pct || 0, maxPct: e.pct || 0,
+          completed: (e.pct || 0) >= 90, rewatches: Math.max(0, (e.plays || 1) - 1),
+          totalPlays: e.plays || 0, uniqueViewers: 1,
+          // Ten buckets, filled up to how far they actually got.
+          heatmap: Array.from({ length: 10 }, (_, i) => ((e.pct || 0) >= (i + 1) * 10 ? 1 : 0)),
+          recipientStats: [{ name: vw.name || vw.email || 'Anonymous', pct: e.pct || 0 }],
+        };
+      });
+      const avgPct = videoSessions.length
+        ? Math.round(videoSessions.reduce((t, v) => t + v.avgPct, 0) / videoSessions.length) : 0;
+      return {
+        sessionId: vw.id, recipientId: vw.id,
+        recipientName: vw.name || vw.email || 'Anonymous',
+        startTime: vw.first_seen, totalVideosWatched: videoSessions.length,
+        avgPct, videoSessions,
+      };
+    }).filter(s => s.totalVideosWatched > 0);
+
+    // "Branch clicks" here means the order they moved between clips.
+    const branchClicks = [];
+    events.slice().sort((a, b) => new Date(a.started) - new Date(b.started)).forEach(e => {
+      const vw = viewers.find(v => v.id === e.viewer_id);
+      branchClicks.push({
+        recipientName: (vw && (vw.name || vw.email)) || 'Anonymous',
+        toVideoTitle: titleOf[e.video_id] || 'Untitled',
+        time: e.started,
+      });
+    });
+
+    // DemoDetail destructures board, videoAnalytics and summary as well.
+    const [board] = await sql`
+      SELECT id, title, prospect_org, share_token FROM boards WHERE id::text = ${bid}`.catch(() => []);
+    const videoAnalytics = videos.map(v => {
+      const mine = events.filter(e => e.video_id === v.id);
+      const plays = mine.reduce((t, e) => t + (e.plays || 0), 0);
+      return {
+        videoId: v.id, title: v.title || 'Untitled',
+        totalPlays: plays, uniqueViewers: mine.length,
+        rewatches: mine.reduce((t, e) => t + Math.max(0, (e.plays || 1) - 1), 0),
+        avgPct: mine.length ? Math.round(mine.reduce((t, e) => t + (e.pct || 0), 0) / mine.length) : 0,
+        watchDuration: mine.reduce((t, e) => t + (e.seconds || 0), 0),
+      };
+    }).sort((a, b) => b.totalPlays - a.totalPlays);
+
+    const [qa] = await sql`
+      SELECT COUNT(*)::int AS n FROM board_qa WHERE board_id::text = ${bid}`.catch(() => [{ n: 0 }]);
+    const lastSeen = viewers.reduce((m, v) => {
+      const t = v.first_seen ? new Date(v.first_seen).getTime() : 0;
+      return t > m ? t : m;
+    }, 0);
+
+    res.json({
+      board: board || { id: bid, title: '', prospect_org: '', share_token: '' },
+      videoAnalytics,
+      timeline: [],
+      summary: {
+        totalViews: events.reduce((t, e) => t + (e.plays || 0), 0),
+        uniqueViewers: sessions.length,
+        lastSeen: lastSeen ? new Date(lastSeen).toISOString() : null,
+        agentQuestions: (qa && qa.n) || 0,
+        followupRequested: 0,
+      },
+      sessions, branchClicks: branchClicks.slice(-40),
+    });
+  } catch (err) {
+    console.error('demolytics error:', err);
+    res.status(500).json({ error: 'Failed to load demolytics: ' + (err.message || String(err)) });
+  }
+});
+
+// Weekly activity on a board, for the sparkline.
+app.get('/api/boards/:id/momentum', requireAuth, async (req, res) => {
+  try {
+    if (!(await ownsBoard(req.user.orgId, req.params.id))) return res.status(404).json(DENY);
+    await ensureViewerTables().catch(() => {});
+    const rows = await sql`
+      SELECT to_char(date_trunc('week', created_at), 'YYYY-MM-DD') AS week,
+             COUNT(*)::int AS events
+      FROM watch_events WHERE board_id::text = ${String(req.params.id)}
+        AND created_at > NOW() - INTERVAL '12 weeks'
+      GROUP BY 1 ORDER BY 1`.catch(() => []);
+    res.json(rows);
+  } catch (err) {
+    console.error('momentum error:', err);
+    res.json([]);   // a sparkline is decoration; never fail the page for it
+  }
+});
+
+// A short read on where a board stands, from its own signals.
+app.post('/api/ai/deal-summary', requireAuth, async (req, res) => {
+  const { boardId } = req.body || {};
+  try {
+    if (!(await ownsBoard(req.user.orgId, boardId))) return res.status(404).json(DENY);
+    const [board] = await sql`SELECT id, title, prospect_org, deal_id FROM boards WHERE id::text = ${String(boardId)}`;
+    await ensureDealTables().catch(() => {});
+    let deal = null;
+    if (board.deal_id) { const [d] = await sql`SELECT * FROM deals WHERE id = ${board.deal_id}`.catch(() => []); deal = d || null; }
+    const ctx = await followupContext(deal, [board.id]);
+    const cov = await roleCoverage([String(board.id)]);
+
+    const lines = [];
+    lines.push(`${cov.engagedCount} ${cov.engagedCount === 1 ? 'person has' : 'people have'} engaged, covering ${cov.requiredMet} of ${cov.requiredTotal} required roles.`);
+    if (ctx.mustSee.length) lines.push(`They flagged ${andList(ctx.mustSee.slice(0, 3))} as what matters most.`);
+    if (ctx.notRelevant.length) lines.push(`${andList(ctx.notRelevant.slice(0, 2))} ${ctx.notRelevant.length === 1 ? 'was' : 'were'} marked not relevant.`);
+    if (ctx.missingRoles.length) lines.push(`Still missing: ${ctx.missingRoles.join(', ')}.`);
+    if (ctx.openQuestions.length) lines.push(`${ctx.openQuestions.length} question${ctx.openQuestions.length === 1 ? '' : 's'} unanswered.`);
+    if (ctx.nextSteps.length) lines.push(`Next on the plan: ${ctx.nextSteps[0].title}.`);
+    const fallback = lines.join(' ');
+
+    if (!process.env.ANTHROPIC_API_KEY) return res.json({ summary: fallback, source: 'template' });
+    try {
+      const r = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-api-key': process.env.ANTHROPIC_API_KEY,
+                   'anthropic-version': '2023-06-01' },
+        body: JSON.stringify({
+          model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-4-5',
+          max_tokens: 300,
+          messages: [{ role: 'user', content:
+`Summarise where this deal stands, in three sentences, using ONLY these facts. Invent nothing.
+
+Account: ${board.prospect_org || ''}
+Engaged: ${ctx.engaged.map(e => `${e.name}${e.role ? ' (' + e.role + ')' : ''}`).join(', ') || 'nobody'}
+Roles missing: ${ctx.missingRoles.join(', ') || 'none'}
+Flagged important: ${ctx.mustSee.join(', ') || 'none'}
+Flagged not relevant: ${ctx.notRelevant.join(', ') || 'none'}
+Unanswered questions: ${ctx.openQuestions.map(q => q.q).join(' | ') || 'none'}
+Next steps: ${ctx.nextSteps.map(s => s.title).join(' | ') || 'none'}
+
+Plain, direct, no hype. Say what the rep should do next. Output only the summary.` }],
+        }),
+      });
+      if (!r.ok) return res.json({ summary: fallback, source: 'template' });
+      const j = await r.json();
+      const text = j && j.content && j.content[0] && j.content[0].text;
+      res.json({ summary: text ? text.trim() : fallback, source: text ? 'ai' : 'template' });
+    } catch { res.json({ summary: fallback, source: 'template' }); }
+  } catch (err) {
+    console.error('deal summary error:', err);
+    res.status(500).json({ error: 'Failed to build a summary: ' + (err.message || String(err)) });
+  }
+});
+
+// ── Team performance: boards sent, views earned, engagement per rep ─────────
+app.get('/api/analytics/team', requireAuth, async (req, res) => {
+  try {
+    await ensureViewerTables().catch(() => {});
+    const boards = await sql`
+      SELECT id::text AS id, created_by::text AS created_by FROM boards
+      WHERE org_id::text = ${String(req.user.orgId)}`.catch(() => []);
+    const members = await sql`
+      SELECT u.id::text AS id, u.email, u.full_name FROM users u
+      JOIN memberships m ON m.user_id::text = u.id::text
+      WHERE m.org_id::text = ${String(req.user.orgId)}`.catch(() => []);
+    const ids = boards.map(b => b.id);
+    const viewers = ids.length ? await sql`
+      SELECT board_id::text AS board_id, id FROM board_viewers
+      WHERE board_id::text = ANY(${ids})`.catch(() => []) : [];
+    const watch = ids.length ? await sql`
+      SELECT board_id::text AS board_id, viewer_id, SUM(seconds)::int AS secs
+      FROM watch_events WHERE board_id::text = ANY(${ids})
+      GROUP BY board_id, viewer_id`.catch(() => []) : [];
+    const avail = ids.length ? await sql`
+      SELECT bv.board_id::text AS board_id, COALESCE(SUM(v.duration), 0)::int AS total
+      FROM board_videos bv JOIN videos v ON bv.video_id::text = v.id::text
+      WHERE bv.board_id::text = ANY(${ids}) GROUP BY bv.board_id`.catch(() => []) : [];
+    const availBy = {};
+    avail.forEach(a => { availBy[a.board_id] = a.total; });
+
+    const byRep = {};
+    const rep = id => {
+      const key = id || 'unassigned';
+      if (!byRep[key]) {
+        const u = members.find(m => m.id === key);
+        byRep[key] = { repId: key, name: (u && (u.full_name || u.email)) || 'Unassigned',
+          email: (u && u.email) || '', boardsSent: 0, totalViews: 0, uniqueViewers: 0,
+          _scores: [] };
+      }
+      return byRep[key];
+    };
+    boards.forEach(b => {
+      const r = rep(b.created_by);
+      r.boardsSent++;
+      const mine = viewers.filter(v => v.board_id === b.id);
+      r.uniqueViewers += mine.length;
+      const w = watch.filter(x => x.board_id === b.id);
+      r.totalViews += w.length;
+      const total = availBy[b.id] || 0;
+      w.forEach(x => r._scores.push(engagementScore(Number(x.secs) || 0, total)));
+    });
+    const reps = Object.values(byRep).map(r => ({
+      repId: r.repId, name: r.name, email: r.email,
+      boardsSent: r.boardsSent, totalViews: r.totalViews, uniqueViewers: r.uniqueViewers,
+      avgEngagement: r._scores.length
+        ? Math.round(r._scores.reduce((a, b) => a + b, 0) / r._scores.length) : 0,
+    })).sort((a, b) => b.avgEngagement - a.avgEngagement || b.boardsSent - a.boardsSent);
+
+    res.json({ reps, totalBoards: boards.length,
+      totalViews: reps.reduce((t, r) => t + r.totalViews, 0) });
+  } catch (err) {
+    console.error('team analytics error:', err);
+    res.status(500).json({ error: 'Failed to load team performance: ' + (err.message || String(err)) });
+  }
+});
+
+// ── Demo performance: which clips earn attention across every board ─────────
+app.get('/api/analytics/demos', requireAuth, async (req, res) => {
+  try {
+    await ensureViewerTables().catch(() => {});
+    const rows = await sql`
+      SELECT v.id::text AS "videoId", v.title, v.duration,
+             COUNT(w.*)::int AS "totalPlays",
+             COUNT(DISTINCT w.viewer_id)::int AS "uniqueViewers",
+             COALESCE(SUM(w.seconds), 0)::int AS "watchDuration",
+             COALESCE(ROUND(AVG(NULLIF(w.pct, 0))), 0)::int AS "avgPct",
+             COUNT(DISTINCT bv.board_id)::int AS "boardCount"
+      FROM videos v
+      JOIN board_videos bv ON bv.video_id::text = v.id::text
+      JOIN boards b ON b.id::text = bv.board_id::text
+      LEFT JOIN watch_events w ON w.video_id::text = v.id::text
+                              AND w.board_id::text = bv.board_id::text
+      WHERE b.org_id::text = ${String(req.user.orgId)}
+      GROUP BY v.id, v.title, v.duration
+      ORDER BY "totalPlays" DESC, "watchDuration" DESC`.catch(() => []);
+
+    // How each clip was rated, so a clip that is watched but always skipped is visible.
+    const signals = await sql`
+      SELECT r.video_id::text AS id, r.signal, COUNT(*)::int AS n
+      FROM viewer_ratings r
+      JOIN board_viewers bvw ON bvw.id = r.viewer_id
+      JOIN boards b ON b.id::text = bvw.board_id::text
+      WHERE b.org_id::text = ${String(req.user.orgId)}
+      GROUP BY r.video_id, r.signal`.catch(() => []);
+    const sigBy = {};
+    signals.forEach(s => {
+      sigBy[s.id] = sigBy[s.id] || { green: 0, yellow: 0, red: 0 };
+      if (sigBy[s.id][s.signal] !== undefined) sigBy[s.id][s.signal] = s.n;
+    });
+
+    const demoStats = rows.map(r => {
+      const s = sigBy[r.videoId] || { green: 0, yellow: 0, red: 0 };
+      const rated = s.green + s.yellow + s.red;
+      return { ...r, title: r.title || 'Untitled',
+        completionRate: r.avgPct || 0,
+        mustSee: s.green, notRelevant: s.red,
+        mustSeePct: rated ? Math.round((s.green / rated) * 100) : null };
+    });
+    res.json({ demoStats,
+      totalPlays: demoStats.reduce((t, d) => t + (d.totalPlays || 0), 0),
+      totalVideos: demoStats.length });
+  } catch (err) {
+    console.error('demo analytics error:', err);
+    res.status(500).json({ error: 'Failed to load demo performance: ' + (err.message || String(err)) });
+  }
+});
+
+// ── API keys ────────────────────────────────────────────────────────────────
+// The raw key is shown once and only its hash is stored, so a leaked database
+// does not hand over working credentials.
+async function ensureApiKeyTable() {
+  return runOnce('ensureApiKeyTable', async () => {
+    await sql`CREATE TABLE IF NOT EXISTS api_keys (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      org_id TEXT NOT NULL,
+      name TEXT DEFAULT '',
+      key_hash TEXT NOT NULL,
+      key_prefix TEXT DEFAULT '',
+      active BOOLEAN DEFAULT TRUE,
+      last_used_at TIMESTAMPTZ,
+      created_by TEXT,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    )`.catch(() => {});
+    await sql`CREATE INDEX IF NOT EXISTS api_keys_org_idx ON api_keys (org_id)`.catch(() => {});
+  });
+}
+
+const hashKey = raw => crypto.createHash('sha256').update(String(raw)).digest('hex');
+
+app.get('/api/v1/keys', requireAuth, async (req, res) => {
+  try {
+    await ensureApiKeyTable();
+    const keys = await sql`
+      SELECT id, name, key_prefix, active, last_used_at, created_at
+      FROM api_keys WHERE org_id::text = ${String(req.user.orgId)}
+      ORDER BY created_at DESC`;
+    res.json(keys);
+  } catch (err) {
+    console.error('api keys list error:', err);
+    res.status(500).json({ error: 'Failed to load keys: ' + (err.message || String(err)) });
+  }
+});
+
+app.post('/api/v1/keys', requireAuth, async (req, res) => {
+  const { name } = req.body || {};
+  try {
+    await ensureApiKeyTable();
+    const raw = 'df_live_' + crypto.randomBytes(24).toString('hex');
+    const [row] = await sql`
+      INSERT INTO api_keys (org_id, name, key_hash, key_prefix, created_by)
+      VALUES (${String(req.user.orgId)}, ${name || 'Untitled key'}, ${hashKey(raw)},
+              ${raw.slice(0, 16)}, ${req.user.email || ''})
+      RETURNING id, name, key_prefix, active, created_at`;
+    // The only time the raw key is ever returned.
+    res.json({ ...row, key: raw });
+  } catch (err) {
+    console.error('api key create error:', err);
+    res.status(500).json({ error: 'Failed to create the key: ' + (err.message || String(err)) });
+  }
+});
+
+app.delete('/api/v1/keys/:id', requireAuth, async (req, res) => {
+  try {
+    await ensureApiKeyTable();
+    await sql`DELETE FROM api_keys WHERE id = ${req.params.id} AND org_id::text = ${String(req.user.orgId)}`;
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to revoke the key' });
+  }
+});
+
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  SELF-GUIDED DEMOS v2
+//  A tour stops being a slideshow when it can ask who you are and change what
+//  it shows you. Steps gain a type, a question step routes by answer, and every
+//  step records a view so the drop-off is visible.
+// ══════════════════════════════════════════════════════════════════════════════
+
+const STEP_TYPES = ['screen', 'question', 'gate', 'end'];
+
+async function ensureTour2Tables() {
+  return runOnce('ensureTour2Tables', async () => {
+    await ensureTourTables().catch(() => {});
+    // Tour-level settings
+    await sql`ALTER TABLE tours ADD COLUMN IF NOT EXISTS description TEXT DEFAULT ''`.catch(() => {});
+    await sql`ALTER TABLE tours ADD COLUMN IF NOT EXISTS accent TEXT DEFAULT '#2563EB'`.catch(() => {});
+    await sql`ALTER TABLE tours ADD COLUMN IF NOT EXISTS cta_label TEXT DEFAULT ''`.catch(() => {});
+    await sql`ALTER TABLE tours ADD COLUMN IF NOT EXISTS cta_url TEXT DEFAULT ''`.catch(() => {});
+    await sql`ALTER TABLE tours ADD COLUMN IF NOT EXISTS gate_after INT`.catch(() => {});
+    await sql`ALTER TABLE tours ADD COLUMN IF NOT EXISTS published BOOLEAN DEFAULT TRUE`.catch(() => {});
+    // Step-level: a type, and where to go next
+    await sql`ALTER TABLE tour_steps ADD COLUMN IF NOT EXISTS step_type TEXT DEFAULT 'screen'`.catch(() => {});
+    await sql`ALTER TABLE tour_steps ADD COLUMN IF NOT EXISTS prompt TEXT DEFAULT ''`.catch(() => {});
+    await sql`ALTER TABLE tour_steps ADD COLUMN IF NOT EXISTS choices JSONB DEFAULT '[]'::jsonb`.catch(() => {});
+    await sql`ALTER TABLE tour_steps ADD COLUMN IF NOT EXISTS next_step_id UUID`.catch(() => {});
+    await sql`ALTER TABLE tour_steps ADD COLUMN IF NOT EXISTS persona TEXT DEFAULT ''`.catch(() => {});
+
+    await sql`CREATE TABLE IF NOT EXISTS tour_sessions (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      tour_id UUID NOT NULL,
+      session_key TEXT,
+      persona TEXT DEFAULT '',
+      email TEXT,
+      name TEXT,
+      company TEXT,
+      board_id TEXT,
+      steps_seen INT DEFAULT 0,
+      completed BOOLEAN DEFAULT FALSE,
+      cta_clicked BOOLEAN DEFAULT FALSE,
+      referrer TEXT,
+      started_at TIMESTAMPTZ DEFAULT NOW(),
+      last_at TIMESTAMPTZ DEFAULT NOW()
+    )`.catch(() => {});
+    await sql`CREATE INDEX IF NOT EXISTS tour_sessions_tour_idx ON tour_sessions (tour_id)`.catch(() => {});
+
+    await sql`CREATE TABLE IF NOT EXISTS tour_step_views (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      session_id UUID NOT NULL,
+      tour_id UUID NOT NULL,
+      step_id UUID NOT NULL,
+      dwell_ms INT DEFAULT 0,
+      hotspot_clicks INT DEFAULT 0,
+      answer TEXT,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    )`.catch(() => {});
+    await sql`CREATE INDEX IF NOT EXISTS tour_step_views_tour_idx ON tour_step_views (tour_id)`.catch(() => {});
+  });
+}
+
+// {{company}} and friends, filled from whatever context the link carries.
+function fillTokens(text, ctx) {
+  if (!text) return text;
+  return String(text).replace(/\{\{\s*(\w+)\s*\}\}/g, (m, key) => {
+    const v = ctx && ctx[key.toLowerCase()];
+    return v === undefined || v === null || v === '' ? '' : String(v);
+  });
+}
+
+async function loadTourFull(tourId) {
+  await ensureTour2Tables();
+  const [tour] = await sql`SELECT * FROM tours WHERE id = ${tourId}`.catch(() => []);
+  if (!tour) return null;
+  const steps = await sql`
+    SELECT id, image_url, title, description, hotspots, sort_order,
+           step_type, prompt, choices, next_step_id, persona
+    FROM tour_steps WHERE tour_id = ${tourId}
+    ORDER BY sort_order ASC, created_at ASC`.catch(() => []);
+  return { tour, steps };
+}
+
+// ── Public: what the viewer loads ───────────────────────────────────────────
+app.get('/api/public/tours/:id/full', async (req, res) => {
+  try {
+    const t = await loadTourFull(req.params.id);
+    if (!t || t.tour.published === false) return res.status(404).json({ error: 'Tour not found' });
+    const ctx = { company: req.query.company || '', name: req.query.name || '', persona: req.query.persona || '' };
+    res.json({
+      tour: {
+        id: t.tour.id, title: fillTokens(t.tour.title, ctx),
+        description: fillTokens(t.tour.description, ctx),
+        accent: t.tour.accent || '#2563EB',
+        ctaLabel: t.tour.cta_label || '', ctaUrl: t.tour.cta_url || '',
+        gateAfter: t.tour.gate_after === null || t.tour.gate_after === undefined ? null : Number(t.tour.gate_after),
+      },
+      steps: t.steps.map(s => ({
+        id: s.id, type: STEP_TYPES.includes(s.step_type) ? s.step_type : 'screen',
+        imageUrl: s.image_url || '',
+        title: fillTokens(s.title, ctx), description: fillTokens(s.description, ctx),
+        prompt: fillTokens(s.prompt, ctx),
+        hotspots: Array.isArray(s.hotspots) ? s.hotspots : [],
+        choices: Array.isArray(s.choices) ? s.choices : [],
+        nextStepId: s.next_step_id, persona: s.persona || '',
+        order: s.sort_order || 0,
+      })),
+    });
+  } catch (err) {
+    console.error('public tour error:', err);
+    res.status(500).json({ error: 'Failed to load the tour' });
+  }
+});
+
+// ── Public: a session, so drop-off can be measured ──────────────────────────
+app.post('/api/public/tours/:id/session', async (req, res) => {
+  const { sessionKey, boardId, referrer, company, name } = req.body || {};
+  try {
+    await ensureTour2Tables();
+    const [existing] = sessionKey ? await sql`
+      SELECT id FROM tour_sessions WHERE tour_id = ${req.params.id} AND session_key = ${sessionKey}
+      LIMIT 1`.catch(() => []) : [];
+    if (existing) {
+      await sql`UPDATE tour_sessions SET last_at = NOW() WHERE id = ${existing.id}`.catch(() => {});
+      return res.json({ sessionId: existing.id });
+    }
+    const [s] = await sql`
+      INSERT INTO tour_sessions (tour_id, session_key, board_id, referrer, company, name)
+      VALUES (${req.params.id}, ${sessionKey || null}, ${boardId || null},
+              ${(referrer || '').slice(0, 300)}, ${company || null}, ${name || null})
+      RETURNING id`;
+    res.json({ sessionId: s.id });
+  } catch (err) {
+    console.error('tour session error:', err);
+    res.json({ sessionId: null });   // never block the viewer on analytics
+  }
+});
+
+app.post('/api/public/tours/:id/step', async (req, res) => {
+  res.json({ ok: true });
+  const { sessionId, stepId, dwellMs, hotspotClicks, answer, persona, completed } = req.body || {};
+  if (!sessionId || !stepId) return;
+  try {
+    await ensureTour2Tables();
+    await sql`
+      INSERT INTO tour_step_views (session_id, tour_id, step_id, dwell_ms, hotspot_clicks, answer)
+      VALUES (${sessionId}, ${req.params.id}, ${stepId}, ${Number(dwellMs) || 0},
+              ${Number(hotspotClicks) || 0}, ${answer || null})`.catch(() => {});
+    await sql`
+      UPDATE tour_sessions SET
+        steps_seen = steps_seen + 1,
+        persona = COALESCE(NULLIF(${persona || ''}, ''), persona),
+        completed = ${completed === true} OR completed,
+        last_at = NOW()
+      WHERE id = ${sessionId}`.catch(() => {});
+  } catch (err) {
+    console.error('tour step log failed:', err.message);
+  }
+});
+
+// The gate: a name and an email in exchange for the rest of the tour.
+app.post('/api/public/tours/:id/identify', async (req, res) => {
+  const { sessionId, email, name, company } = req.body || {};
+  if (!email || !String(email).includes('@')) return res.status(400).json({ error: 'A work email is needed' });
+  try {
+    await ensureTour2Tables();
+    if (sessionId) {
+      await sql`UPDATE tour_sessions SET email = ${email}, name = ${name || null},
+                company = ${company || null}, last_at = NOW() WHERE id = ${sessionId}`.catch(() => {});
+    }
+    const [tour] = await sql`SELECT org_id, title FROM tours WHERE id = ${req.params.id}`.catch(() => []);
+    // Feed the existing Tour Leads panel.
+    await sql`CREATE TABLE IF NOT EXISTS tour_leads (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(), name TEXT, email TEXT NOT NULL,
+      company TEXT, source TEXT DEFAULT 'tour_gate', created_at TIMESTAMPTZ DEFAULT NOW())`.catch(() => {});
+    await sql`INSERT INTO tour_leads (name, email, company, source)
+              VALUES (${name || ''}, ${email}, ${company || ''}, ${'tour:' + ((tour && tour.title) || req.params.id)})`.catch(() => {});
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('tour identify error:', err);
+    res.status(500).json({ error: 'Could not save that' });
+  }
+});
+
+app.post('/api/public/tours/:id/cta', async (req, res) => {
+  res.json({ ok: true });
+  const { sessionId } = req.body || {};
+  if (!sessionId) return;
+  await ensureTour2Tables().catch(() => {});
+  await sql`UPDATE tour_sessions SET cta_clicked = TRUE, last_at = NOW() WHERE id = ${sessionId}`.catch(() => {});
+});
+
+// ── Rep side: settings, step types, and the funnel ──────────────────────────
+app.patch('/api/tours/:id', requireAuth, async (req, res) => {
+  const { title, description, accent, ctaLabel, ctaUrl, gateAfter, published } = req.body || {};
+  try {
+    if (!(await ownsTour(req.user.orgId, req.params.id))) return res.status(404).json(DENY);
+    await ensureTour2Tables();
+    const [t] = await sql`
+      UPDATE tours SET
+        title       = COALESCE(${title === undefined ? null : title}, title),
+        description = COALESCE(${description === undefined ? null : description}, description),
+        accent      = COALESCE(${accent === undefined ? null : accent}, accent),
+        cta_label   = COALESCE(${ctaLabel === undefined ? null : ctaLabel}, cta_label),
+        cta_url     = COALESCE(${ctaUrl === undefined ? null : ctaUrl}, cta_url),
+        gate_after  = ${gateAfter === undefined ? null : (gateAfter === null || gateAfter === '' ? null : Number(gateAfter))},
+        published   = COALESCE(${published === undefined ? null : !!published}, published)
+      WHERE id = ${req.params.id} RETURNING *`;
+    res.json(t);
+  } catch (err) {
+    console.error('tour update error:', err);
+    res.status(500).json({ error: 'Failed to save: ' + (err.message || String(err)) });
+  }
+});
+
+// Where people stop. The whole point of measuring a self-guided demo.
+app.get('/api/tours/:id/funnel', requireAuth, async (req, res) => {
+  try {
+    if (!(await ownsTour(req.user.orgId, req.params.id))) return res.status(404).json(DENY);
+    await ensureTour2Tables();
+    const steps = await sql`
+      SELECT id, title, step_type, sort_order FROM tour_steps
+      WHERE tour_id = ${req.params.id} ORDER BY sort_order ASC, created_at ASC`.catch(() => []);
+    const views = await sql`
+      SELECT step_id, COUNT(DISTINCT session_id)::int AS viewers,
+             COALESCE(ROUND(AVG(NULLIF(dwell_ms, 0))), 0)::int AS avg_dwell,
+             COALESCE(SUM(hotspot_clicks), 0)::int AS clicks
+      FROM tour_step_views WHERE tour_id = ${req.params.id}
+      GROUP BY step_id`.catch(() => []);
+    const [tot] = await sql`
+      SELECT COUNT(*)::int AS sessions,
+             COUNT(*) FILTER (WHERE completed)::int AS completed,
+             COUNT(*) FILTER (WHERE email IS NOT NULL)::int AS identified,
+             COUNT(*) FILTER (WHERE cta_clicked)::int AS cta
+      FROM tour_sessions WHERE tour_id = ${req.params.id}`.catch(() => [{ sessions: 0, completed: 0, identified: 0, cta: 0 }]);
+    const answers = await sql`
+      SELECT answer, COUNT(*)::int AS n FROM tour_step_views
+      WHERE tour_id = ${req.params.id} AND answer IS NOT NULL GROUP BY answer ORDER BY n DESC`.catch(() => []);
+
+    const byStep = {};
+    views.forEach(v => { byStep[v.step_id] = v; });
+    const start = (tot && tot.sessions) || 0;
+    let prev = start;
+    const funnel = steps.map(s => {
+      const v = byStep[s.id] || { viewers: 0, avg_dwell: 0, clicks: 0 };
+      const dropFromPrev = prev > 0 ? Math.round(((prev - v.viewers) / prev) * 100) : 0;
+      const row = {
+        stepId: s.id, title: s.title || 'Untitled step', type: s.step_type || 'screen',
+        viewers: v.viewers, avgDwellMs: v.avg_dwell, hotspotClicks: v.clicks,
+        pctOfStart: start > 0 ? Math.round((v.viewers / start) * 100) : 0,
+        dropFromPrev: Math.max(0, dropFromPrev),
+      };
+      prev = v.viewers || prev;
+      return row;
+    });
+    res.json({ totals: tot || {}, funnel, answers });
+  } catch (err) {
+    console.error('tour funnel error:', err);
+    res.status(500).json({ error: 'Failed to load the funnel: ' + (err.message || String(err)) });
   }
 });
 
