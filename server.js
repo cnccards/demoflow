@@ -489,6 +489,47 @@ app.get('/api/boards/:id', requireAuth, async (req, res) => {
   }
 });
 
+// ── DIAGNOSTIC: what does the database actually look like? ───────────────────
+app.get('/api/debug/board-videos/:id', requireAuth, async (req, res) => {
+  const out = { boardId: req.params.id };
+  try {
+    out.board_videos_columns = await sql`
+      SELECT column_name, data_type FROM information_schema.columns
+      WHERE table_name = 'board_videos' ORDER BY ordinal_position`;
+    out.videos_id_type = await sql`
+      SELECT column_name, data_type FROM information_schema.columns
+      WHERE table_name = 'videos' AND column_name = 'id'`;
+    out.rows_for_this_board = await sql`
+      SELECT * FROM board_videos WHERE board_id = ${req.params.id}`;
+    out.total_board_videos_rows = (await sql`SELECT COUNT(*)::int AS c FROM board_videos`)[0].c;
+    out.videos_in_library = (await sql`
+      SELECT COUNT(*)::int AS c FROM videos WHERE org_id = ${req.user.orgId}`)[0].c;
+    out.joined_videos = await sql`
+      SELECT v.id, v.title FROM videos v
+      JOIN board_videos bv ON bv.video_id = v.id
+      WHERE bv.board_id = ${req.params.id}`;
+
+    // Try a real insert-and-rollback so the actual error surfaces.
+    const [sample] = await sql`SELECT id FROM videos WHERE org_id = ${req.user.orgId} LIMIT 1`;
+    if (sample) {
+      const probeErr = await linkBoardVideo(req.params.id, sample.id, 999);
+      out.test_insert = probeErr ? { ok: false, error: probeErr } : { ok: true };
+      if (!probeErr) {
+        await sql`DELETE FROM board_videos WHERE board_id = ${req.params.id} AND video_id = ${sample.id} AND sort_order = 999`
+          .catch(async () => {
+            await sql`DELETE FROM board_videos WHERE board_id = ${req.params.id} AND video_id = ${sample.id}`.catch(() => {});
+          });
+      }
+    } else {
+      out.test_insert = { ok: false, error: 'No videos in the library to test with' };
+    }
+    res.json(out);
+  } catch (err) {
+    out.fatal = err.message || String(err);
+    res.status(500).json(out);
+  }
+});
+
 // ── EDIT an existing board ───────────────────────────────────────────────────
 app.patch('/api/boards/:id', requireAuth, async (req, res) => {
   const { title, prospectOrg, prospectColor, personalizedIntro, expiresAt,
