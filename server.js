@@ -226,7 +226,7 @@ app.get('/api/boards', requireAuth, async (req, res) => {
 });
 
 app.post('/api/boards', requireAuth, async (req, res) => {
-  const { title, prospectOrg, prospectColor, videoIds, demoPackage, recipientName, recipientEmail, recipientRole, personalizedIntro, resources, introVideoUrl } = req.body;
+  const { title, prospectOrg, prospectColor, videoIds, demoPackage, recipientName, recipientEmail, recipientRole, personalizedIntro, resources, introVideoUrl, expiresAt, prospectLogoUrl } = req.body;
   if (!title || !prospectOrg) return res.status(400).json({ error: 'title and prospectOrg required' });
 
   const [org] = await sql`SELECT * FROM organizations WHERE id = ${req.user.orgId}`;
@@ -237,8 +237,8 @@ app.post('/api/boards', requireAuth, async (req, res) => {
     const resourcesJson = JSON.stringify(resources || []);
     const { prospectLogoUrl } = req.body;
     const [board] = await sql`
-      INSERT INTO boards (id, org_id, created_by, title, demo_package, prospect_org, prospect_color, prospect_logo_url, resources, intro_video_url)
-      VALUES (${boardId}, ${req.user.orgId}, ${req.user.userId}, ${title}, ${demoPackage || ''}, ${prospectOrg}, ${prospectColor || '#6C63FF'}, ${prospectLogoUrl || null}, ${resourcesJson}::jsonb, ${introVideoUrl || null})
+      INSERT INTO boards (id, org_id, created_by, title, demo_package, prospect_org, prospect_color, prospect_logo_url, resources, intro_video_url, expires_at)
+      VALUES (${boardId}, ${req.user.orgId}, ${req.user.userId}, ${title}, ${demoPackage || ''}, ${prospectOrg}, ${prospectColor || '#6C63FF'}, ${prospectLogoUrl || null}, ${resourcesJson}::jsonb, ${introVideoUrl || null}, ${expiresAt || null})
       RETURNING *
     `;
 
@@ -378,6 +378,22 @@ app.post('/api/videos', requireAuth, async (req, res) => {
 });
 
 // Update video tag/folder
+app.patch('/api/videos/:id/chapters', requireAuth, async (req, res) => {
+  const { chapters } = req.body;
+  try {
+    await sql`ALTER TABLE videos ADD COLUMN IF NOT EXISTS chapters TEXT DEFAULT '[]'`.catch(()=>{});
+    const [video] = await sql`
+      UPDATE videos SET chapters = ${JSON.stringify(chapters || [])}
+      WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}
+      RETURNING *
+    `;
+    res.json(video || { ok: true });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Failed to update chapters' });
+  }
+});
+
 app.patch('/api/videos/:id/tag', requireAuth, async (req, res) => {
   const { tag } = req.body;
   try {
@@ -455,6 +471,52 @@ app.post('/api/share/:token/view', async (req, res) => {
       sql`UPDATE board_summary SET views = COALESCE(views, 0) + 1, last_activity_at = NOW()
           WHERE id = ${board.id}`.catch(() => {});
     });
+
+    // Track unique viewer IPs for champion detection
+    const viewerIp = req.headers['x-forwarded-for']?.split(',')[0] || req.socket.remoteAddress || 'unknown';
+    await sql`CREATE TABLE IF NOT EXISTS board_view_log (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      board_id UUID, viewer_ip TEXT, created_at TIMESTAMPTZ DEFAULT NOW()
+    )`.catch(()=>{});
+    await sql`INSERT INTO board_view_log (board_id, viewer_ip, created_at) VALUES (${board.id}, ${viewerIp}, NOW())`.catch(()=>{});
+
+    // Champion detection: if 2+ unique IPs, the demo was shared internally
+    const uniqueIps = await sql`SELECT COUNT(DISTINCT viewer_ip) as cnt FROM board_view_log WHERE board_id = ${board.id}`.catch(()=>[{cnt:0}]);
+    const uniqueCount = parseInt(uniqueIps[0]?.cnt || 0);
+    if (uniqueCount === 2) {
+      // Second unique viewer = champion shared it internally
+      const champUrl = `${process.env.APP_URL || 'https://demoflow.onrender.com'}/share/${board.share_token}`;
+      sendEmail({
+        to: board.rep_email,
+        subject: `🏆 ${board.prospect_org} shared your demo internally — ${uniqueCount} people have now viewed it`,
+        html: `<div style="font-family:sans-serif;padding:28px;background:#0a0a12;color:#f0f0ff;border-radius:12px;max-width:520px">
+          <div style="font-size:32px;text-align:center;margin-bottom:12px">🏆</div>
+          <h2 style="text-align:center;margin:0 0 8px">Your demo is spreading!</h2>
+          <p style="color:#9ca3af;text-align:center;margin:0 0 24px">Someone at ${board.prospect_org||'the company'} shared your demo with a colleague. ${uniqueCount} unique people have now viewed it.</p>
+          <p style="color:#9ca3af;text-align:center;font-size:13px">This is a strong buying signal. Consider sending them a champion kit — talking points, one-pager, or pricing.</p>
+          <a href="${champUrl}" style="display:block;background:#7C3AED;color:#fff;text-decoration:none;text-align:center;padding:14px;border-radius:10px;font-weight:700;margin-top:20px">View Their Demo →</a>
+        </div>`
+      }).catch(()=>{});
+    }
+
+    // Re-watch alert: if this board was already first-view notified (meaning it has prior views), notify rep
+    if (board.first_view_notified) {
+      const totalViews = await sql`SELECT COUNT(*) as cnt FROM board_view_log WHERE board_id = ${board.id}`.catch(()=>[{cnt:0}]);
+      const viewCount = parseInt(totalViews[0]?.cnt || 0);
+      if (viewCount === 2) { // exactly 2 means this is the first re-watch
+        sendEmail({
+          to: board.rep_email,
+          subject: `⚡ ${board.prospect_org||'Your prospect'} just re-watched your demo — great time to reach out`,
+          html: `<div style="font-family:sans-serif;padding:28px;background:#0a0a12;color:#f0f0ff;border-radius:12px;max-width:520px">
+            <div style="font-size:32px;text-align:center;margin-bottom:12px">⚡</div>
+            <h2 style="text-align:center;margin:0 0 8px">Demo re-watched!</h2>
+            <p style="color:#9ca3af;text-align:center;margin:0 0 20px">${board.prospect_org||'Your prospect'} just watched "${board.title||'your demo'}" again. Second views are the strongest buying signal.</p>
+            <a href="${process.env.APP_URL||'https://demoflow.onrender.com'}/app" style="display:block;background:#7C3AED;color:#fff;text-decoration:none;text-align:center;padding:14px;border-radius:10px;font-weight:700">Open Dashboard →</a>
+          </div>`
+        }).catch(()=>{});
+      }
+      return; // already sent first-view email
+    }
 
     // Only email rep on FIRST view ever
     if (board.first_view_notified) return;
@@ -664,6 +726,308 @@ async function checkUnviewedBoards() {
 setInterval(checkUnviewedBoards, 60 * 60 * 1000);
 // Also run once at startup (after 5 min delay to let server settle)
 setTimeout(checkUnviewedBoards, 5 * 60 * 1000);
+
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// BOARD Q&A — prospects ask questions, reps answer from dashboard
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// ── Watch time tracking ──
+app.post('/api/share/:token/watch', async (req, res) => {
+  res.json({ ok: true });
+  try {
+    const { videoId, seconds } = req.body;
+    if (!videoId || !seconds) return;
+    const [board] = await sql`SELECT id FROM boards WHERE share_token = ${req.params.token}`;
+    if (!board) return;
+    // Update avg_watch_seconds on the video
+    await sql`ALTER TABLE videos ADD COLUMN IF NOT EXISTS avg_watch_seconds INT DEFAULT 0`.catch(()=>{});
+    await sql`UPDATE videos SET avg_watch_seconds = ${Math.round(seconds)} WHERE id = ${videoId}`.catch(()=>{});
+  } catch (e) { console.error('watch track error', e); }
+});
+
+app.get('/api/boards/:id/qa', async (req, res) => {
+  try {
+    await sql`CREATE TABLE IF NOT EXISTS board_qa (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      board_id UUID NOT NULL, question TEXT NOT NULL,
+      asker_name TEXT, asker_email TEXT,
+      answer TEXT, answered_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    )`;
+    const qs = await sql`SELECT * FROM board_qa WHERE board_id = ${req.params.id} ORDER BY created_at ASC`;
+    res.json(qs);
+  } catch (err) { res.json([]); }
+});
+
+app.post('/api/share/:token/qa', async (req, res) => {
+  const { question, askerName, askerEmail } = req.body;
+  if (!question) return res.status(400).json({ error: 'question required' });
+  try {
+    const [board] = await sql`
+      SELECT b.*, u.email as rep_email, u.full_name as rep_name
+      FROM boards b JOIN users u ON u.id = b.created_by
+      WHERE b.share_token = ${req.params.token}
+    `;
+    if (!board) return res.status(404).json({ error: 'Not found' });
+
+    await sql`CREATE TABLE IF NOT EXISTS board_qa (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      board_id UUID NOT NULL, question TEXT NOT NULL,
+      asker_name TEXT, asker_email TEXT,
+      answer TEXT, answered_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    )`;
+
+    const [qa] = await sql`
+      INSERT INTO board_qa (board_id, question, asker_name, asker_email)
+      VALUES (${board.id}, ${question}, ${askerName||''}, ${askerEmail||''})
+      RETURNING *
+    `;
+
+    const dashUrl = `${process.env.APP_URL || 'https://demoflow.onrender.com'}/app`;
+    sendEmail({
+      to: board.rep_email,
+      subject: `❓ ${askerName||askerEmail||'Your prospect'} asked a question about "${board.title}"`,
+      html: `<div style="font-family:sans-serif;padding:28px;background:#0a0a12;color:#f0f0ff;border-radius:12px;max-width:520px">
+        <div style="font-size:28px;text-align:center;margin-bottom:12px">❓</div>
+        <h2 style="margin:0 0 16px;text-align:center">New question on your demo</h2>
+        <div style="background:#111118;border:1px solid #1c1c2e;border-radius:10px;padding:16px 20px;margin-bottom:20px">
+          <div style="font-size:11px;color:#6b7280;margin-bottom:6px;text-transform:uppercase">From ${askerName||''}${askerEmail?' &lt;'+askerEmail+'&gt;':''}</div>
+          <div style="font-size:15px;color:#f0f0ff;line-height:1.5">"${question}"</div>
+        </div>
+        <a href="${dashUrl}" style="display:block;background:#7C3AED;color:#fff;text-decoration:none;text-align:center;padding:14px;border-radius:10px;font-weight:700">Answer in Dashboard →</a>
+      </div>`
+    }).catch(()=>{});
+
+    res.json(qa);
+  } catch (err) {
+    console.error('qa error:', err);
+    res.status(500).json({ error: 'Failed to save question' });
+  }
+});
+
+app.post('/api/boards/:id/qa/:qid/answer', requireAuth, async (req, res) => {
+  const { answer } = req.body;
+  if (!answer) return res.status(400).json({ error: 'answer required' });
+  try {
+    const [qa] = await sql`
+      UPDATE board_qa SET answer = ${answer}, answered_at = NOW()
+      WHERE id = ${req.params.qid} AND board_id = ${req.params.id}
+      RETURNING *, (SELECT share_token FROM boards WHERE id = ${req.params.id}) as share_token,
+                  (SELECT asker_email FROM board_qa WHERE id = ${req.params.qid}) as email
+    `;
+    // Email the prospect their answer
+    if (qa?.asker_email) {
+      const shareUrl = `${process.env.APP_URL || 'https://demoflow.onrender.com'}/share/${qa.share_token}`;
+      sendEmail({
+        to: qa.asker_email,
+        subject: `Your question was answered ✅`,
+        html: `<div style="font-family:sans-serif;padding:28px;background:#0a0a12;color:#f0f0ff;border-radius:12px;max-width:520px">
+          <h2 style="margin:0 0 16px">Your question was answered</h2>
+          <div style="background:#111118;border:1px solid #1c1c2e;border-radius:10px;padding:16px 20px;margin-bottom:12px">
+            <div style="font-size:11px;color:#6b7280;margin-bottom:4px">Your question</div>
+            <div style="color:#9ca3af;font-size:13px">"${qa.question}"</div>
+          </div>
+          <div style="background:#1a2e1a;border:1px solid #2d4a2d;border-radius:10px;padding:16px 20px;margin-bottom:20px">
+            <div style="font-size:11px;color:#6b7280;margin-bottom:4px">Answer</div>
+            <div style="color:#f0f0ff;font-size:14px;line-height:1.6">${answer}</div>
+          </div>
+          <a href="${shareUrl}" style="display:block;background:#7C3AED;color:#fff;text-decoration:none;text-align:center;padding:14px;border-radius:10px;font-weight:700">Go back to your demo →</a>
+        </div>`
+      }).catch(()=>{});
+    }
+    res.json(qa);
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to save answer' });
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// MUTUAL ACTION PLAN (MAP)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+app.get('/api/boards/:id/map', async (req, res) => {
+  try {
+    await sql`CREATE TABLE IF NOT EXISTS board_map (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      board_id UUID NOT NULL, title TEXT NOT NULL,
+      owner TEXT DEFAULT 'both', due_date DATE,
+      done BOOLEAN DEFAULT false, sort_order INT DEFAULT 0,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    )`;
+    const items = await sql`SELECT * FROM board_map WHERE board_id = ${req.params.id} ORDER BY sort_order ASC, created_at ASC`;
+    res.json(items);
+  } catch (err) { res.json([]); }
+});
+
+app.post('/api/boards/:id/map', requireAuth, async (req, res) => {
+  const { title, owner, dueDate } = req.body;
+  try {
+    const [item] = await sql`
+      INSERT INTO board_map (board_id, title, owner, due_date)
+      VALUES (${req.params.id}, ${title}, ${owner||'both'}, ${dueDate||null})
+      RETURNING *
+    `;
+    res.json(item);
+  } catch (err) { res.status(500).json({ error: 'Failed to add MAP item' }); }
+});
+
+app.patch('/api/boards/:id/map/:mid', async (req, res) => {
+  const { done, title } = req.body;
+  try {
+    const updates = [];
+    if (done !== undefined) updates.push(sql`done = ${done}`);
+    if (title !== undefined) updates.push(sql`title = ${title}`);
+    const [item] = await sql`UPDATE board_map SET done = ${done??false} WHERE id = ${req.params.mid} RETURNING *`;
+    res.json(item);
+  } catch (err) { res.status(500).json({ error: 'Failed to update MAP item' }); }
+});
+
+app.delete('/api/boards/:id/map/:mid', requireAuth, async (req, res) => {
+  try {
+    await sql`DELETE FROM board_map WHERE id = ${req.params.mid} AND board_id = ${req.params.id}`;
+    res.json({ ok: true });
+  } catch (err) { res.status(500).json({ error: 'Failed to delete MAP item' }); }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// BOARD EXPIRY
+// ═══════════════════════════════════════════════════════════════════════════════
+
+app.patch('/api/boards/:id/expiry', requireAuth, async (req, res) => {
+  const { expiresAt } = req.body; // ISO date string or null
+  try {
+    const [board] = await sql`
+      UPDATE boards SET expires_at = ${expiresAt||null}
+      WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}
+      RETURNING *
+    `;
+    res.json(board);
+  } catch (err) { res.status(500).json({ error: 'Failed to set expiry' }); }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PRICING REQUEST — prospect requests pricing at end of key video
+// ═══════════════════════════════════════════════════════════════════════════════
+
+app.post('/api/share/:token/pricing-request', async (req, res) => {
+  const { askerName, askerEmail, message } = req.body;
+  res.json({ ok: true });
+  try {
+    const [board] = await sql`
+      SELECT b.*, u.email as rep_email, u.full_name as rep_name
+      FROM boards b JOIN users u ON u.id = b.created_by
+      WHERE b.share_token = ${req.params.token}
+    `;
+    if (!board) return;
+    const shareUrl = `${process.env.APP_URL || 'https://demoflow.onrender.com'}/share/${board.share_token}`;
+    const dashUrl = `${process.env.APP_URL || 'https://demoflow.onrender.com'}/app`;
+    await sendEmail({
+      to: board.rep_email,
+      subject: `💰 ${askerName||askerEmail||'Your prospect'} requested pricing for "${board.title}"`,
+      html: `<div style="font-family:sans-serif;padding:28px;background:#0a0a12;color:#f0f0ff;border-radius:12px;max-width:520px">
+        <div style="font-size:36px;text-align:center;margin-bottom:12px">💰</div>
+        <h2 style="margin:0 0 6px;text-align:center">Pricing requested!</h2>
+        <p style="color:#9ca3af;text-align:center;margin:0 0 24px">Hot lead — reach out now.</p>
+        <div style="background:#111118;border:1px solid #1c1c2e;border-radius:10px;padding:16px 20px;margin-bottom:20px">
+          <p><strong>Who:</strong> ${askerName||'—'} ${askerEmail?'&lt;'+askerEmail+'&gt;':''}</p>
+          <p><strong>Board:</strong> ${board.title}</p>
+          <p><strong>Company:</strong> ${board.prospect_org||'—'}</p>
+          ${message?`<p><strong>Message:</strong> "${message}"</p>`:''}
+        </div>
+        <a href="${dashUrl}" style="display:block;background:#7C3AED;color:#fff;text-decoration:none;text-align:center;padding:14px;border-radius:10px;font-weight:700">Open Dashboard →</a>
+      </div>`
+    }).catch(()=>{});
+  } catch (err) { console.error('pricing-request error:', err); }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// DEMO REQUEST PAGE — self-serve, auto-creates and sends a board
+// ═══════════════════════════════════════════════════════════════════════════════
+
+app.post('/api/demo-request', async (req, res) => {
+  const { name, email, company, role, message } = req.body;
+  if (!email) return res.status(400).json({ error: 'email required' });
+  try {
+    const [ownerOrg] = await sql`
+      SELECT o.id as org_id, u.id as user_id, u.email as rep_email, u.full_name as rep_name
+      FROM organizations o JOIN memberships m ON m.org_id = o.id JOIN users u ON u.id = m.user_id
+      WHERE m.role = 'owner' ORDER BY o.created_at ASC LIMIT 1
+    `.catch(() => [null]);
+
+    let shareUrl = null;
+    if (ownerOrg) {
+      const boardId = uuidv4();
+      const prospectOrg = company || email.split('@')[1] || 'your company';
+      const [board] = await sql`
+        INSERT INTO boards (id, org_id, created_by, title, prospect_org, prospect_color, resources)
+        VALUES (${boardId}, ${ownerOrg.org_id}, ${ownerOrg.user_id},
+                ${name||email} || ' — Demo Request', ${prospectOrg}, '#7C3AED', '[]'::jsonb)
+        RETURNING *
+      `;
+      await sql`INSERT INTO recipients (board_id, name, email, role) VALUES (${boardId}, ${name||''}, ${email.toLowerCase()}, ${role||'Prospect'})`.catch(()=>{});
+      shareUrl = `${process.env.APP_URL || 'https://demoflow.onrender.com'}/share/${board.share_token}`;
+
+      sendEmail({ to: email, subject: `Your demo is ready 🎬`, html: boardEmailHtml({ recipientName: name||'there', prospectOrg, shareUrl }) }).catch(()=>{});
+      sendEmail({
+        to: ownerOrg.rep_email,
+        subject: `🎯 New demo request: ${name||email}${company?' at '+company:''}`,
+        html: `<div style="font-family:sans-serif;padding:28px;background:#0a0a12;color:#f0f0ff;border-radius:12px;max-width:520px">
+          <h2>New Demo Request 🎯</h2>
+          <p><strong>Name:</strong> ${name||'—'}</p><p><strong>Email:</strong> ${email}</p>
+          <p><strong>Company:</strong> ${company||'—'}</p><p><strong>Role:</strong> ${role||'—'}</p>
+          ${message?`<p><strong>Message:</strong> "${message}"</p>`:''}
+          <p>A DemoBoard was automatically sent to them.</p>
+          <a href="${shareUrl}" style="background:#7C3AED;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:700;display:inline-block;margin-top:12px">View Their Board →</a>
+        </div>`
+      }).catch(()=>{});
+    }
+    res.json({ ok: true, shareUrl });
+  } catch (err) {
+    console.error('demo-request error:', err);
+    res.json({ ok: true });
+  }
+});
+
+// ── SETTINGS / ORG CONFIG ─────────────────────────────────────────────────────────────
+// Integrations (Slack webhook, email notification prefs)
+app.get('/api/integrations', requireAuth, async (req, res) => {
+  try {
+    await sql`ALTER TABLE organizations ADD COLUMN IF NOT EXISTS settings JSONB DEFAULT '{}'`.catch(()=>{});
+    const [org] = await sql`SELECT settings FROM organizations WHERE id = ${req.user.orgId}`;
+    res.json(org?.settings || {});
+  } catch (e) { res.status(500).json({ error: 'Failed to load integrations' }); }
+});
+
+app.patch('/api/integrations', requireAuth, async (req, res) => {
+  try {
+    await sql`ALTER TABLE organizations ADD COLUMN IF NOT EXISTS settings JSONB DEFAULT '{}'`.catch(()=>{});
+    const patch = req.body;
+    const [org] = await sql`SELECT settings FROM organizations WHERE id = ${req.user.orgId}`;
+    const merged = { ...(org?.settings || {}), ...patch };
+    await sql`UPDATE organizations SET settings = ${JSON.stringify(merged)}::jsonb WHERE id = ${req.user.orgId}`;
+    res.json(merged);
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Failed to save integrations' }); }
+});
+
+app.get('/api/org/settings', requireAuth, async (req, res) => {
+  try {
+    const [org] = await sql`SELECT settings FROM organizations WHERE id = ${req.user.orgId}`;
+    res.json(org?.settings || {});
+  } catch (e) { res.status(500).json({ error: 'Failed to load settings' }); }
+});
+
+app.patch('/api/org/settings', requireAuth, async (req, res) => {
+  try {
+    await sql`ALTER TABLE organizations ADD COLUMN IF NOT EXISTS settings JSONB DEFAULT '{}'`.catch(()=>{});
+    const patch = req.body; // partial update
+    const [org] = await sql`SELECT settings FROM organizations WHERE id = ${req.user.orgId}`;
+    const merged = { ...(org?.settings || {}), ...patch };
+    await sql`UPDATE organizations SET settings = ${JSON.stringify(merged)}::jsonb WHERE id = ${req.user.orgId}`;
+    res.json({ ok: true, settings: merged });
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Failed to save settings' }); }
+});
 
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
