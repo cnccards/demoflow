@@ -319,11 +319,26 @@
       <div class="alert error" id="error-alert"></div>
       <div class="alert success" id="success-alert"></div>
 
+      <div id="pending-box" style="display:none;text-align:center;padding:14px 4px 6px">
+        <div style="font-size:40px;margin-bottom:14px">✉️</div>
+        <div style="font-size:18px;font-weight:700;margin-bottom:10px">Request received</div>
+        <div data-pending-msg style="font-size:14px;line-height:1.65;color:#9CA3AF;margin-bottom:20px"></div>
+        <a href="/login.html" style="display:inline-block;font-size:13px;color:#2563EB;text-decoration:none">← Back to sign in</a>
+      </div>
+
       <form id="auth-form" autocomplete="on">
         <div class="name-row" id="name-row">
           <div class="form-group">
             <label for="name">Full name</label>
             <input type="text" id="name" name="name" placeholder="Sarah Chen" autocomplete="name" />
+          </div>
+          <div class="form-group">
+            <label for="company">Company</label>
+            <input type="text" id="company" name="company" placeholder="Acme Legal" autocomplete="organization" />
+          </div>
+          <div class="form-group">
+            <label for="note">What are you hoping to use it for? <span style="opacity:.6;font-weight:400">optional</span></label>
+            <input type="text" id="note" name="note" placeholder="A line or two helps us approve you faster" />
           </div>
         </div>
 
@@ -345,10 +360,10 @@
             type="password"
             id="password"
             name="password"
-            placeholder="········"
+            placeholder="••••••••"
             autocomplete="current-password"
             required
-            minlength="6"
+            minlength="8"
           />
         </div>
 
@@ -361,7 +376,7 @@
       </form>
 
       <p class="footer-text" id="footer-text">
-        Don't have an account? <a href="#" id="switch-link">Start for free</a>
+        Don't have an account? <a href="#" id="switch-link">Request access</a>
       </p>
     </div>
   </div>
@@ -445,6 +460,23 @@
         successAlert.classList.add('show');
       }
 
+      // A request awaiting review replaces the form entirely — there is nothing
+      // useful for them to do here until the email arrives.
+      function showPending(msg) {
+        hideAlerts();
+        var form = document.getElementById('auth-form');
+        if (form) form.style.display = 'none';
+        var tabs = document.querySelector('.tabs');
+        if (tabs) tabs.style.display = 'none';
+        var box = document.getElementById('pending-box');
+        if (box) {
+          box.querySelector('[data-pending-msg]').textContent = msg;
+          box.style.display = 'block';
+        } else {
+          showSuccess(msg);
+        }
+      }
+
       function setLoading(loading) {
         submitBtn.disabled = loading;
         btnSpinner.style.display = loading ? 'inline-block' : 'none';
@@ -473,9 +505,15 @@
 
         try {
           var endpoint = mode === 'signin' ? '/api/auth/login' : '/api/auth/register';
+          var companyEl = document.getElementById('company');
+          var noteEl = document.getElementById('note');
           var body = mode === 'signin'
             ? { email: email, password: password }
-            : { email: email, password: password, name: name };
+            : {
+                email: email, password: password, name: name,
+                orgName: (companyEl && companyEl.value.trim()) || '',
+                note: (noteEl && noteEl.value.trim()) || ''
+              };
 
           var res = await fetch(endpoint, {
             method: 'POST',
@@ -485,15 +523,32 @@
 
           var data = await res.json().catch(function () { return {}; });
 
+          if (res.status === 403 && data.status) {
+            setLoading(false);
+            showPending(data.error || 'Your account is still being reviewed.');
+            return;
+          }
+
           if (!res.ok) {
             throw new Error(data.error || data.message || 'Something went wrong. Please try again.');
           }
 
+          // The app reads df_token / df_user. Both names are written so an
+          // older build of either side keeps working.
           if (data.token) {
             localStorage.setItem('df_token', data.token);
+            localStorage.setItem('token', data.token);
           }
-          if (data.user) {
-            localStorage.setItem('df_user', JSON.stringify(data.user));
+          var u = data.user || (data.email ? { id: data.userId, email: data.email, full_name: data.fullName } : null);
+          if (u) {
+            localStorage.setItem('df_user', JSON.stringify(u));
+            localStorage.setItem('user', JSON.stringify(u));
+          }
+
+          if (data.pending) {
+            setLoading(false);
+            showPending(data.message || 'Thanks — your request is in. We review these by hand and will email you as soon as it is approved.');
+            return;
           }
 
           showSuccess(mode === 'signin' ? 'Signed in! Redirecting…' : 'Account created! Redirecting…');
