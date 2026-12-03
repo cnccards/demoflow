@@ -2791,9 +2791,10 @@ app.post('/api/deals', requireAuth, async (req, res) => {
   if (!name) return res.status(400).json({ error: 'name required' });
   try {
     await ensureDealTables();
+    await ensureRoiTables();
     const [deal] = await sql`
-      INSERT INTO deals (org_id, name, account, stage, amount, close_date, next_step)
-      VALUES (${req.user.orgId}, ${name}, ${account || ''}, ${stage || 'discovery'},
+      INSERT INTO deals (org_id, owner_id, name, account, stage, amount, close_date, next_step)
+      VALUES (${req.user.orgId}, ${req.user.userId || null}, ${name}, ${account || ''}, ${stage || 'discovery'},
               ${amount || null}, ${closeDate || null}, ${nextStep || ''})
       RETURNING *`;
     await seedPartnerPlan(String(deal.id)).catch(e => console.error('deal plan seed failed:', e.message));
@@ -2889,8 +2890,10 @@ app.post('/api/boards/:id/deal', requireAuth, async (req, res) => {
 
     let did = dealId || null;
     if (!did && newDealName) {
+      await ensureRoiTables();
       const [d] = await sql`
-        INSERT INTO deals (org_id, name, account) VALUES (${req.user.orgId}, ${newDealName}, ${account || board.prospect_org || ''})
+        INSERT INTO deals (org_id, owner_id, name, account)
+        VALUES (${req.user.orgId}, ${req.user.userId || null}, ${newDealName}, ${account || board.prospect_org || ''})
         RETURNING *`;
       did = d.id;
       await seedPartnerPlan(String(did)).catch(() => {});
@@ -3054,7 +3057,8 @@ app.delete('/api/deals/:id/plan/:itemId', requireAuth, async (req, res) => {
 // The canonical record. These keys are what a field map's left-hand side uses.
 const CRM_DEAL_FIELDS = ['name', 'account', 'stage', 'amount', 'close_date', 'next_step',
                          'plan_progress', 'plan_done', 'plan_total', 'engagement_score',
-                         'engagement_label', 'viewers', 'demo_count', 'demo_links', 'deal_url'];
+                         'engagement_label', 'viewers', 'demo_count', 'demo_links', 'deal_url',
+                         'roi_annual_benefit', 'roi_pct', 'roi_payback_months'];
 const CRM_ACTIVITY_FIELDS = ['kind', 'title', 'body', 'occurred_at', 'deal_name', 'deal_crm_id', 'board_title'];
 
 // Presets only prefill the generic fields above. They are hints in the UI, not
@@ -3089,6 +3093,7 @@ async function crmDealRecord(deal) {
   const planRows = await sql`SELECT status FROM partner_plan WHERE board_id = ${String(deal.id)}`.catch(() => []);
   const prog = planProgress(planRows);
   const eng = await dealEngagement(deal.id);
+  const roi = await loadRoi(deal.id, deal.amount).catch(() => null);
   const base = process.env.APP_URL || 'https://demoflow.onrender.com';
   return {
     name: deal.name,
@@ -3106,6 +3111,9 @@ async function crmDealRecord(deal) {
     demo_count: boards.length,
     demo_links: boards.map(b => `${base}/share/${b.share_token}`).join('\n'),
     deal_url: `${base}/app#deal-${deal.id}`,
+    roi_annual_benefit: roi && roi.complete ? roi.annualBenefit : null,
+    roi_pct: roi && roi.complete ? roi.roiPct : null,
+    roi_payback_months: roi && roi.complete ? roi.paybackMonths : null,
   };
 }
 
@@ -3374,6 +3382,1090 @@ app.get('/api/deals/:id/export', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('deal export error:', err);
     res.status(500).json({ error: 'Export failed: ' + (err.message || String(err)) });
+  }
+});
+
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  BUYING COMMITTEE: ROLE COVERAGE, DEAL RISK, FOLLOW-UPS, BUSINESS CASE, DOCS
+// ══════════════════════════════════════════════════════════════════════════════
+
+// Enterprise deals need a cast, not a contact. These are the seats that have to
+// be filled; `required` ones are the ones whose absence is a real risk flag.
+// Order matters: the first pattern that matches a free-text job title wins, so
+// the more specific functions are checked before the general ones.
+const BUYER_ROLES = [
+  { key: 'legal',       label: 'Legal',           required: true,
+    match: ['general counsel', 'counsel', 'legal', 'contract', 'paralegal', 'privacy officer'] },
+  { key: 'security',    label: 'Security / IT',   required: true,
+    match: ['ciso', 'infosec', 'information security', 'security', 'compliance', 'it director',
+            'it manager', 'cto', 'devops', 'architect', 'engineering', 'technical', ' it'] },
+  { key: 'procurement', label: 'Procurement',     required: false,
+    match: ['procurement', 'purchasing', 'sourcing', 'vendor management', 'buyer'] },
+  { key: 'finance',     label: 'Finance',         required: true,
+    match: ['cfo', 'finance', 'financial', 'controller', 'accounting', 'fp&a', 'treasurer'] },
+  { key: 'champion',    label: 'Champion',        required: true,
+    match: ['champion', 'sponsor', 'advocate', 'project lead', 'program manager'] },
+  { key: 'economic',    label: 'Economic buyer',  required: true,
+    match: ['ceo', 'coo', 'cro', 'chief', 'president', 'founder', 'owner', 'managing partner',
+            'svp', 'evp', 'vp ', 'vice president', 'head of', 'executive', 'economic'] },
+  { key: 'end_user',    label: 'End user',        required: false,
+    match: ['user', 'operations', 'ops', 'analyst', 'associate', 'coordinator', 'admin', 'manager'] },
+];
+const ROLE_BY_KEY = {};
+BUYER_ROLES.forEach(r => { ROLE_BY_KEY[r.key] = r; });
+
+// Free-text job titles in, canonical seats out.
+function normalizeRole(raw) {
+  if (!raw) return 'other';
+  const s = ' ' + String(raw).toLowerCase().trim() + ' ';
+  if (ROLE_BY_KEY[String(raw).toLowerCase().trim()]) return String(raw).toLowerCase().trim();
+  for (const role of BUYER_ROLES) {
+    for (const m of role.match) {
+      if (s.includes(m)) return role.key;
+    }
+  }
+  return 'other';
+}
+
+// Who is in the room, which seats are filled, and which are still empty.
+// Works for a single board or every board in a deal.
+async function roleCoverage(boardIds) {
+  const ids = (Array.isArray(boardIds) ? boardIds : [boardIds]).map(String).filter(Boolean);
+  const empty = { roles: BUYER_ROLES.map(r => ({ ...r, people: [], engaged: false })),
+                  people: [], missing: BUYER_ROLES.filter(r => r.required).map(r => r.key),
+                  engagedCount: 0, requiredMet: 0, requiredTotal: BUYER_ROLES.filter(r => r.required).length };
+  if (!ids.length) return empty;
+  await ensureViewerTables().catch(() => {});
+
+  const viewers = await sql`
+    SELECT id, board_id::text AS board_id, name, email, role, source, first_seen, last_seen
+    FROM board_viewers WHERE board_id::text = ANY(${ids})`.catch(() => []);
+  const watch = await sql`
+    SELECT viewer_id, SUM(seconds)::int AS secs FROM watch_events
+    WHERE board_id::text = ANY(${ids}) GROUP BY viewer_id`.catch(() => []);
+  const [avail] = await sql`
+    SELECT COALESCE(SUM(v.duration), 0)::int AS total
+    FROM board_videos bv JOIN videos v ON bv.video_id::text = v.id::text
+    WHERE bv.board_id::text = ANY(${ids})`.catch(() => [{ total: 0 }]);
+  // Invited but never showed up: still a named seat, just not an engaged one.
+  const invited = await sql`
+    SELECT forwarded_to_email AS email, role, viewed_at FROM board_forwards
+    WHERE board_id::text = ANY(${ids})`.catch(() => []);
+
+  const secsBy = {};
+  watch.forEach(w => { secsBy[w.viewer_id] = Number(w.secs) || 0; });
+  const total = (avail && avail.total) || 0;
+
+  const people = viewers.map(v => {
+    const secs = secsBy[v.id] || 0;
+    const score = engagementScore(secs, total);
+    return {
+      id: v.id, name: v.name || '', email: v.email || '', rawRole: v.role || '',
+      role: normalizeRole(v.role), source: v.source || '', score,
+      band: engagementBand(score), watched: secs,
+      engaged: secs > 0, lastSeen: v.last_seen, status: secs > 0 ? 'engaged' : 'seen',
+    };
+  });
+  // Anyone forwarded to who never created a viewer record at all.
+  invited.forEach(i => {
+    if (!i.email) return;
+    if (people.some(p => p.email && p.email.toLowerCase() === String(i.email).toLowerCase())) return;
+    people.push({ id: null, name: '', email: i.email, rawRole: i.role || '',
+      role: normalizeRole(i.role), source: 'invited', score: 0, band: engagementBand(0),
+      watched: 0, engaged: false, lastSeen: null, status: 'invited' });
+  });
+
+  const roles = BUYER_ROLES.map(r => {
+    const mine = people.filter(p => p.role === r.key);
+    return { key: r.key, label: r.label, required: r.required,
+             people: mine, engaged: mine.some(p => p.engaged) };
+  });
+  const other = people.filter(p => p.role === 'other');
+  if (other.length) roles.push({ key: 'other', label: 'Unclassified', required: false, people: other, engaged: other.some(p => p.engaged) });
+
+  const required = roles.filter(r => r.required);
+  return {
+    roles, people,
+    missing: required.filter(r => !r.engaged).map(r => r.key),
+    engagedCount: people.filter(p => p.engaged).length,
+    requiredMet: required.filter(r => r.engaged).length,
+    requiredTotal: required.length,
+  };
+}
+
+const daysSince = d => d ? Math.floor((Date.now() - new Date(d).getTime()) / 86400000) : null;
+const daysUntil = d => d ? Math.ceil((new Date(d).getTime() - Date.now()) / 86400000) : null;
+
+// Every flag is a fact with its evidence attached, never a hunch. A manager
+// should be able to click one and see exactly what the buyer did or didn't do.
+async function dealRisk(deal) {
+  const boards = await dealBoards(deal.id);
+  const ids = boards.map(b => String(b.id));
+  const cov = await roleCoverage(ids);
+  const planRows = await sql`
+    SELECT title, status, note, completed_at, parent_id FROM partner_plan
+    WHERE board_id = ${String(deal.id)}`.catch(() => []);
+  const prog = planProgress(planRows);
+  const [lastWatch] = ids.length ? await sql`
+    SELECT MAX(created_at) AS at FROM watch_events WHERE board_id::text = ANY(${ids})`.catch(() => [{ at: null }])
+    : [{ at: null }];
+  const [lastDone] = await sql`
+    SELECT MAX(completed_at) AS at FROM partner_plan
+    WHERE board_id = ${String(deal.id)} AND status = 'done'`.catch(() => [{ at: null }]);
+
+  const flags = [];
+  const add = (key, severity, label, detail, evidence) => flags.push({ key, severity, label, detail, evidence });
+
+  // 1. Single-threaded
+  if (cov.engagedCount === 0) {
+    add('no_engagement', 'high', 'Nobody has watched',
+      'Not one person on the buying side has opened a demo yet.',
+      `${cov.people.length} invited, 0 engaged`);
+  } else if (cov.engagedCount < 3) {
+    add('single_threaded', 'high', 'Single-threaded',
+      `Only ${cov.engagedCount} ${cov.engagedCount === 1 ? 'person has' : 'people have'} engaged. Enterprise committees run far larger.`,
+      cov.people.filter(p => p.engaged).map(p => p.name || p.email).join(', ') || '—');
+  }
+
+  // 2. No economic buyer
+  const econ = cov.roles.find(r => r.key === 'economic');
+  if (!econ || !econ.engaged) {
+    add('no_economic_buyer', 'high', 'No economic buyer',
+      'Nobody with budget authority has engaged with the demo.',
+      econ && econ.people.length ? `${econ.people.length} identified but not engaged` : 'none identified');
+  }
+
+  // 3. Role gaps
+  if (cov.missing.length) {
+    const labels = cov.missing.map(k => (ROLE_BY_KEY[k] || {}).label || k);
+    add('role_gaps', cov.missing.length > 2 ? 'high' : 'medium', 'Seats unfilled',
+      `${labels.join(', ')} ${labels.length === 1 ? 'has' : 'have'} not engaged.`,
+      `${cov.requiredMet} of ${cov.requiredTotal} required roles covered`);
+  }
+
+  // 4. No compelling event — the signature-date field in the partner plan
+  const sigRow = planRows.find(r => /signature date/i.test(r.title || ''));
+  if (!deal.close_date && (!sigRow || !String(sigRow.note || '').trim())) {
+    add('no_compelling_event', 'high', 'No compelling event',
+      'No close date on the deal and no mutually agreed signature date in the partner plan.',
+      'both blank');
+  }
+
+  // 5. Partner plan stalled
+  const stalledDays = daysSince(lastDone && lastDone.at);
+  if (prog.total > 0 && prog.done === 0) {
+    add('plan_untouched', 'medium', 'Plan untouched',
+      'The partner plan exists but nothing has been ticked off.', `0 of ${prog.total} done`);
+  } else if (stalledDays !== null && stalledDays >= 14) {
+    add('plan_stalled', 'medium', 'Plan stalled',
+      `No step completed in ${stalledDays} days.`, `${prog.done} of ${prog.total} done`);
+  }
+
+  // 6. Procurement not started with the clock running
+  const until = daysUntil(deal.close_date);
+  const procStarted = planRows.some(r => r.status === 'done' &&
+    /(legal review|infosec|procurement|vendor setup|PO raised|MSA|DPA)/i.test(r.title || ''));
+  if (until !== null && until <= 45 && until > 0 && !procStarted) {
+    add('procurement_late', 'high', 'Procurement not started',
+      `Close date is ${until} days out and no legal, security or procurement step is done.`,
+      `close ${String(deal.close_date).slice(0, 10)}`);
+  }
+
+  // 7. Gone quiet
+  const quiet = daysSince(lastWatch && lastWatch.at);
+  if (quiet !== null && quiet >= 10) {
+    add('gone_quiet', quiet >= 21 ? 'high' : 'medium', 'Gone quiet',
+      `No demo activity for ${quiet} days.`, `last view ${new Date(lastWatch.at).toLocaleDateString()}`);
+  }
+
+  // 8. Close date already passed
+  if (until !== null && until < 0 && !['closed_won', 'closed_lost'].includes(deal.stage)) {
+    add('date_passed', 'high', 'Close date passed',
+      `The close date went by ${Math.abs(until)} days ago and the deal is still open.`,
+      String(deal.close_date).slice(0, 10));
+  }
+
+  // 9. No demos attached at all
+  if (!boards.length) {
+    add('no_demos', 'medium', 'No demos attached',
+      'This deal has no demo boards, so there is no buyer signal to read.', '0 demos');
+  }
+
+  const weight = { high: 3, medium: 2, low: 1 };
+  const score = flags.reduce((t, f) => t + (weight[f.severity] || 1), 0);
+  const health = score === 0 ? 'healthy' : score <= 3 ? 'watch' : score <= 7 ? 'at_risk' : 'critical';
+  return { flags, score, health, coverage: cov, plan: prog, boards: boards.length };
+}
+
+// ── 1 + 2. PIPELINE INSPECTION & ROLE COVERAGE ──────────────────────────────
+
+app.get('/api/pipeline', requireAuth, async (req, res) => {
+  try {
+    await ensureDealTables();
+    const deals = await sql`
+      SELECT * FROM deals WHERE org_id = ${req.user.orgId}
+        AND stage NOT IN ('closed_won', 'closed_lost')
+      ORDER BY close_date NULLS LAST, updated_at DESC`;
+    const rows = [];
+    for (const d of deals) {
+      const risk = await dealRisk(d);
+      rows.push({
+        id: d.id, name: d.name, account: d.account, stage: d.stage,
+        amount: d.amount === null || d.amount === undefined ? null : Number(d.amount),
+        close_date: d.close_date, next_step: d.next_step, updated_at: d.updated_at,
+        health: risk.health, riskScore: risk.score, flags: risk.flags,
+        engaged: risk.coverage.engagedCount,
+        rolesMet: risk.coverage.requiredMet, rolesTotal: risk.coverage.requiredTotal,
+        plan: risk.plan, demos: risk.boards,
+      });
+    }
+    rows.sort((a, b) => b.riskScore - a.riskScore);
+    const summary = {
+      deals: rows.length,
+      value: rows.reduce((t, r) => t + (r.amount || 0), 0),
+      atRisk: rows.filter(r => r.health === 'at_risk' || r.health === 'critical').length,
+      atRiskValue: rows.filter(r => r.health === 'at_risk' || r.health === 'critical')
+                       .reduce((t, r) => t + (r.amount || 0), 0),
+      singleThreaded: rows.filter(r => r.flags.some(f => f.key === 'single_threaded' || f.key === 'no_engagement')).length,
+      noEconomicBuyer: rows.filter(r => r.flags.some(f => f.key === 'no_economic_buyer')).length,
+      noCompellingEvent: rows.filter(r => r.flags.some(f => f.key === 'no_compelling_event')).length,
+    };
+    res.json({ deals: rows, summary });
+  } catch (err) {
+    console.error('pipeline error:', err);
+    res.status(500).json({ error: 'Failed to load pipeline: ' + (err.message || String(err)) });
+  }
+});
+
+app.get('/api/deals/:id/coverage', requireAuth, async (req, res) => {
+  try {
+    await ensureDealTables();
+    const [deal] = await sql`SELECT * FROM deals WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
+    if (!deal) return res.status(404).json({ error: 'Deal not found' });
+    const risk = await dealRisk(deal);
+    res.json({ coverage: risk.coverage, flags: risk.flags, health: risk.health, riskScore: risk.score });
+  } catch (err) {
+    console.error('coverage error:', err);
+    res.status(500).json({ error: 'Failed to load coverage: ' + (err.message || String(err)) });
+  }
+});
+
+app.get('/api/boards/:id/coverage', requireAuth, async (req, res) => {
+  try {
+    const [board] = await sql`SELECT id FROM boards WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
+    if (!board) return res.status(404).json({ error: 'Board not found' });
+    res.json(await roleCoverage([board.id]));
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to load coverage: ' + (err.message || String(err)) });
+  }
+});
+
+// What the buyer sees: which seats are still empty on their own side.
+app.get('/api/share/:token/coverage', async (req, res) => {
+  try {
+    const [board] = await sql`SELECT id, deal_id FROM boards WHERE share_token = ${req.params.token}`;
+    if (!board) return res.status(404).json({ error: 'Not found' });
+    await ensureDealTables();
+    let ids = [String(board.id)];
+    if (board.deal_id) {
+      const sibs = await dealBoards(board.deal_id);
+      if (sibs.length) ids = sibs.map(b => String(b.id));
+    }
+    const cov = await roleCoverage(ids);
+    // Only the gaps, and only names — no engagement scores to the buyer side.
+    res.json({
+      roles: cov.roles.filter(r => r.required).map(r => ({
+        key: r.key, label: r.label, engaged: r.engaged,
+        people: r.people.map(p => ({ name: p.name, email: p.email, status: p.status })),
+      })),
+      missing: cov.missing.map(k => ({ key: k, label: (ROLE_BY_KEY[k] || {}).label || k })),
+    });
+  } catch (err) {
+    console.error('share coverage error:', err);
+    res.status(500).json({ error: 'Failed to load' });
+  }
+});
+
+// ── 3. FOLLOW-UP DRAFTED FROM WHAT THE BUYER ACTUALLY DID ───────────────────
+
+// Gather the facts first. The draft is only ever allowed to describe these.
+async function followupContext(deal, boardIds) {
+  const ids = boardIds.map(String);
+  const cov = await roleCoverage(ids);
+  const vids = ids.length ? await sql`
+    SELECT DISTINCT v.id, v.title, v.duration FROM videos v
+    JOIN board_videos bv ON bv.video_id::text = v.id::text
+    WHERE bv.board_id::text = ANY(${ids})`.catch(() => []) : [];
+  const ratings = ids.length ? await sql`
+    SELECT r.video_id::text AS video_id, r.signal, bv2.name, bv2.email
+    FROM viewer_ratings r JOIN board_viewers bv2 ON bv2.id = r.viewer_id
+    WHERE bv2.board_id::text = ANY(${ids})`.catch(() => []) : [];
+  const watch = ids.length ? await sql`
+    SELECT video_id::text AS video_id, viewer_id, MAX(seconds)::int AS secs
+    FROM watch_events WHERE board_id::text = ANY(${ids})
+    GROUP BY video_id, viewer_id`.catch(() => []) : [];
+  const questions = ids.length ? await sql`
+    SELECT question, answer, asker_name, created_at FROM board_qa
+    WHERE board_id::text = ANY(${ids}) ORDER BY created_at DESC LIMIT 20`.catch(() => []) : [];
+  const planRows = deal ? await sql`
+    SELECT title, status, owner, due_date FROM partner_plan
+    WHERE board_id = ${String(deal.id)} AND parent_id IS NULL
+    ORDER BY sort_order`.catch(() => []) : [];
+
+  const byVideo = {};
+  vids.forEach(v => { byVideo[String(v.id)] = { title: v.title, duration: v.duration, green: 0, red: 0, yellow: 0, viewers: 0, secs: 0 }; });
+  ratings.forEach(r => { const b = byVideo[r.video_id]; if (b && b[r.signal] !== undefined) b[r.signal]++; });
+  watch.forEach(w => { const b = byVideo[w.video_id]; if (b) { b.viewers++; b.secs += Number(w.secs) || 0; } });
+
+  const list = Object.values(byVideo);
+  return {
+    mustSee: list.filter(v => v.green > 0).sort((a, b) => b.green - a.green).map(v => v.title),
+    notRelevant: list.filter(v => v.red > 0 && v.green === 0).map(v => v.title),
+    mostWatched: list.filter(v => v.secs > 0).sort((a, b) => b.secs - a.secs).slice(0, 3).map(v => v.title),
+    unwatched: list.filter(v => v.viewers === 0).map(v => v.title),
+    engaged: cov.people.filter(p => p.engaged).map(p => ({ name: p.name || p.email, role: (ROLE_BY_KEY[p.role] || {}).label || p.rawRole || '' })),
+    missingRoles: cov.missing.map(k => (ROLE_BY_KEY[k] || {}).label || k),
+    openQuestions: questions.filter(q => !q.answer).map(q => ({ q: q.question, who: q.asker_name || '' })),
+    nextSteps: planRows.filter(p => p.status !== 'done' && p.status !== 'field').slice(0, 3)
+                       .map(p => ({ title: p.title, owner: p.owner, due: p.due_date })),
+  };
+}
+
+// A plain, honest draft from the facts above. Used as-is when there is no AI
+// key, and as the fallback whenever the model call fails.
+// "a", "b" and "c" reads like a person wrote it; a bare comma list does not.
+function andList(items) {
+  const a = items.map(t => `"${t}"`);
+  if (a.length <= 1) return a[0] || '';
+  return a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+}
+
+function composeFollowup(ctx, deal, toName) {
+  const L = [];
+  L.push(`Hi ${toName || 'there'},`);
+  L.push('');
+  if (ctx.mustSee.length) {
+    L.push(`Thanks for going through the demo. Your team flagged ${andList(ctx.mustSee.slice(0, 3))} as the ${ctx.mustSee.length === 1 ? 'piece' : 'pieces'} that matter most, so that is where I will focus from here.`);
+  } else if (ctx.mostWatched.length) {
+    L.push(`Thanks for going through the demo — I saw the time went mostly into ${andList(ctx.mostWatched.slice(0, 2))}.`);
+  } else {
+    L.push('Following up on the demo I sent over.');
+  }
+  if (ctx.notRelevant.length) {
+    L.push('');
+    L.push(`I will leave ${andList(ctx.notRelevant.slice(0, 3))} out of anything further — it sounds like ${ctx.notRelevant.length === 1 ? 'it is' : 'they are'} not relevant to you.`);
+  }
+  if (ctx.openQuestions.length) {
+    L.push('');
+    L.push('Open questions from your side:');
+    ctx.openQuestions.slice(0, 4).forEach(q => L.push(`  • ${q.q}${q.who ? ` (${q.who})` : ''}`));
+  }
+  if (ctx.nextSteps.length) {
+    L.push('');
+    L.push('Next on our plan:');
+    ctx.nextSteps.forEach(s => L.push(`  • ${s.title}${s.due ? ` — by ${String(s.due).slice(0, 10)}` : ''}`));
+  }
+  if (ctx.missingRoles.length) {
+    L.push('');
+    L.push(`Is it worth looping in ${ctx.missingRoles.slice(0, 3).join(', ')}? Happy to put together a short version aimed at what they care about.`);
+  }
+  L.push('');
+  L.push('Let me know what would be most useful.');
+  return L.join('\n');
+}
+
+async function draftFollowup(ctx, deal, toName) {
+  const fallback = composeFollowup(ctx, deal, toName);
+  if (!process.env.ANTHROPIC_API_KEY) return { draft: fallback, source: 'template' };
+  try {
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': process.env.ANTHROPIC_API_KEY,
+                 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({
+        model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-4-5',
+        max_tokens: 700,
+        messages: [{ role: 'user', content:
+`Write a short sales follow-up email using ONLY the facts below.
+
+Recipient: ${toName || 'the champion'}
+Deal: ${deal ? deal.name : ''}
+They marked as must-see: ${ctx.mustSee.join(', ') || 'none'}
+They marked as not relevant: ${ctx.notRelevant.join(', ') || 'none'}
+Most watched: ${ctx.mostWatched.join(', ') || 'none'}
+Never opened: ${ctx.unwatched.join(', ') || 'none'}
+People engaged: ${ctx.engaged.map(e => `${e.name}${e.role ? ' (' + e.role + ')' : ''}`).join(', ') || 'none'}
+Roles not yet involved: ${ctx.missingRoles.join(', ') || 'none'}
+Unanswered questions: ${ctx.openQuestions.map(q => q.q).join(' | ') || 'none'}
+Agreed next steps: ${ctx.nextSteps.map(s => s.title).join(' | ') || 'none'}
+
+Rules:
+- Use only the facts above. Invent nothing — no customers, results, logos, statistics or claims.
+- Reference what they actually watched and flagged; that specificity is the point.
+- Warm, plain-spoken, no hype. Under 180 words.
+- If roles are missing, suggest looping them in, lightly, once.
+- Output only the email body. No subject line, no sign-off block.` }],
+      }),
+    });
+    if (!r.ok) return { draft: fallback, source: 'template', error: `AI ${r.status}` };
+    const j = await r.json();
+    const text = j && j.content && j.content[0] && j.content[0].text;
+    return text ? { draft: text.trim(), source: 'ai' } : { draft: fallback, source: 'template' };
+  } catch (err) {
+    return { draft: fallback, source: 'template', error: err.message };
+  }
+}
+
+app.post('/api/deals/:id/followup', requireAuth, async (req, res) => {
+  try {
+    await ensureDealTables();
+    const [deal] = await sql`SELECT * FROM deals WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
+    if (!deal) return res.status(404).json({ error: 'Deal not found' });
+    const boards = await dealBoards(deal.id);
+    const ctx = await followupContext(deal, boards.map(b => b.id));
+    const to = (req.body && req.body.to) || (ctx.engaged[0] && ctx.engaged[0].name) || '';
+    const out = await draftFollowup(ctx, deal, to);
+    res.json({ ...out, context: ctx, subject: `Following up — ${deal.name}` });
+  } catch (err) {
+    console.error('followup error:', err);
+    res.status(500).json({ error: 'Failed to draft: ' + (err.message || String(err)) });
+  }
+});
+
+app.post('/api/boards/:id/followup', requireAuth, async (req, res) => {
+  try {
+    const [board] = await sql`SELECT id, title, deal_id FROM boards WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
+    if (!board) return res.status(404).json({ error: 'Board not found' });
+    await ensureDealTables();
+    let deal = null;
+    if (board.deal_id) { const [d] = await sql`SELECT * FROM deals WHERE id = ${board.deal_id}`.catch(() => []); deal = d || null; }
+    const ctx = await followupContext(deal, [board.id]);
+    const to = (req.body && req.body.to) || (ctx.engaged[0] && ctx.engaged[0].name) || '';
+    const out = await draftFollowup(ctx, deal, to);
+    res.json({ ...out, context: ctx, subject: `Following up — ${(deal && deal.name) || board.title}` });
+  } catch (err) {
+    console.error('board followup error:', err);
+    res.status(500).json({ error: 'Failed to draft: ' + (err.message || String(err)) });
+  }
+});
+
+// ── 4. THE CHAMPION'S INTERNAL CASE ─────────────────────────────────────────
+// Built from the committee's own behaviour, so the champion is presenting
+// their colleagues' views back to them rather than a vendor's pitch.
+
+async function buildCase(deal, boardIds) {
+  const ctx = await followupContext(deal, boardIds);
+  const planRows = deal ? await sql`
+    SELECT title, status, note, owner, due_date, parent_id FROM partner_plan
+    WHERE board_id = ${String(deal.id)} ORDER BY sort_order`.catch(() => []) : [];
+  const problem = planRows.find(r => /problems we solve/i.test(r.title || ''));
+  const sigDate = planRows.find(r => /signature date/i.test(r.title || ''));
+  const prog = planProgress(planRows);
+  const cov = await roleCoverage(boardIds);
+
+  const roi = deal ? await loadRoi(deal.id, deal.amount).catch(() => null) : null;
+
+  return {
+    title: deal ? deal.name : 'Business case',
+    roi: roi && roi.complete ? roi : null,
+    problem: (problem && String(problem.note || '').trim()) || '',
+    priorities: ctx.mustSee,
+    outOfScope: ctx.notRelevant,
+    supporters: cov.people.filter(p => p.engaged).map(p => ({
+      name: p.name || p.email, role: (ROLE_BY_KEY[p.role] || {}).label || p.rawRole || '', watched: p.watched })),
+    notYetInvolved: ctx.missingRoles,
+    openQuestions: ctx.openQuestions.map(q => q.q),
+    timeline: (sigDate && String(sigDate.note || '').trim()) ||
+              (deal && deal.close_date ? String(deal.close_date).slice(0, 10) : ''),
+    nextSteps: ctx.nextSteps,
+    progress: prog,
+    amount: deal && deal.amount !== null && deal.amount !== undefined ? Number(deal.amount) : null,
+  };
+}
+
+app.get('/api/deals/:id/case', requireAuth, async (req, res) => {
+  try {
+    await ensureDealTables();
+    const [deal] = await sql`SELECT * FROM deals WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
+    if (!deal) return res.status(404).json({ error: 'Deal not found' });
+    const boards = await dealBoards(deal.id);
+    res.json(await buildCase(deal, boards.map(b => b.id)));
+  } catch (err) {
+    console.error('case error:', err);
+    res.status(500).json({ error: 'Failed to build the case: ' + (err.message || String(err)) });
+  }
+});
+
+app.get('/api/share/:token/case', async (req, res) => {
+  try {
+    const [board] = await sql`SELECT id, title, deal_id FROM boards WHERE share_token = ${req.params.token}`;
+    if (!board) return res.status(404).json({ error: 'Not found' });
+    await ensureDealTables();
+    let deal = null, ids = [String(board.id)];
+    if (board.deal_id) {
+      const [d] = await sql`SELECT * FROM deals WHERE id = ${board.deal_id}`.catch(() => []);
+      deal = d || null;
+      const sibs = await dealBoards(board.deal_id);
+      if (sibs.length) ids = sibs.map(b => String(b.id));
+    }
+    const c = await buildCase(deal, ids);
+    if (!deal) c.title = board.title || 'Business case';
+    res.json(c);
+  } catch (err) {
+    console.error('share case error:', err);
+    res.status(500).json({ error: 'Failed to build the case' });
+  }
+});
+
+// ── 5. PROCUREMENT & SECURITY PACK ──────────────────────────────────────────
+
+const DOC_CATEGORIES = [
+  { key: 'security',   label: 'Security' },
+  { key: 'legal',      label: 'Legal & contracts' },
+  { key: 'privacy',    label: 'Privacy & data' },
+  { key: 'technical',  label: 'Technical & integration' },
+  { key: 'commercial', label: 'Pricing & commercial' },
+  { key: 'other',      label: 'Other' },
+];
+
+async function ensureDocTables() {
+  await sql`CREATE TABLE IF NOT EXISTS trust_docs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    org_id TEXT,
+    category TEXT DEFAULT 'other',
+    title TEXT NOT NULL,
+    description TEXT DEFAULT '',
+    url TEXT NOT NULL,
+    gated BOOLEAN DEFAULT FALSE,
+    sort_order INT DEFAULT 0,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+  )`.catch(() => {});
+  await sql`CREATE INDEX IF NOT EXISTS trust_docs_org_idx ON trust_docs (org_id)`.catch(() => {});
+  await sql`CREATE TABLE IF NOT EXISTS doc_requests (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    board_id TEXT, doc_id UUID, viewer_email TEXT, viewer_name TEXT,
+    body TEXT DEFAULT '', kind TEXT DEFAULT 'request',
+    created_at TIMESTAMPTZ DEFAULT NOW()
+  )`.catch(() => {});
+  await sql`CREATE INDEX IF NOT EXISTS doc_requests_board_idx ON doc_requests (board_id)`.catch(() => {});
+}
+
+app.get('/api/docs', requireAuth, async (req, res) => {
+  try {
+    await ensureDocTables();
+    const docs = await sql`SELECT * FROM trust_docs WHERE org_id = ${req.user.orgId} ORDER BY category, sort_order, created_at`;
+    const requests = await sql`SELECT * FROM doc_requests ORDER BY created_at DESC LIMIT 50`.catch(() => []);
+    res.json({ docs, categories: DOC_CATEGORIES, requests });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to load documents: ' + (err.message || String(err)) });
+  }
+});
+
+app.post('/api/docs', requireAuth, async (req, res) => {
+  const { title, url, category, description, gated } = req.body || {};
+  if (!title || !url) return res.status(400).json({ error: 'title and url required' });
+  try {
+    await ensureDocTables();
+    const [{ next }] = await sql`
+      SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM trust_docs
+      WHERE org_id = ${req.user.orgId} AND category = ${category || 'other'}`;
+    const [doc] = await sql`
+      INSERT INTO trust_docs (org_id, category, title, description, url, gated, sort_order)
+      VALUES (${req.user.orgId}, ${category || 'other'}, ${title}, ${description || ''},
+              ${url}, ${!!gated}, ${next})
+      RETURNING *`;
+    res.json(doc);
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to add: ' + (err.message || String(err)) });
+  }
+});
+
+app.patch('/api/docs/:id', requireAuth, async (req, res) => {
+  const { title, url, category, description, gated } = req.body || {};
+  try {
+    await ensureDocTables();
+    const [doc] = await sql`
+      UPDATE trust_docs SET
+        title = COALESCE(${title === undefined ? null : title}, title),
+        url = COALESCE(${url === undefined ? null : url}, url),
+        category = COALESCE(${category === undefined ? null : category}, category),
+        description = COALESCE(${description === undefined ? null : description}, description),
+        gated = COALESCE(${gated === undefined ? null : !!gated}, gated)
+      WHERE id = ${req.params.id} AND org_id = ${req.user.orgId} RETURNING *`;
+    if (!doc) return res.status(404).json({ error: 'Document not found' });
+    res.json(doc);
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to update: ' + (err.message || String(err)) });
+  }
+});
+
+app.delete('/api/docs/:id', requireAuth, async (req, res) => {
+  try {
+    await ensureDocTables();
+    await sql`DELETE FROM trust_docs WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to remove' });
+  }
+});
+
+// Buyer side: pull the pack without waiting on the rep.
+app.get('/api/share/:token/docs', async (req, res) => {
+  try {
+    const [board] = await sql`SELECT id, org_id FROM boards WHERE share_token = ${req.params.token}`;
+    if (!board) return res.status(404).json({ error: 'Not found' });
+    await ensureDocTables();
+    const docs = await sql`
+      SELECT id, category, title, description, url, gated FROM trust_docs
+      WHERE org_id = ${board.org_id} ORDER BY category, sort_order, created_at`.catch(() => []);
+    res.json({ docs, categories: DOC_CATEGORIES });
+  } catch (err) {
+    console.error('share docs error:', err);
+    res.status(500).json({ error: 'Failed to load documents' });
+  }
+});
+
+// Every open is a procurement signal the rep would otherwise never see.
+app.post('/api/share/:token/docs/:docId/open', async (req, res) => {
+  res.json({ ok: true });
+  try {
+    const [board] = await sql`SELECT id FROM boards WHERE share_token = ${req.params.token}`;
+    if (!board) return;
+    await ensureDocTables();
+    const [doc] = await sql`SELECT title FROM trust_docs WHERE id = ${req.params.docId}`.catch(() => []);
+    const { name, email } = req.body || {};
+    await sql`INSERT INTO doc_requests (board_id, doc_id, viewer_email, viewer_name, kind, body)
+              VALUES (${String(board.id)}, ${req.params.docId}, ${email || null}, ${name || null}, 'open', ${doc ? doc.title : ''})`.catch(() => {});
+    await logActivity({ boardId: board.id, kind: 'doc_opened',
+      title: `Document opened: ${doc ? doc.title : 'document'}`,
+      body: [name, email].filter(Boolean).join(' · '), payload: { docId: req.params.docId } });
+  } catch (err) {
+    console.error('doc open log failed:', err.message);
+  }
+});
+
+app.post('/api/share/:token/docs/request', async (req, res) => {
+  const { body, name, email } = req.body || {};
+  if (!body || !String(body).trim()) return res.status(400).json({ error: 'Tell us what you need' });
+  try {
+    const [board] = await sql`SELECT id FROM boards WHERE share_token = ${req.params.token}`;
+    if (!board) return res.status(404).json({ error: 'Not found' });
+    await ensureDocTables();
+    await sql`INSERT INTO doc_requests (board_id, viewer_email, viewer_name, kind, body)
+              VALUES (${String(board.id)}, ${email || null}, ${name || null}, 'request', ${String(body).trim()})`;
+    await logActivity({ boardId: board.id, kind: 'doc_requested',
+      title: 'Document requested', body: String(body).trim(),
+      payload: { name: name || '', email: email || '' } });
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('doc request error:', err);
+    res.status(500).json({ error: 'Failed to send the request' });
+  }
+});
+
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  ROI AND LEADERSHIP REPORTING
+// ══════════════════════════════════════════════════════════════════════════════
+
+async function ensureRoiTables() {
+  await sql`CREATE TABLE IF NOT EXISTS deal_roi (
+    deal_id UUID PRIMARY KEY,
+    people NUMERIC DEFAULT 0,
+    hours_per_week NUMERIC DEFAULT 0,
+    hourly_cost NUMERIC DEFAULT 0,
+    weeks_per_year NUMERIC DEFAULT 46,
+    efficiency_gain NUMERIC DEFAULT 0,
+    other_savings NUMERIC DEFAULT 0,
+    other_savings_label TEXT DEFAULT '',
+    tools_replaced NUMERIC DEFAULT 0,
+    tools_replaced_label TEXT DEFAULT '',
+    one_time_cost NUMERIC DEFAULT 0,
+    annual_cost NUMERIC,
+    notes TEXT DEFAULT '',
+    updated_by TEXT DEFAULT '',
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+  )`.catch(() => {});
+  await sql`CREATE TABLE IF NOT EXISTS org_settings (
+    org_id TEXT PRIMARY KEY,
+    quota_amount NUMERIC,
+    quota_period TEXT DEFAULT 'quarter',
+    currency TEXT DEFAULT 'USD',
+    coverage_target NUMERIC DEFAULT 3,
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+  )`.catch(() => {});
+  await sql`ALTER TABLE deals ADD COLUMN IF NOT EXISTS owner_id UUID`.catch(() => {});
+}
+
+const ROI_DEFAULTS = {
+  people: 0, hours_per_week: 0, hourly_cost: 0, weeks_per_year: 46,
+  efficiency_gain: 0, other_savings: 0, other_savings_label: '',
+  tools_replaced: 0, tools_replaced_label: '', one_time_cost: 0,
+  annual_cost: null, notes: '',
+};
+
+// Deliberately simple arithmetic, and every intermediate value is returned so
+// the page can show its working. A CFO rejects an ROI number they cannot
+// take apart, so nothing here is a black box.
+function computeRoi(raw, dealAmount) {
+  const n = v => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
+  const i = { ...ROI_DEFAULTS, ...(raw || {}) };
+  const people = n(i.people), hrs = n(i.hours_per_week), rate = n(i.hourly_cost);
+  const weeks = n(i.weeks_per_year) || 46;
+  // A gain may arrive as 0.3 or as 30; treat anything above 1 as a percentage.
+  let gain = n(i.efficiency_gain);
+  if (gain > 1) gain = gain / 100;
+  gain = Math.max(0, Math.min(1, gain));
+
+  const hoursPerYear = people * hrs * weeks;
+  const labourCostToday = hoursPerYear * rate;
+  const hoursSaved = hoursPerYear * gain;
+  const labourSaving = labourCostToday * gain;
+  const other = n(i.other_savings);
+  const tools = n(i.tools_replaced);
+  const annualBenefit = labourSaving + other + tools;
+
+  const annualCost = i.annual_cost === null || i.annual_cost === undefined || i.annual_cost === ''
+    ? n(dealAmount) : n(i.annual_cost);
+  const oneTime = n(i.one_time_cost);
+
+  const netYearOne = annualBenefit - annualCost - oneTime;
+  const firstYearCost = annualCost + oneTime;
+  const roiPct = firstYearCost > 0 ? Math.round((netYearOne / firstYearCost) * 100) : null;
+  const monthlyBenefit = annualBenefit / 12;
+  const paybackMonths = monthlyBenefit > 0 ? Math.round((firstYearCost / monthlyBenefit) * 10) / 10 : null;
+  const threeYearNet = (annualBenefit * 3) - (annualCost * 3) - oneTime;
+
+  const complete = annualBenefit > 0 && firstYearCost > 0;
+  return {
+    inputs: { ...i, annual_cost: annualCost },
+    hoursPerYear: Math.round(hoursPerYear),
+    hoursSaved: Math.round(hoursSaved),
+    labourCostToday: Math.round(labourCostToday),
+    labourSaving: Math.round(labourSaving),
+    otherSavings: Math.round(other),
+    toolsReplaced: Math.round(tools),
+    annualBenefit: Math.round(annualBenefit),
+    annualCost: Math.round(annualCost),
+    oneTimeCost: Math.round(oneTime),
+    firstYearCost: Math.round(firstYearCost),
+    netYearOne: Math.round(netYearOne),
+    threeYearNet: Math.round(threeYearNet),
+    roiPct, paybackMonths, complete,
+  };
+}
+
+async function loadRoi(dealId, dealAmount) {
+  await ensureRoiTables();
+  const [row] = await sql`SELECT * FROM deal_roi WHERE deal_id = ${dealId}`.catch(() => []);
+  return computeRoi(row || null, dealAmount);
+}
+
+async function saveRoi(dealId, body, who) {
+  await ensureRoiTables();
+  const n = (v, d) => {
+    if (v === undefined || v === null || v === '') return d;
+    const x = Number(v); return Number.isFinite(x) ? x : d;
+  };
+  const v = {
+    people: n(body.people, 0), hours: n(body.hoursPerWeek, 0), rate: n(body.hourlyCost, 0),
+    weeks: n(body.weeksPerYear, 46), gain: n(body.efficiencyGain, 0),
+    other: n(body.otherSavings, 0), otherLabel: body.otherSavingsLabel || '',
+    tools: n(body.toolsReplaced, 0), toolsLabel: body.toolsReplacedLabel || '',
+    oneTime: n(body.oneTimeCost, 0),
+    annual: body.annualCost === '' || body.annualCost === null || body.annualCost === undefined
+      ? null : n(body.annualCost, null),
+    notes: body.notes || '',
+  };
+  await sql`
+    INSERT INTO deal_roi (deal_id, people, hours_per_week, hourly_cost, weeks_per_year,
+      efficiency_gain, other_savings, other_savings_label, tools_replaced, tools_replaced_label,
+      one_time_cost, annual_cost, notes, updated_by, updated_at)
+    VALUES (${dealId}, ${v.people}, ${v.hours}, ${v.rate}, ${v.weeks}, ${v.gain},
+            ${v.other}, ${v.otherLabel}, ${v.tools}, ${v.toolsLabel}, ${v.oneTime},
+            ${v.annual}, ${v.notes}, ${who || ''}, NOW())
+    ON CONFLICT (deal_id) DO UPDATE SET
+      people = EXCLUDED.people, hours_per_week = EXCLUDED.hours_per_week,
+      hourly_cost = EXCLUDED.hourly_cost, weeks_per_year = EXCLUDED.weeks_per_year,
+      efficiency_gain = EXCLUDED.efficiency_gain, other_savings = EXCLUDED.other_savings,
+      other_savings_label = EXCLUDED.other_savings_label, tools_replaced = EXCLUDED.tools_replaced,
+      tools_replaced_label = EXCLUDED.tools_replaced_label, one_time_cost = EXCLUDED.one_time_cost,
+      annual_cost = EXCLUDED.annual_cost, notes = EXCLUDED.notes,
+      updated_by = EXCLUDED.updated_by, updated_at = NOW()`;
+}
+
+app.get('/api/deals/:id/roi', requireAuth, async (req, res) => {
+  try {
+    await ensureDealTables();
+    const [deal] = await sql`SELECT id, amount, name FROM deals WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
+    if (!deal) return res.status(404).json({ error: 'Deal not found' });
+    res.json(await loadRoi(deal.id, deal.amount));
+  } catch (err) {
+    console.error('roi load error:', err);
+    res.status(500).json({ error: 'Failed to load ROI: ' + (err.message || String(err)) });
+  }
+});
+
+app.patch('/api/deals/:id/roi', requireAuth, async (req, res) => {
+  try {
+    await ensureDealTables();
+    const [deal] = await sql`SELECT id, amount, name FROM deals WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
+    if (!deal) return res.status(404).json({ error: 'Deal not found' });
+    await saveRoi(deal.id, req.body || {}, req.user.email || 'rep');
+    const out = await loadRoi(deal.id, deal.amount);
+    await logActivity({ orgId: req.user.orgId, dealId: deal.id, kind: 'roi_updated',
+      title: `Business case updated: ${deal.name}`,
+      body: out.complete ? `Annual benefit ${out.annualBenefit}, ROI ${out.roiPct}%, payback ${out.paybackMonths} months` : 'Inputs changed',
+      payload: { annualBenefit: out.annualBenefit, roiPct: out.roiPct, paybackMonths: out.paybackMonths } });
+    res.json(out);
+  } catch (err) {
+    console.error('roi save error:', err);
+    res.status(500).json({ error: 'Failed to save ROI: ' + (err.message || String(err)) });
+  }
+});
+
+// The champion can run the numbers on their own assumptions. That is the whole
+// point — a business case the buyer built is one they will defend internally.
+app.get('/api/share/:token/roi', async (req, res) => {
+  try {
+    const [board] = await sql`SELECT deal_id FROM boards WHERE share_token = ${req.params.token}`;
+    if (!board) return res.status(404).json({ error: 'Not found' });
+    if (!board.deal_id) return res.json({ available: false });
+    await ensureDealTables();
+    const [deal] = await sql`SELECT id, amount FROM deals WHERE id = ${board.deal_id}`.catch(() => []);
+    if (!deal) return res.json({ available: false });
+    res.json({ available: true, ...(await loadRoi(deal.id, deal.amount)) });
+  } catch (err) {
+    console.error('share roi error:', err);
+    res.status(500).json({ error: 'Failed to load' });
+  }
+});
+
+app.patch('/api/share/:token/roi', async (req, res) => {
+  try {
+    const [board] = await sql`SELECT id, deal_id FROM boards WHERE share_token = ${req.params.token}`;
+    if (!board || !board.deal_id) return res.status(404).json({ error: 'Not found' });
+    await ensureDealTables();
+    const [deal] = await sql`SELECT id, amount, name FROM deals WHERE id = ${board.deal_id}`.catch(() => []);
+    if (!deal) return res.status(404).json({ error: 'Not found' });
+    const who = (req.body && (req.body.name || req.body.email)) || 'buyer';
+    await saveRoi(deal.id, req.body || {}, who);
+    const out = await loadRoi(deal.id, deal.amount);
+    await logActivity({ boardId: board.id, dealId: deal.id, kind: 'roi_buyer_edit',
+      title: 'Buyer adjusted the business case',
+      body: out.complete ? `Their numbers: annual benefit ${out.annualBenefit}, ROI ${out.roiPct}%, payback ${out.paybackMonths} months` : 'Inputs changed',
+      payload: { by: who, annualBenefit: out.annualBenefit, roiPct: out.roiPct } });
+    res.json(out);
+  } catch (err) {
+    console.error('share roi save error:', err);
+    res.status(500).json({ error: 'Failed to save' });
+  }
+});
+
+// ── LEADERSHIP SETTINGS ─────────────────────────────────────────────────────
+
+app.get('/api/settings/leadership', requireAuth, async (req, res) => {
+  try {
+    await ensureRoiTables();
+    const [s] = await sql`SELECT * FROM org_settings WHERE org_id = ${req.user.orgId}`.catch(() => []);
+    res.json(s || { org_id: req.user.orgId, quota_amount: null, quota_period: 'quarter',
+                    currency: 'USD', coverage_target: 3 });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to load settings: ' + (err.message || String(err)) });
+  }
+});
+
+app.post('/api/settings/leadership', requireAuth, async (req, res) => {
+  const { quotaAmount, quotaPeriod, currency, coverageTarget } = req.body || {};
+  try {
+    await ensureRoiTables();
+    const amt = quotaAmount === '' || quotaAmount === null || quotaAmount === undefined ? null : Number(quotaAmount);
+    const cov = Number(coverageTarget) > 0 ? Number(coverageTarget) : 3;
+    const [s] = await sql`
+      INSERT INTO org_settings (org_id, quota_amount, quota_period, currency, coverage_target, updated_at)
+      VALUES (${req.user.orgId}, ${amt}, ${quotaPeriod || 'quarter'}, ${currency || 'USD'}, ${cov}, NOW())
+      ON CONFLICT (org_id) DO UPDATE SET
+        quota_amount = EXCLUDED.quota_amount, quota_period = EXCLUDED.quota_period,
+        currency = EXCLUDED.currency, coverage_target = EXCLUDED.coverage_target, updated_at = NOW()
+      RETURNING *`;
+    res.json(s);
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to save settings: ' + (err.message || String(err)) });
+  }
+});
+
+// ── LEADERSHIP DASHBOARD ────────────────────────────────────────────────────
+// One pass over the org: pipeline, health, people, content and ROI. Every
+// number here is derived from buyer behaviour or from deal records the rep
+// edits in one place, so there is nothing to reconcile against the CRM.
+
+app.get('/api/leadership', requireAuth, async (req, res) => {
+  try {
+    await ensureDealTables();
+    await ensureRoiTables();
+    await ensureViewerTables().catch(() => {});
+
+    const [settings] = await sql`SELECT * FROM org_settings WHERE org_id = ${req.user.orgId}`.catch(() => []);
+    const quota = settings && settings.quota_amount !== null ? Number(settings.quota_amount) : null;
+    const coverageTarget = settings && settings.coverage_target ? Number(settings.coverage_target) : 3;
+
+    const allDeals = await sql`SELECT * FROM deals WHERE org_id = ${req.user.orgId}`;
+    const open = allDeals.filter(d => !['closed_won', 'closed_lost'].includes(d.stage));
+    const won = allDeals.filter(d => d.stage === 'closed_won');
+    const lost = allDeals.filter(d => d.stage === 'closed_lost');
+    const amt = d => d.amount === null || d.amount === undefined ? 0 : Number(d.amount);
+
+    // ── Pipeline by stage
+    const byStage = DEAL_STAGES.filter(s => !s.startsWith('closed')).map(s => {
+      const list = open.filter(d => d.stage === s);
+      return { stage: s, count: list.length, value: list.reduce((t, d) => t + amt(d), 0) };
+    });
+    const openValue = open.reduce((t, d) => t + amt(d), 0);
+
+    // ── Per-deal risk and ROI, gathered once and reused everywhere below
+    const detail = [];
+    for (const d of open) {
+      const risk = await dealRisk(d);
+      const roi = await loadRoi(d.id, d.amount);
+      detail.push({ deal: d, risk, roi });
+    }
+
+    const atRisk = detail.filter(x => x.risk.health === 'at_risk' || x.risk.health === 'critical');
+    const singleThreaded = detail.filter(x => x.risk.flags.some(f => f.key === 'single_threaded' || f.key === 'no_engagement'));
+    const noEcon = detail.filter(x => x.risk.flags.some(f => f.key === 'no_economic_buyer'));
+    const noEvent = detail.filter(x => x.risk.flags.some(f => f.key === 'no_compelling_event'));
+    const engagedCounts = detail.map(x => x.risk.coverage.engagedCount);
+    const avgStakeholders = engagedCounts.length
+      ? Math.round((engagedCounts.reduce((a, b) => a + b, 0) / engagedCounts.length) * 10) / 10 : 0;
+    const rolesPct = detail.length
+      ? Math.round(detail.reduce((t, x) => t + (x.risk.coverage.requiredTotal
+          ? x.risk.coverage.requiredMet / x.risk.coverage.requiredTotal : 0), 0) / detail.length * 100)
+      : 0;
+
+    // ── ROI across the pipeline
+    const withCase = detail.filter(x => x.roi.complete);
+    const roiSummary = {
+      dealsWithCase: withCase.length,
+      pct: open.length ? Math.round((withCase.length / open.length) * 100) : 0,
+      annualBenefit: withCase.reduce((t, x) => t + x.roi.annualBenefit, 0),
+      medianRoiPct: (() => {
+        const v = withCase.map(x => x.roi.roiPct).filter(x => x !== null).sort((a, b) => a - b);
+        return v.length ? v[Math.floor(v.length / 2)] : null;
+      })(),
+      medianPayback: (() => {
+        const v = withCase.map(x => x.roi.paybackMonths).filter(x => x !== null).sort((a, b) => a - b);
+        return v.length ? v[Math.floor(v.length / 2)] : null;
+      })(),
+      valueWithCase: withCase.reduce((t, x) => t + amt(x.deal), 0),
+    };
+
+    // ── Won / lost
+    const closedTotal = won.length + lost.length;
+    const cycleDays = won.map(d => Math.max(0, Math.round(
+      (new Date(d.updated_at).getTime() - new Date(d.created_at).getTime()) / 86400000)))
+      .filter(x => x > 0).sort((a, b) => a - b);
+    const outcomes = {
+      won: won.length, lost: lost.length,
+      wonValue: won.reduce((t, d) => t + amt(d), 0),
+      winRate: closedTotal ? Math.round((won.length / closedTotal) * 100) : null,
+      medianCycleDays: cycleDays.length ? cycleDays[Math.floor(cycleDays.length / 2)] : null,
+    };
+
+    // ── Reps: attributed by deal owner, falling back to who built the demos
+    const members = await sql`
+      SELECT u.id, u.email, u.full_name FROM users u
+      JOIN memberships m ON m.user_id = u.id WHERE m.org_id = ${req.user.orgId}`.catch(() => []);
+    const boardOwners = await sql`
+      SELECT deal_id, created_by, COUNT(*)::int AS n FROM boards
+      WHERE org_id = ${req.user.orgId} AND deal_id IS NOT NULL
+      GROUP BY deal_id, created_by`.catch(() => []);
+    const ownerOfDeal = {};
+    boardOwners.forEach(b => { if (!ownerOfDeal[b.deal_id]) ownerOfDeal[b.deal_id] = b.created_by; });
+
+    const repMap = {};
+    const repFor = id => {
+      const key = id || 'unassigned';
+      if (!repMap[key]) {
+        const u = members.find(m => String(m.id) === String(id));
+        repMap[key] = { id: key, name: (u && (u.full_name || u.email)) || 'Unassigned',
+          deals: 0, pipeline: 0, won: 0, wonValue: 0, atRisk: 0, singleThreaded: 0,
+          planPct: 0, _planN: 0, engaged: 0, withCase: 0 };
+      }
+      return repMap[key];
+    };
+    detail.forEach(x => {
+      const r = repFor(x.deal.owner_id || ownerOfDeal[x.deal.id]);
+      r.deals++; r.pipeline += amt(x.deal);
+      if (x.risk.health === 'at_risk' || x.risk.health === 'critical') r.atRisk++;
+      if (x.risk.flags.some(f => f.key === 'single_threaded' || f.key === 'no_engagement')) r.singleThreaded++;
+      r.planPct += (x.risk.plan && x.risk.plan.pct) || 0; r._planN++;
+      r.engaged += x.risk.coverage.engagedCount;
+      if (x.roi.complete) r.withCase++;
+    });
+    won.forEach(d => { const r = repFor(d.owner_id || ownerOfDeal[d.id]); r.won++; r.wonValue += amt(d); });
+    const reps = Object.values(repMap).map(r => ({
+      ...r,
+      planPct: r._planN ? Math.round(r.planPct / r._planN) : 0,
+      avgStakeholders: r.deals ? Math.round((r.engaged / r.deals) * 10) / 10 : 0,
+    })).sort((a, b) => (b.pipeline + b.wonValue) - (a.pipeline + a.wonValue));
+
+    // ── Demos: what actually earns attention, and what gets flagged must-see
+    const demoRows = await sql`
+      SELECT v.id::text AS id, v.title,
+             COUNT(DISTINCT w.viewer_id)::int AS viewers,
+             COALESCE(SUM(w.seconds), 0)::int AS secs
+      FROM videos v
+      JOIN board_videos bv ON bv.video_id::text = v.id::text
+      JOIN boards b ON b.id::text = bv.board_id::text
+      LEFT JOIN watch_events w ON w.video_id::text = v.id::text AND w.board_id::text = bv.board_id::text
+      WHERE b.org_id = ${req.user.orgId}
+      GROUP BY v.id, v.title`.catch(() => []);
+    const signalRows = await sql`
+      SELECT r.video_id::text AS id, r.signal, COUNT(*)::int AS n
+      FROM viewer_ratings r
+      JOIN board_viewers bvw ON bvw.id = r.viewer_id
+      JOIN boards b ON b.id::text = bvw.board_id::text
+      WHERE b.org_id = ${req.user.orgId}
+      GROUP BY r.video_id, r.signal`.catch(() => []);
+    const sigBy = {};
+    signalRows.forEach(s => {
+      sigBy[s.id] = sigBy[s.id] || { green: 0, yellow: 0, red: 0 };
+      if (sigBy[s.id][s.signal] !== undefined) sigBy[s.id][s.signal] = s.n;
+    });
+    const demos = demoRows.map(d => {
+      const s = sigBy[d.id] || { green: 0, yellow: 0, red: 0 };
+      const rated = s.green + s.yellow + s.red;
+      return { id: d.id, title: d.title, viewers: d.viewers, minutes: Math.round(d.secs / 60),
+               green: s.green, red: s.red,
+               greenPct: rated ? Math.round((s.green / rated) * 100) : null };
+    }).sort((a, b) => b.minutes - a.minutes).slice(0, 10);
+
+    // ── Needs attention: worst first, with the single clearest reason
+    const attention = atRisk.sort((a, b) => b.risk.score - a.risk.score).slice(0, 8).map(x => ({
+      id: x.deal.id, name: x.deal.name, amount: amt(x.deal), stage: x.deal.stage,
+      health: x.risk.health, close_date: x.deal.close_date,
+      reason: (x.risk.flags.find(f => f.severity === 'high') || x.risk.flags[0] || {}).label || '',
+    }));
+
+    res.json({
+      settings: { quota, quotaPeriod: (settings && settings.quota_period) || 'quarter',
+                  currency: (settings && settings.currency) || 'USD', coverageTarget },
+      pipeline: {
+        openValue, openCount: open.length, byStage,
+        coverage: quota && quota > 0 ? Math.round((openValue / quota) * 100) / 100 : null,
+        coverageTarget,
+      },
+      health: {
+        atRisk: atRisk.length, atRiskValue: atRisk.reduce((t, x) => t + amt(x.deal), 0),
+        singleThreaded: singleThreaded.length, noEconomicBuyer: noEcon.length,
+        noCompellingEvent: noEvent.length, avgStakeholders, rolesPct,
+      },
+      outcomes, roi: roiSummary, reps, demos, attention,
+    });
+  } catch (err) {
+    console.error('leadership error:', err);
+    res.status(500).json({ error: 'Failed to build the dashboard: ' + (err.message || String(err)) });
   }
 });
 
