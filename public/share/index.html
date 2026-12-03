@@ -1,469 +1,342 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Your Personalized Demo — DemoFlow</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <style>
-    :root {
-      --bg: #08080F;
-      --card: #12121E;
-      --border: #1E1E30;
-      --text: #F1F0FF;
-      --text-muted: #A1A1B5;
-      --text-dim: #6B6B80;
-      --accent: #7C3AED;
-      --accent-light: #A78BFA;
-      --accent-glow: rgba(124, 58, 237, 0.3);
-      --success: #34D399;
-      --amber: #FBBF24;
-    }
-
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-
-    body {
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      min-height: 100vh;
-      -webkit-font-smoothing: antialiased;
-      line-height: 1.5;
-    }
-
-    a { color: inherit; text-decoration: none; }
-
-    .page {
-      max-width: 720px;
-      margin: 0 auto;
-      padding: 32px 20px 60px;
-    }
-
-    /* Header */
-    .header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 36px;
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-weight: 700;
-      font-size: 15px;
-      color: var(--text-muted);
-    }
-
-    .brand-icon {
-      width: 28px;
-      height: 28px;
-      border-radius: 7px;
-      background: linear-gradient(135deg, #8B5CF6, #6D28D9);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .brand-icon svg { width: 12px; height: 12px; fill: white; }
-
-    /* Hero card */
-    .hero-card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 18px;
-      padding: 28px 28px 24px;
-      margin-bottom: 28px;
-      position: relative;
-      overflow: hidden;
-    }
-
-    .hero-card::before {
-      content: '';
-      position: absolute;
-      top: 0; left: 0; right: 0;
-      height: 3px;
-      background: linear-gradient(90deg, #8B5CF6, #A78BFA);
-    }
-
-    .hero-top {
-      display: flex;
-      align-items: flex-start;
-      gap: 16px;
-      margin-bottom: 18px;
-    }
-
-    .company-logo {
-      width: 48px;
-      height: 48px;
-      border-radius: 12px;
-      background: linear-gradient(135deg, #8B5CF6, #6D28D9);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: 800;
-      font-size: 18px;
-      flex-shrink: 0;
-      color: white;
-    }
-
-    .hero-title {
-      font-size: 22px;
-      font-weight: 800;
-      letter-spacing: -0.02em;
-      margin-bottom: 4px;
-    }
-
-    .hero-meta {
-      font-size: 13px;
-      color: var(--text-muted);
-    }
-
-    .intro-text {
-      font-size: 15px;
-      color: var(--text-muted);
-      line-height: 1.65;
-      margin-bottom: 20px;
-    }
-
-    .cta-row {
-      display: flex;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      padding: 12px 20px;
-      border-radius: 11px;
-      font-size: 14px;
-      font-weight: 600;
-      cursor: pointer;
-      border: none;
-      transition: all 0.18s;
-    }
-
-    .btn-primary {
-      background: linear-gradient(135deg, #8B5CF6, #7C3AED);
-      color: white;
-      box-shadow: 0 4px 18px -4px var(--accent-glow);
-    }
-    .btn-primary:hover {
-      filter: brightness(1.08);
-      transform: translateY(-1px);
-    }
-
-    .btn-ghost {
-      background: transparent;
-      color: var(--text-muted);
-      border: 1px solid var(--border);
-    }
-    .btn-ghost:hover {
-      border-color: #2A2A42;
-      color: var(--text);
-    }
-
-    /* Section */
-    .section-title {
-      font-size: 13px;
-      font-weight: 600;
-      color: var(--text-dim);
-      text-transform: uppercase;
-      letter-spacing: 0.07em;
-      margin-bottom: 14px;
-    }
-
-    /* Steps / Videos */
-    .steps {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      margin-bottom: 32px;
-    }
-
-    .step-card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 16px 18px;
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      cursor: pointer;
-      transition: all 0.18s;
-    }
-
-    .step-card:hover {
-      border-color: rgba(124, 58, 237, 0.4);
-      background: #161622;
-    }
-
-    .step-num {
-      width: 36px;
-      height: 36px;
-      border-radius: 10px;
-      background: rgba(124, 58, 237, 0.15);
-      color: var(--accent-light);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: 700;
-      font-size: 14px;
-      flex-shrink: 0;
-    }
-
-    .step-info { flex: 1; min-width: 0; }
-    .step-title {
-      font-size: 14px;
-      font-weight: 600;
-      margin-bottom: 2px;
-    }
-    .step-desc {
-      font-size: 12px;
-      color: var(--text-muted);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .step-action {
-      font-size: 12px;
-      font-weight: 600;
-      color: var(--accent-light);
-      flex-shrink: 0;
-    }
-
-    /* Resources */
-    .resources {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-      gap: 12px;
-      margin-bottom: 36px;
-    }
-
-    .resource-card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 16px;
-      transition: all 0.18s;
-    }
-    .resource-card:hover {
-      border-color: #2A2A42;
-    }
-    .resource-icon {
-      font-size: 20px;
-      margin-bottom: 8px;
-    }
-    .resource-title {
-      font-size: 13px;
-      font-weight: 600;
-      margin-bottom: 2px;
-    }
-    .resource-type {
-      font-size: 11px;
-      color: var(--text-dim);
-    }
-
-    /* Footer note */
-    .footer-note {
-      text-align: center;
-      font-size: 12px;
-      color: var(--text-dim);
-      padding-top: 20px;
-      border-top: 1px solid var(--border);
-    }
-    .footer-note a {
-      color: var(--accent-light);
-    }
-
-    /* Loading */
-    .loading {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      min-height: 60vh;
-      gap: 16px;
-      color: var(--text-muted);
-    }
-    .spinner {
-      width: 32px;
-      height: 32px;
-      border: 3px solid rgba(124, 58, 237, 0.2);
-      border-top-color: var(--accent);
-      border-radius: 50%;
-      animation: spin 0.8s linear infinite;
-    }
-    @keyframes spin { to { transform: rotate(360deg); } }
-
-    .error-state {
-      text-align: center;
-      padding: 80px 20px;
-      color: var(--text-muted);
-    }
-
-    @media (max-width: 560px) {
-      .page { padding: 24px 16px 48px; }
-      .hero-card { padding: 22px 20px; }
-      .hero-title { font-size: 19px; }
-      .cta-row { flex-direction: column; }
-      .btn { width: 100%; }
-    }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Your Demo</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;}
+body{background:#0a0a12;color:#f0f0ff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;min-height:100vh;}
+.container{max-width:860px;margin:0 auto;padding:24px 16px 60px;}
+.header{display:flex;align-items:center;gap:12px;margin-bottom:28px;}
+.logo{width:32px;height:32px;border-radius:8px;background:#6C63FF;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:800;color:#fff;flex-shrink:0;}
+.company-name{font-weight:800;font-size:17px;}
+.board-title{color:#9ca3af;font-size:13px;margin-top:1px;}
+.intro-banner{background:#111118;border:1px solid #1c1c2e;border-radius:14px;padding:20px 24px;margin-bottom:20px;display:flex;align-items:center;gap:16px;}
+.intro-avatar{width:48px;height:48px;border-radius:50%;background:#7C3AED;display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0;}
+.video-card{background:#111118;border:1px solid #1c1c2e;border-radius:14px;overflow:hidden;margin-bottom:16px;transition:border-color .2s;}
+.video-card:hover{border-color:#2d2d4e;}
+.video-thumb{width:100%;aspect-ratio:16/9;background:#0d0d1a;display:flex;align-items:center;justify-content:center;position:relative;cursor:pointer;}
+.video-thumb video{width:100%;height:100%;object-fit:cover;}
+.play-btn{position:absolute;width:64px;height:64px;border-radius:50%;background:rgba(108,99,255,.9);display:flex;align-items:center;justify-content:center;font-size:24px;transition:transform .15s;}
+.video-thumb:hover .play-btn{transform:scale(1.08);}
+.video-info{padding:14px 18px 16px;}
+.video-title{font-weight:700;font-size:14px;margin-bottom:4px;}
+.video-meta{font-size:11px;color:#6b7280;}
+.important-badge{display:inline-block;background:#92400e22;border:1px solid #F59E0B44;color:#F59E0B;font-size:10px;padding:2px 8px;border-radius:20px;margin-left:8px;font-weight:600;}
+.chapters{margin-top:10px;display:flex;flex-wrap:wrap;gap:6px;}
+.chapter-pill{background:#111118;border:1px solid #1c1c2e;border-radius:20px;padding:4px 10px;font-size:11px;color:#9ca3af;cursor:pointer;transition:all .15s;}
+.chapter-pill:hover{border-color:#6C63FF;color:#6C63FF;}
+.pricing-cta{background:linear-gradient(135deg,#1a1228,#111118);border:1px solid #7C3AED44;border-radius:14px;padding:24px;text-align:center;margin:16px 0;}
+.pricing-btn{background:#7C3AED;color:#fff;border:none;padding:14px 32px;border-radius:10px;font-weight:700;font-size:14px;cursor:pointer;transition:opacity .15s;}
+.pricing-btn:hover{opacity:.88;}
+.section{background:#111118;border:1px solid #1c1c2e;border-radius:14px;padding:24px;margin-top:20px;}
+.section-title{font-weight:700;font-size:14px;margin-bottom:16px;display:flex;align-items:center;gap:8px;}
+.map-item{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #1c1c2e22;}
+.map-item:last-child{border-bottom:none;}
+.map-check{width:18px;height:18px;border-radius:4px;border:2px solid #374151;background:transparent;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center;transition:all .15s;}
+.map-check.done{background:#6C63FF;border-color:#6C63FF;}
+.qa-question{background:#0d0d1a;border-radius:10px;padding:14px;margin-bottom:12px;}
+.qa-answer{background:#0f1f0f;border-left:3px solid #10b981;border-radius:0 8px 8px 0;padding:12px;margin-top:8px;}
+.qa-form textarea{width:100%;padding:10px 12px;border-radius:8px;border:1px solid #1c1c2e;background:#0d0d1a;color:#f0f0ff;font-size:13px;resize:vertical;min-height:80px;font-family:inherit;}
+.qa-form textarea:focus{outline:none;border-color:#6C63FF;}
+.qa-submit{background:#6C63FF;color:#fff;border:none;padding:10px 20px;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;margin-top:8px;transition:opacity .15s;}
+.qa-submit:hover{opacity:.85;}
+.expiry-banner{background:#1a0f0f;border:1px solid #7f1d1d44;border-radius:10px;padding:12px 16px;margin-bottom:16px;font-size:13px;color:#fca5a5;text-align:center;}
+.expired-screen{text-align:center;padding:80px 20px;}
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;z-index:999;padding:20px;}
+.modal{background:#111118;border:1px solid #1c1c2e;border-radius:16px;padding:28px;width:100%;max-width:400px;}
+.modal h3{font-size:16px;font-weight:700;margin-bottom:8px;}
+.modal p{color:#9ca3af;font-size:13px;margin-bottom:20px;}
+.modal input{width:100%;padding:10px 12px;border-radius:8px;border:1px solid #1c1c2e;background:#0d0d1a;color:#f0f0ff;font-size:13px;margin-bottom:8px;}
+.modal input:focus{outline:none;border-color:#7C3AED;}
+.modal textarea{width:100%;padding:10px 12px;border-radius:8px;border:1px solid #1c1c2e;background:#0d0d1a;color:#f0f0ff;font-size:13px;resize:vertical;min-height:70px;margin-bottom:12px;font-family:inherit;}
+.btn-primary{background:#7C3AED;color:#fff;border:none;padding:12px 20px;border-radius:8px;font-weight:700;font-size:13px;cursor:pointer;width:100%;margin-bottom:8px;}
+.btn-secondary{background:none;border:1px solid #1c1c2e;color:#9ca3af;padding:10px 20px;border-radius:8px;font-size:13px;cursor:pointer;width:100%;}
+</style>
 </head>
 <body>
-  <div class="page" id="app">
-    <div class="loading" id="loading">
-      <div class="spinner"></div>
-      <div>Loading your personalized demo…</div>
+<div class="container" id="app">
+  <div style="text-align:center;padding:60px;color:#6b7280">Loading your demo…</div>
+</div>
+
+<script>
+const token = location.pathname.split('/share/')[1]?.split('/')[0];
+let boardData = null;
+let pricingModalOpen = false;
+
+async function loadBoard() {
+  try {
+    const res = await fetch(`/api/share/${token}`);
+    const data = await res.json();
+    if (!data.board) { renderError('Demo not found.'); return; }
+    boardData = data;
+
+    // Check expiry
+    if (data.board.expires_at && new Date(data.board.expires_at) < new Date()) {
+      renderExpired(data.board); return;
+    }
+
+    renderBoard(data);
+
+    // Fire view event
+    fetch(`/api/share/${token}/view`, { method: 'POST' }).catch(() => {});
+  } catch (e) {
+    renderError('Could not load demo.');
+  }
+}
+
+function renderBoard({ board, videos, recipient }) {
+  const expiry = board.expires_at ? new Date(board.expires_at) : null;
+  const daysLeft = expiry ? Math.ceil((expiry - new Date()) / (1000*60*60*24)) : null;
+
+  document.getElementById('app').innerHTML = `
+    ${daysLeft !== null && daysLeft <= 3 ? `<div class="expiry-banner">⏰ This demo link expires in ${daysLeft} day${daysLeft!==1?'s':''}</div>` : ''}
+    <div class="header">
+      <div class="logo">▶</div>
+      <div>
+        <div class="company-name">${escHtml(board.prospect_org || 'Your Demo')}</div>
+        <div class="board-title">${escHtml(board.title || '')}</div>
+      </div>
     </div>
-  </div>
 
-  <script>
-    const token = window.location.pathname.split('/share/')[1]?.split(/[?#]/)[0];
+    ${board.intro_video_url ? `
+    <div class="intro-banner">
+      <div class="intro-avatar">🎙️</div>
+      <div>
+        <div style="font-weight:600;font-size:13px;margin-bottom:4px">Personal message from your rep</div>
+        <video src="${escHtml(board.intro_video_url)}" controls style="width:100%;border-radius:8px;max-height:160px;margin-top:8px;" preload="metadata"></video>
+      </div>
+    </div>` : ''}
 
-    function injectVars(text, vars = {}) {
-      if (!text) return '';
-      return text
-        .replace(/\{\{name\}\}/gi, vars.name || 'there')
-        .replace(/\{\{company\}\}/gi, vars.company || 'your company')
-        .replace(/\{\{firstName\}\}/gi, (vars.name || 'there').split(' ')[0]);
+    <div id="videos-list">
+      ${videos.map((v, i) => renderVideoCard(v, i, board)).join('')}
+    </div>
+
+    ${renderPricingCTA(board, videos)}
+    ${renderMAP(board)}
+    ${renderQA(board, recipient)}
+  `;
+
+  // Attach video events
+  videos.forEach((v, i) => attachVideoEvents(v, i, board));
+
+  // Load MAP items
+  loadMAP(board.id);
+  loadQA(board.id);
+}
+
+function renderVideoCard(v, i, board) {
+  const chapters = v.chapters ? JSON.parse(v.chapters) : [];
+  return `
+    <div class="video-card" id="vcard-${v.id}">
+      <div class="video-thumb" id="vthumb-${v.id}" onclick="playVideo('${v.id}', '${escHtml(v.url)}')">
+        ${v.thumbnail_url ? `<img src="${escHtml(v.thumbnail_url)}" style="width:100%;height:100%;object-fit:cover;position:absolute;" alt=""/>` : ''}
+        <div class="play-btn">▶</div>
+        ${v.duration > 0 ? `<div style="position:absolute;bottom:8px;right:10px;background:rgba(0,0,0,.7);border-radius:4px;padding:2px 7px;font-size:11px">${fmtDur(v.duration)}</div>` : ''}
+      </div>
+      <div id="vplayer-${v.id}" style="display:none;position:relative;">
+        <video id="vid-${v.id}" src="${escHtml(v.url)}" controls style="width:100%;display:block;" preload="metadata"></video>
+      </div>
+      <div class="video-info">
+        <div class="video-title">${escHtml(v.title)}${v.important ? '<span class="important-badge">⭐ Key</span>' : ''}</div>
+        ${v.description ? `<div class="video-meta" style="margin-top:4px">${escHtml(v.description)}</div>` : ''}
+        ${chapters.length > 0 ? `<div class="chapters">${chapters.map(ch => `<div class="chapter-pill" onclick="seekVideo('${v.id}', ${ch.time})">${escHtml(ch.label)}</div>`).join('')}</div>` : ''}
+      </div>
+    </div>`;
+}
+
+function renderPricingCTA(board, videos) {
+  const hasImportant = videos.some(v => v.important);
+  if (!hasImportant) return '';
+  return `
+    <div class="pricing-cta" id="pricing-cta" style="display:none;">
+      <div style="font-size:28px;margin-bottom:10px">💰</div>
+      <div style="font-weight:700;font-size:17px;margin-bottom:6px">Ready to see pricing?</div>
+      <div style="color:#9ca3af;font-size:13px;margin-bottom:18px">We'll send you a personalized quote right away.</div>
+      <button class="pricing-btn" onclick="openPricingModal()">Request Pricing →</button>
+    </div>`;
+}
+
+function renderMAP(board) {
+  return `
+    <div class="section" id="map-section">
+      <div class="section-title">✅ Our Next Steps Together <span style="font-size:11px;font-weight:400;color:#6b7280;margin-left:4px" id="map-progress"></span></div>
+      <div id="map-items"><div style="color:#6b7280;font-size:13px">Loading…</div></div>
+    </div>`;
+}
+
+function renderQA(board, recipient) {
+  return `
+    <div class="section">
+      <div class="section-title">❓ Have a Question?</div>
+      <div id="qa-list"></div>
+      <div class="qa-form" id="qa-form">
+        <textarea id="qa-text" placeholder="Ask anything about the demo, pricing, integrations…"></textarea>
+        <input id="qa-name" type="text" placeholder="Your name (optional)" style="width:100%;padding:8px 12px;border-radius:8px;border:1px solid #1c1c2e;background:#0d0d1a;color:#f0f0ff;font-size:13px;margin-bottom:8px;"/>
+        <input id="qa-email" type="email" placeholder="Your email (so we can reply)" style="width:100%;padding:8px 12px;border-radius:8px;border:1px solid #1c1c2e;background:#0d0d1a;color:#f0f0ff;font-size:13px;margin-bottom:8px;"/>
+        <button class="qa-submit" onclick="submitQuestion()">Send Question →</button>
+      </div>
+      <div id="qa-thanks" style="display:none;color:#10b981;font-size:13px;padding:12px 0;">✅ Question sent! We'll reply to your email shortly.</div>
+    </div>`;
+}
+
+function renderExpired(board) {
+  document.getElementById('app').innerHTML = `
+    <div class="expired-screen">
+      <div style="font-size:48px;margin-bottom:16px">⏰</div>
+      <div style="font-weight:700;font-size:20px;margin-bottom:8px">This demo link has expired</div>
+      <div style="color:#9ca3af;font-size:14px">Contact your rep to request a new link.</div>
+    </div>`;
+}
+
+function renderError(msg) {
+  document.getElementById('app').innerHTML = `<div style="text-align:center;padding:60px;color:#ef4444">${msg}</div>`;
+}
+
+// ── Video playback ──
+function playVideo(id, url) {
+  document.getElementById(`vthumb-${id}`).style.display = 'none';
+  document.getElementById(`vplayer-${id}`).style.display = 'block';
+  const vid = document.getElementById(`vid-${id}`);
+  vid.play();
+}
+
+function seekVideo(id, time) {
+  const vid = document.getElementById(`vid-${id}`);
+  if (!vid) return;
+  vid.currentTime = time;
+  vid.play();
+  document.getElementById(`vthumb-${id}`).style.display = 'none';
+  document.getElementById(`vplayer-${id}`).style.display = 'block';
+}
+
+function attachVideoEvents(v, i, board) {
+  const vid = document.getElementById(`vid-${v.id}`);
+  if (!vid) return;
+
+  // Watch duration tracking
+  let watchStart = null;
+  let totalWatched = 0;
+  vid.addEventListener('play', () => { watchStart = Date.now(); });
+  vid.addEventListener('pause', () => {
+    if (watchStart) { totalWatched += (Date.now() - watchStart) / 1000; watchStart = null; }
+  });
+
+  // Show pricing CTA when important video ends
+  vid.addEventListener('ended', () => {
+    if (watchStart) { totalWatched += (Date.now() - watchStart) / 1000; watchStart = null; }
+    // Report watch time
+    fetch(`/api/share/${token}/watch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ videoId: v.id, seconds: Math.round(totalWatched) })
+    }).catch(() => {});
+
+    if (v.important) {
+      const cta = document.getElementById('pricing-cta');
+      if (cta) { cta.style.display = 'block'; cta.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
     }
+  });
+}
 
-    async function loadBoard() {
-      if (!token) {
-        showError('Invalid link');
-        return;
-      }
+// ── MAP ──
+async function loadMAP(boardId) {
+  const data = await fetch(`/api/boards/${boardId}/map`).then(r => r.json()).catch(() => []);
+  const container = document.getElementById('map-items');
+  const progress = document.getElementById('map-progress');
+  if (!container) return;
+  if (!data.length) {
+    container.innerHTML = '<div style="color:#6b7280;font-size:13px">No action items yet — your rep will add next steps here.</div>';
+    return;
+  }
+  const done = data.filter(i => i.done).length;
+  if (progress) progress.textContent = `${done}/${data.length} complete`;
+  container.innerHTML = data.map(item => `
+    <div class="map-item">
+      <div class="map-check ${item.done ? 'done' : ''}" onclick="toggleMAP('${item.id}', ${!item.done}, '${boardId}', this)">
+        ${item.done ? '<svg width="12" height="12" viewBox="0 0 12 12"><polyline points="2,6 5,9 10,3" stroke="#fff" stroke-width="2" fill="none"/></svg>' : ''}
+      </div>
+      <div style="font-size:13px;color:${item.done ? '#6b7280' : '#f0f0ff'};text-decoration:${item.done ? 'line-through' : 'none'}">${escHtml(item.title)}</div>
+      ${item.due_date ? `<div style="font-size:11px;color:#6b7280;margin-left:auto">${new Date(item.due_date).toLocaleDateString()}</div>` : ''}
+    </div>`).join('');
+}
 
-      try {
-        const res = await fetch(`/api/share/${token}`);
-        if (!res.ok) throw new Error('Demo not found');
-        const data = await res.json();
-        renderBoard(data);
-      } catch (err) {
-        showError('This demo link is invalid or has expired.');
-      }
-    }
+async function toggleMAP(id, done, boardId, el) {
+  el.className = `map-check ${done ? 'done' : ''}`;
+  el.innerHTML = done ? '<svg width="12" height="12" viewBox="0 0 12 12"><polyline points="2,6 5,9 10,3" stroke="#fff" stroke-width="2" fill="none"/></svg>' : '';
+  await fetch(`/api/boards/${boardId}/map/${id}`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ done })
+  }).catch(() => {});
+}
 
-    function showError(msg) {
-      document.getElementById('app').innerHTML = `
-        <div class="error-state">
-          <div style="font-size:40px;margin-bottom:16px;">🔗</div>
-          <div style="font-size:18px;font-weight:700;color:var(--text);margin-bottom:8px;">Demo unavailable</div>
-          <div>${msg}</div>
-        </div>`;
-    }
+// ── Q&A ──
+async function loadQA(boardId) {
+  const data = await fetch(`/api/boards/${boardId}/qa`).then(r => r.json()).catch(() => []);
+  const container = document.getElementById('qa-list');
+  if (!container || !data.length) return;
+  container.innerHTML = data.map(q => `
+    <div class="qa-question">
+      <div style="font-size:11px;color:#6b7280;margin-bottom:6px">${escHtml(q.asker_name || 'You')} asked</div>
+      <div style="font-size:13px">${escHtml(q.question)}</div>
+      ${q.answer ? `<div class="qa-answer"><div style="font-size:10px;color:#10b981;margin-bottom:4px">Reply</div><div style="font-size:13px">${escHtml(q.answer)}</div></div>` : '<div style="font-size:11px;color:#6b7280;margin-top:8px">⏳ Awaiting reply…</div>'}
+    </div>`).join('');
+}
 
-    function renderBoard(data) {
-      const board = data.board || data;
-      const recipient = data.recipient || {};
-      const videos = data.videos || [];
-      const resources = board.resources || [];
-      const vars = {
-        name: recipient.name || board.recipient_name || '',
-        company: board.prospect_org || ''
-      };
+async function submitQuestion() {
+  const question = document.getElementById('qa-text').value.trim();
+  const askerName = document.getElementById('qa-name').value.trim();
+  const askerEmail = document.getElementById('qa-email').value.trim();
+  if (!question) return;
+  await fetch(`/api/share/${token}/qa`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ question, askerName, askerEmail })
+  }).catch(() => {});
+  document.getElementById('qa-form').style.display = 'none';
+  document.getElementById('qa-thanks').style.display = 'block';
+}
 
-      const firstName = (vars.name || 'there').split(' ')[0];
-      const companyInitial = (vars.company || 'D')[0].toUpperCase();
+// ── Pricing Modal ──
+function openPricingModal() {
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay';
+  overlay.id = 'pricing-overlay';
+  overlay.innerHTML = `
+    <div class="modal">
+      <h3>💰 Request Pricing</h3>
+      <p>We'll send you a personalized quote right away.</p>
+      <input id="p-name" type="text" placeholder="Your name"/>
+      <input id="p-email" type="email" placeholder="Your email *" required/>
+      <textarea id="p-msg" placeholder="Anything specific you'd like to know? (optional)"></textarea>
+      <button class="btn-primary" onclick="submitPricing()">Send Pricing Request →</button>
+      <button class="btn-secondary" onclick="document.getElementById('pricing-overlay').remove()">Maybe later</button>
+    </div>`;
+  document.body.appendChild(overlay);
+}
 
-      const intro = board.personalized_intro
-        ? injectVars(board.personalized_intro, vars)
-        : `Hi ${firstName}, here’s a personalized walkthrough of how we can help ${vars.company || 'your team'}. Explore at your own pace.`;
+async function submitPricing() {
+  const name = document.getElementById('p-name').value.trim();
+  const email = document.getElementById('p-email').value.trim();
+  const message = document.getElementById('p-msg').value.trim();
+  if (!email) { alert('Please enter your email'); return; }
+  await fetch(`/api/share/${token}/pricing-request`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ askerName: name, askerEmail: email, message })
+  }).catch(() => {});
+  document.getElementById('pricing-overlay').innerHTML = `
+    <div class="modal" style="text-align:center">
+      <div style="font-size:40px;margin-bottom:12px">✅</div>
+      <h3>Pricing request sent!</h3>
+      <p>We'll be in touch shortly with a personalized quote.</p>
+      <button class="btn-secondary" style="margin-top:16px" onclick="document.getElementById('pricing-overlay').remove()">Close</button>
+    </div>`;
+}
 
-      let stepsHtml = '';
-      if (videos.length) {
-        stepsHtml = videos.map((v, i) => `
-          <div class="step-card" onclick="alert('Video player would open here')">
-            <div class="step-num">${i + 1}</div>
-            <div class="step-info">
-              <div class="step-title">${injectVars(v.title || 'Demo step', vars)}</div>
-              <div class="step-desc">${v.duration ? Math.round(v.duration / 60) + ' min' : 'Interactive'}</div>
-            </div>
-            <div class="step-action">Play →</div>
-          </div>
-        `).join('');
-      } else {
-        stepsHtml = `
-          <div class="step-card">
-            <div class="step-num">1</div>
-            <div class="step-info">
-              <div class="step-title">Product Overview</div>
-              <div class="step-desc">Start exploring the platform</div>
-            </div>
-            <div class="step-action">Start →</div>
-          </div>`;
-      }
+// ── Utils ──
+function escHtml(str) { return String(str||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function fmtDur(s) { return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`; }
 
-      let resourcesHtml = '';
-      if (resources.length) {
-        resourcesHtml = `
-          <div class="section-title">Resources</div>
-          <div class="resources">
-            ${resources.map(r => `
-              <a class="resource-card" href="${r.url || '#'}" target="_blank" rel="noopener">
-                <div class="resource-icon">${r.type === 'pdf' ? '📄' : r.type === 'demo' ? '▶' : '🔗'}</div>
-                <div class="resource-title">${r.title || 'Resource'}</div>
-                <div class="resource-type">${r.type || 'Link'}</div>
-              </a>
-            `).join('')}
-          </div>`;
-      }
-
-      document.getElementById('app').innerHTML = `
-        <div class="header">
-          <div class="brand">
-            <div class="brand-icon">
-              <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
-            </div>
-            DemoFlow
-          </div>
-        </div>
-
-        <div class="hero-card">
-          <div class="hero-top">
-            <div class="company-logo">${companyInitial}</div>
-            <div>
-              <div class="hero-title">${injectVars(board.title || vars.company + ' Demo', vars)}</div>
-              <div class="hero-meta">Personalized for ${vars.name || 'you'}${vars.company ? ' · ' + vars.company : ''}</div>
-            </div>
-          </div>
-          <div class="intro-text">${intro}</div>
-          <div class="cta-row">
-            <button class="btn btn-primary" onclick="document.querySelector('.step-card')?.click()">
-              Start the demo →
-            </button>
-            <button class="btn btn-ghost" onclick="window.scrollTo({top: document.body.scrollHeight, behavior: 'smooth'})">
-              View resources
-            </button>
-          </div>
-        </div>
-
-        <div class="section-title">Demo walkthrough</div>
-        <div class="steps">
-          ${stepsHtml}
-        </div>
-
-        ${resourcesHtml}
-
-        <div class="footer-note">
-          Powered by <a href="/">DemoFlow</a> · Questions? Reply to the email that shared this link.
-        </div>
-      `;
-
-      // Track view
-      fetch(`/api/share/${token}/view`, { method: 'POST' }).catch(() => {});
-    }
-
-    loadBoard();
-  </script>
+loadBoard();
+</script>
 </body>
 </html>
