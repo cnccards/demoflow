@@ -495,7 +495,7 @@ function BoardModal({boardId,onClose}){
 
         {/* Tabs */}
         <div style={{display:'flex',borderBottom:`1px solid ${C.border}`,flexShrink:0}}>
-          {[['overview','📊 Overview'],['recipients','👤 Recipients'],['videos','🎬 Videos'],['timeline','⏱ Timeline'],['sharing','🔗 Sharing']].map(([t,l])=>(
+          {[['overview','📊 Overview'],['consensus','🗳 Consensus'],['recipients','👤 Recipients'],['videos','🎬 Videos'],['timeline','⏱ Timeline'],['sharing','🔗 Sharing']].map(([t,l])=>(
             <button key={t} onClick={()=>setMTab(t)} style={{padding:'10px 16px',border:'none',cursor:'pointer',fontSize:11,fontWeight:600,background:mTab===t?`${accent}18`:'transparent',color:mTab===t?accent:C.muted,borderBottom:`2px solid ${mTab===t?accent:'transparent'}`}}>{l}</button>
           ))}
           <div style={{marginLeft:'auto',padding:'8px 16px',display:'flex',gap:7}}>
@@ -715,6 +715,8 @@ function BoardModal({boardId,onClose}){
             </div>
           )}
 
+          {mTab==='consensus'&&<ConsensusMap boardId={boardId}/>}
+
           {/* ── SHARING / FORWARDING ── */}
           {mTab==='sharing'&&(
             <div>
@@ -919,6 +921,161 @@ function EditBoardModal({boardId,onClose,onSaved,toast}){
           <Btn onClick={save} color={C.accent} style={{flex:2}} disabled={saving}>{saving?'Saving…':'Save Changes'}</Btn>
         </div>
       </div>
+    </div>
+  );
+}
+
+// ── SIGNAL LIBRARY ──
+// What actually lands, aggregated across every board ever sent.
+function SignalLibraryPanel(){
+  const[d,setD]=useState(null);const[loading,setLoading]=useState(true);const[err,setErr]=useState('');
+  useEffect(()=>{api('/analytics/signal-library').then(r=>{
+    if(r&&r.error){setErr(r.error);}else setD(r);setLoading(false);
+  }).catch(e=>{setErr(e.message);setLoading(false);});},[]);
+
+  if(loading)return<div style={{textAlign:'center',paddingTop:60,color:C.muted,fontSize:13}}>Reading the signals…</div>;
+  if(err)return<div style={{textAlign:'center',paddingTop:60,color:C.muted,fontSize:12}}>{err}</div>;
+  const rated=(d&&d.videos||[]).filter(v=>v.rated>0);
+  if(!rated.length)return(
+    <div style={{textAlign:'center',paddingTop:60,color:C.muted}}>
+      <div style={{fontSize:40,marginBottom:12}}>📡</div>
+      <div style={{fontSize:13,color:C.text,fontWeight:600}}>No signals yet</div>
+      <div style={{fontSize:11,color:C.muted,marginTop:4,maxWidth:380,margin:'4px auto 0',lineHeight:1.6}}>
+        Once prospects start marking videos 🟢🟡🔴 on your boards, this shows which content actually lands — and with whom.
+      </div>
+    </div>);
+
+  const ROLE={boss:'Execs',it:'IT / Security',finance:'Finance',colleague:'Colleagues'};
+  const bar=(pct,color)=>(
+    <div style={{flex:1,height:7,background:C.border,borderRadius:20,overflow:'hidden',minWidth:70}}>
+      <div style={{width:`${pct||0}%`,height:'100%',background:color,borderRadius:20}}/>
+    </div>);
+
+  return(
+    <div style={{maxWidth:900,margin:'0 auto'}}>
+      <div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:12,marginBottom:20}}>
+        {[{l:'Videos with signal',v:d.totals.ratedVideos},
+          {l:'Total ratings',v:d.totals.totalRatings},
+          {l:'Boards analysed',v:d.totals.boards}].map(s=>(
+          <div key={s.l} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:'14px 16px'}}>
+            <div style={{fontSize:21,fontWeight:800}}>{s.v}</div>
+            <div style={{fontSize:11,color:C.muted,marginTop:2}}>{s.l}</div>
+          </div>))}
+      </div>
+
+      <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:14,padding:18,marginBottom:18}}>
+        <div style={{fontSize:13,fontWeight:700,marginBottom:3}}>What buyers actually want</div>
+        <div style={{fontSize:11,color:C.muted,marginBottom:14}}>Ranked by how often prospects marked it 🟢. Judged by buyers, not by us.</div>
+        {rated.map(v=>(
+          <div key={v.id} style={{display:'flex',alignItems:'center',gap:12,padding:'9px 0',borderTop:`1px solid ${C.border}`}}>
+            <div style={{flex:1,minWidth:0,fontSize:12,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{v.title}</div>
+            {bar(v.greenRate,C.green||'#22c55e')}
+            <div style={{fontSize:12,fontWeight:700,color:C.green||'#22c55e',minWidth:38,textAlign:'right'}}>{v.greenRate}%</div>
+            <div style={{fontSize:10,color:C.muted,minWidth:86,textAlign:'right'}}>
+              {v.skipRate>0&&<span style={{color:'#ef4444'}}>{v.skipRate}% skipped</span>}
+              {v.skipRate===0&&<span>never skipped</span>}
+            </div>
+            <div style={{fontSize:10,color:C.muted,minWidth:58,textAlign:'right'}}>{v.rated} rating{v.rated!==1?'s':''}</div>
+          </div>))}
+      </div>
+
+      {(d.byRole||[]).length>0&&(
+        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(260px,1fr))',gap:12}}>
+          {d.byRole.map(r=>(
+            <div key={r.role} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:14,padding:16}}>
+              <div style={{fontSize:12,fontWeight:700,marginBottom:10}}>{ROLE[r.role]||r.role}</div>
+              {r.top.filter(t=>t.greenRate>0).length>0&&(
+                <div style={{marginBottom:10}}>
+                  <div style={{fontSize:10,color:C.muted,marginBottom:5}}>LEAD WITH</div>
+                  {r.top.filter(t=>t.greenRate>0).map(t=>(
+                    <div key={t.videoId} style={{display:'flex',justifyContent:'space-between',gap:8,fontSize:11,padding:'3px 0'}}>
+                      <span style={{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{t.title}</span>
+                      <span style={{color:C.green||'#22c55e',fontWeight:700,flexShrink:0}}>{t.greenRate}%</span>
+                    </div>))}
+                </div>)}
+              {r.bottom.filter(t=>t.greenRate===0).length>0&&(
+                <div>
+                  <div style={{fontSize:10,color:C.muted,marginBottom:5}}>SKIP FOR THIS ROLE</div>
+                  {r.bottom.filter(t=>t.greenRate===0).map(t=>(
+                    <div key={t.videoId} style={{fontSize:11,padding:'3px 0',color:C.muted,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{t.title}</div>))}
+                </div>)}
+            </div>))}
+        </div>)}
+    </div>
+  );
+}
+
+// ── CONSENSUS MAP ──
+// Where the buying committee agrees, splits, or hasn't shown up.
+function ConsensusMap({boardId}){
+  const[d,setD]=useState(null);const[loading,setLoading]=useState(true);const[err,setErr]=useState('');
+  useEffect(()=>{api(`/boards/${boardId}/consensus`).then(r=>{
+    if(r&&r.error)setErr(r.error);else setD(r);setLoading(false);
+  }).catch(e=>{setErr(e.message);setLoading(false);});},[boardId]);
+
+  if(loading)return<div style={{color:C.muted,fontSize:12,padding:20}}>Building consensus map…</div>;
+  if(err)return<div style={{color:C.muted,fontSize:12,padding:20}}>{err}</div>;
+  if(!d||!d.people.length)return(
+    <div style={{textAlign:'center',padding:'40px 20px',color:C.muted}}>
+      <div style={{fontSize:34,marginBottom:10}}>🗳</div>
+      <div style={{fontSize:13,color:C.text,fontWeight:600}}>No stakeholder signals yet</div>
+      <div style={{fontSize:11,marginTop:4,maxWidth:340,margin:'4px auto 0',lineHeight:1.6}}>
+        Once people open this board and mark videos 🟢🟡🔴, you'll see where they agree and where they split.
+      </div>
+    </div>);
+
+  const SIG={green:{e:'🟢',c:'#22c55e'},yellow:{e:'🟡',c:'#f59e0b'},red:{e:'🔴',c:'#ef4444'}};
+  const ROLE={boss:'Exec',it:'IT / Sec',finance:'Finance',colleague:'Colleague'};
+  const VERDICT={
+    'split':{t:'Split',c:'#f59e0b',note:'they disagree'},
+    'agreed-important':{t:'All want it',c:'#22c55e',note:''},
+    'agreed-irrelevant':{t:'All skipped',c:'#6b7280',note:''},
+    'mixed':{t:'Mixed',c:'#9ca3af',note:''},
+    'no-signal':{t:'—',c:'#4b5563',note:''},
+  };
+
+  return(
+    <div>
+      {(d.splits>0||d.missingRoles.length>0)&&(
+        <div style={{background:`${C.amber||'#f59e0b'}14`,border:`1px solid ${C.amber||'#f59e0b'}44`,borderRadius:10,padding:'11px 14px',marginBottom:16,fontSize:12,lineHeight:1.6}}>
+          {d.splits>0&&<div>⚠️ <strong>{d.splits} topic{d.splits!==1?'s':''}</strong> the committee disagrees on — worth resolving before the next call.</div>}
+          {d.missingRoles.length>0&&<div style={{marginTop:d.splits?4:0}}>👻 No one from <strong>{d.missingRoles.map(r=>ROLE[r]).join(', ')}</strong> has engaged yet.</div>}
+        </div>)}
+
+      <div style={{overflowX:'auto'}}>
+        <table style={{width:'100%',borderCollapse:'collapse',fontSize:11.5}}>
+          <thead>
+            <tr>
+              <th style={{textAlign:'left',padding:'8px 10px',color:C.muted,fontWeight:600,fontSize:10}}>VIDEO</th>
+              {d.people.map(p=>(
+                <th key={p.id} style={{padding:'8px 6px',color:C.muted,fontWeight:600,fontSize:10,minWidth:74}}>
+                  <div style={{color:C.text,fontSize:11}}>{(p.name||p.email||'Viewer').split(' ')[0]}</div>
+                  <div style={{fontSize:9}}>{ROLE[p.role]||(p.source==='forward'?'Invited':'Primary')}</div>
+                  <div style={{fontSize:9,color:p.band.color,fontWeight:700,marginTop:2}}>{p.score}%</div>
+                </th>))}
+              <th style={{padding:'8px 10px',color:C.muted,fontWeight:600,fontSize:10}}>VERDICT</th>
+            </tr>
+          </thead>
+          <tbody>
+            {d.rows.map(r=>{
+              const v=VERDICT[r.verdict];
+              return(
+                <tr key={r.videoId} style={{borderTop:`1px solid ${C.border}`}}>
+                  <td style={{padding:'9px 10px',maxWidth:190,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.title}</td>
+                  {d.people.map(p=>{
+                    const sig=p.ratings[String(r.videoId)];
+                    return<td key={p.id} style={{padding:'9px 6px',textAlign:'center',fontSize:13}}>{sig?SIG[sig].e:<span style={{color:C.border}}>·</span>}</td>;
+                  })}
+                  <td style={{padding:'9px 10px'}}>
+                    <span style={{color:v.c,fontWeight:700,fontSize:10.5}}>{v.t}</span>
+                    {v.note&&<span style={{color:C.muted,fontSize:10}}> — {v.note}</span>}
+                  </td>
+                </tr>);
+            })}
+          </tbody>
+        </table>
+      </div>
+      <div style={{fontSize:10,color:C.muted,marginTop:10}}>· = hasn't rated it yet</div>
     </div>
   );
 }
@@ -2435,7 +2592,7 @@ function Dashboard(){
 
   if(loading)return <div style={{height:'100vh',display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:16}}><Spinner/><div style={{color:C.muted,fontSize:13}}>Loading DemoFlow…</div></div>;
 
-  const NAV=[{id:'boards',icon:'⊞',label:'DemoBoards'},{id:'rooms',icon:'🏛',label:'Deal Rooms'},{id:'videos',icon:'▶',label:'Video Library'},{id:'tours',icon:'🗺',label:'Tours'},{id:'overview',icon:'▦',label:'Overview'},{id:'nerve',icon:'⚡',label:'Nerve Centre'},{id:'analytics',icon:'〜',label:'Demolytics'},{id:'team',icon:'👥',label:'Team Perf'},{id:'demos',icon:'📊',label:'Demo Perf'},{id:'buyers',icon:'🫂',label:'Buyer Groups'},{id:'integrations',icon:'🔗',label:'Integrations'},{id:'api',icon:'⚡',label:'Open API'},{id:'leads',icon:'🎬',label:'Tour Leads'}];
+  const NAV=[{id:'boards',icon:'⊞',label:'DemoBoards'},{id:'rooms',icon:'🏛',label:'Deal Rooms'},{id:'videos',icon:'▶',label:'Video Library'},{id:'tours',icon:'🗺',label:'Tours'},{id:'overview',icon:'▦',label:'Overview'},{id:'nerve',icon:'⚡',label:'Nerve Centre'},{id:'analytics',icon:'〜',label:'Demolytics'},{id:'team',icon:'👥',label:'Team Perf'},{id:'demos',icon:'📊',label:'Demo Perf'},{id:'buyers',icon:'🫂',label:'Buyer Groups'},{id:'signals',icon:'📡',label:'Signal Library'},{id:'integrations',icon:'🔗',label:'Integrations'},{id:'api',icon:'⚡',label:'Open API'},{id:'leads',icon:'🎬',label:'Tour Leads'}];
 
   return(
     <div style={{display:'flex',height:'100vh',background:C.bg,overflow:'hidden'}}>
@@ -2470,7 +2627,7 @@ function Dashboard(){
       <div style={{flex:1,display:'flex',flexDirection:'column',overflow:'hidden'}}>
         <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'14px 24px',borderBottom:`1px solid ${C.border}`,background:C.surf,flexShrink:0}}>
           <div>
-            <div style={{fontSize:16,fontWeight:700}}>{tab==='boards'?'DemoBoards':tab==='rooms'?'Deal Rooms':tab==='videos'?'Video Library':tab==='tours'?'Interactive Tours':tab==='overview'?'Overview':tab==='api'?'Open API':tab==='team'?'Team Performance':tab==='demos'?'Demo Performance':tab==='buyers'?'Buyer Groups':tab==='integrations'?'Integrations':tab==='nerve'?'Nerve Centre':tab==='leads'?'Tour Leads':'Demolytics'}</div>
+            <div style={{fontSize:16,fontWeight:700}}>{tab==='boards'?'DemoBoards':tab==='rooms'?'Deal Rooms':tab==='videos'?'Video Library':tab==='tours'?'Interactive Tours':tab==='overview'?'Overview':tab==='api'?'Open API':tab==='team'?'Team Performance':tab==='demos'?'Demo Performance':tab==='signals'?'Signal Library':tab==='buyers'?'Buyer Groups':tab==='integrations'?'Integrations':tab==='nerve'?'Nerve Centre':tab==='leads'?'Tour Leads':'Demolytics'}</div>
             <div style={{color:C.muted,fontSize:11,marginTop:1}}>{tab==='rooms'?'Champion enablement — build the internal business case':tab==='videos'?'Upload, record and manage your demo videos':tab==='tours'?'No-code product tours — upload screenshots, add hotspots, attach to boards':tab==='api'?'Integrate DemoFlow with your CRM, Slack, or any tool':tab==='team'?'Per-rep boards sent, views, and engagement rates':tab==='demos'?'Per-video performance across all boards and deals':tab==='buyers'?'All stakeholders per deal with organic viewer discovery':tab==='integrations'?'Connect DemoFlow to Slack, HubSpot, Zapier, Google Tag Manager, and more':tab==='nerve'?'AI engagement scores and deal signals — your hottest deals, ranked':'AI-powered demo automation with real-time engagement'}</div>
           </div>
           <div style={{display:'flex',gap:9,alignItems:'center'}}>
@@ -2513,6 +2670,12 @@ function Dashboard(){
                       <div style={{display:'flex',gap:5}}>
                         <button onClick={()=>setQaModal(b.id)} title="Q&A" style={{width:28,height:28,background:'none',border:`1px solid ${C.border}`,borderRadius:6,color:C.muted,cursor:'pointer',fontSize:12,display:'flex',alignItems:'center',justifyContent:'center'}} onMouseEnter={e=>{e.currentTarget.style.borderColor='#F59E0B';e.currentTarget.style.color='#F59E0B';}} onMouseLeave={e=>{e.currentTarget.style.borderColor=C.border;e.currentTarget.style.color=C.muted;}}>❓</button>
                         <button onClick={()=>setMapModal(b.id)} title="Mutual Action Plan" style={{width:28,height:28,background:'none',border:`1px solid ${C.border}`,borderRadius:6,color:C.muted,cursor:'pointer',fontSize:12,display:'flex',alignItems:'center',justifyContent:'center'}} onMouseEnter={e=>{e.currentTarget.style.borderColor=C.green;e.currentTarget.style.color=C.green;}} onMouseLeave={e=>{e.currentTarget.style.borderColor=C.border;e.currentTarget.style.color=C.muted;}}>✅</button>
+                        <span title={`${b.engagement||0}% watched${b.stakeholders?` · ${b.stakeholders} stakeholder${b.stakeholders!==1?'s':''}`:''}`} style={{display:'inline-flex',alignItems:'center',gap:5,marginRight:8}}>
+                          <span style={{width:34,height:5,background:C.border,borderRadius:20,overflow:'hidden',display:'inline-block'}}>
+                            <span style={{display:'block',height:'100%',width:`${b.engagement||0}%`,background:(b.engagement_band&&b.engagement_band.color)||'#6b7280',borderRadius:20}}/>
+                          </span>
+                          <span style={{fontSize:9.5,color:(b.engagement_band&&b.engagement_band.color)||C.muted,fontWeight:700,minWidth:22}}>{b.engagement||0}%</span>
+                        </span>
                         <button onClick={()=>setEditBoard(b.id)} title="Edit board" style={{width:28,height:28,background:'none',border:`1px solid ${C.border}`,borderRadius:6,color:C.muted,cursor:'pointer',fontSize:12,display:'flex',alignItems:'center',justifyContent:'center'}} onMouseEnter={e=>{e.currentTarget.style.borderColor='#7C3AED';e.currentTarget.style.color='#7C3AED';}} onMouseLeave={e=>{e.currentTarget.style.borderColor=C.border;e.currentTarget.style.color=C.muted;}}>✏️</button>
                         <button onClick={()=>setModal(b.id)} title="Analytics" style={{width:28,height:28,background:'none',border:`1px solid ${C.border}`,borderRadius:6,color:C.muted,cursor:'pointer',fontSize:12,display:'flex',alignItems:'center',justifyContent:'center'}} onMouseEnter={e=>{e.currentTarget.style.borderColor=C.accent;e.currentTarget.style.color=C.accent;}} onMouseLeave={e=>{e.currentTarget.style.borderColor=C.border;e.currentTarget.style.color=C.muted;}}>⊞</button>
                         <button onClick={()=>{navigator.clipboard?.writeText(`${window.location.origin}/share/${b.share_token}`);toast('🔗 Share link copied!');}} title="Copy link" style={{width:28,height:28,background:'none',border:`1px solid ${C.border}`,borderRadius:6,color:C.muted,cursor:'pointer',fontSize:12,display:'flex',alignItems:'center',justifyContent:'center'}} onMouseEnter={e=>{e.currentTarget.style.borderColor=C.green;e.currentTarget.style.color=C.green;}} onMouseLeave={e=>{e.currentTarget.style.borderColor=C.border;e.currentTarget.style.color=C.muted;}}>🔗</button>
@@ -2699,6 +2862,7 @@ function Dashboard(){
           {tab==='team'&&<TeamPerformancePanel/>}
           {tab==='demos'&&<DemoPerformancePanel/>}
           {tab==='buyers'&&<BuyerGroupPanel/>}
+          {tab==='signals'&&<SignalLibraryPanel/>}
           {tab==='integrations'&&<IntegrationsPanel/>}{tab==='leads'&&<LeadsPanel/>}
           {tab==='api'&&<ApiPanel/>}
           {tab==='tours'&&<ToursPanel/>}
