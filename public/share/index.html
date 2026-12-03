@@ -94,6 +94,45 @@ body{background:#0a0a12;color:#f0f0ff;font-family:-apple-system,BlinkMacSystemFo
 .gate-foot{margin-top:14px;text-align:center;}
 .gate-link{background:none;border:none;color:#7C3AED;font-size:12.5px;cursor:pointer;font-family:inherit;text-decoration:underline;padding:6px;}
 .gate-back{background:none;border:none;color:#6b7280;font-size:12px;cursor:pointer;font-family:inherit;padding:8px 0;margin-bottom:4px;}
+/* ── Welcome polish ── */
+.glow{position:fixed;inset:0;pointer-events:none;z-index:0;overflow:hidden;}
+.glow::before{content:'';position:absolute;top:-28%;left:50%;transform:translateX(-50%);
+  width:1100px;height:720px;border-radius:50%;filter:blur(130px);opacity:.3;
+  background:radial-gradient(circle,var(--accent,#7C3AED) 0%,transparent 68%);}
+.glow::after{content:'';position:absolute;bottom:-40%;right:-12%;
+  width:760px;height:560px;border-radius:50%;filter:blur(140px);opacity:.14;
+  background:radial-gradient(circle,#2563eb 0%,transparent 70%);}
+.wrap, .header, .stage{position:relative;z-index:1;}
+.gate{position:relative;overflow:hidden;
+  background:linear-gradient(165deg,#15121f 0%,#101019 58%,#0e0e16 100%);
+  border:1px solid #2a2340;box-shadow:0 24px 70px -30px rgba(0,0,0,.95),0 0 0 1px rgba(255,255,255,.015) inset;}
+.gate::before{content:'';position:absolute;top:0;left:0;right:0;height:1px;
+  background:linear-gradient(90deg,transparent,var(--accent,#7C3AED),transparent);opacity:.65;}
+.rise{animation:rise .5s cubic-bezier(.22,1,.36,1) both;}
+.rise-2{animation-delay:.07s;} .rise-3{animation-delay:.14s;} .rise-4{animation-delay:.21s;}
+@keyframes rise{from{opacity:0;transform:translateY(14px);}to{opacity:1;transform:none;}}
+.brandrow{display:flex;align-items:center;gap:11px;margin-bottom:18px;}
+.brandlogo{width:38px;height:38px;border-radius:9px;object-fit:contain;background:#fff;padding:3px;flex-shrink:0;}
+.brandchip{font-size:10.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;
+  color:var(--accent,#7C3AED);background:color-mix(in srgb,var(--accent,#7C3AED) 14%,transparent);
+  border:1px solid color-mix(in srgb,var(--accent,#7C3AED) 36%,transparent);
+  padding:5px 11px;border-radius:30px;}
+.gate-h{font-size:30px;}
+.inside{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 26px;}
+.inside-chip{display:flex;align-items:center;gap:6px;background:#15151f;border:1px solid #242436;
+  border-radius:30px;padding:7px 13px;font-size:11.5px;color:#c9cbd6;font-weight:600;}
+.thumbstrip{display:flex;gap:7px;margin:18px 0 14px;align-items:center;}
+.thumb{width:78px;height:48px;border-radius:9px;overflow:hidden;background:#15151f;border:1px solid #242436;
+  flex-shrink:0;position:relative;box-shadow:0 6px 16px -6px rgba(0,0,0,.8);}
+.thumb img{width:100%;height:100%;object-fit:cover;display:block;}
+.thumb-ph{width:100%;height:100%;display:flex;align-items:center;justify-content:center;
+  font-size:14px;color:#3f3f5a;background:linear-gradient(135deg,#1a1a28,#15151f);}
+.thumb-more{width:48px;height:48px;border-radius:8px;background:#15151f;border:2px solid #0e0e16;
+  display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#9ca3af;flex-shrink:0;}
+.who{background:#0e0e18;}
+.who:hover{border-color:var(--accent,#7C3AED);background:color-mix(in srgb,var(--accent,#7C3AED) 9%,transparent);box-shadow:0 7px 20px -8px rgba(0,0,0,.8);}
+.gate-btn{background:var(--accent,#7C3AED);box-shadow:0 8px 22px -8px color-mix(in srgb,var(--accent,#7C3AED) 75%,transparent);}
+.why{margin-top:16px;padding-top:15px;border-top:1px solid #1e1a2e;font-size:11.5px;color:#6b7280;line-height:1.6;display:flex;gap:9px;align-items:flex-start;}
 .tour-card{background:#111118;border:1px solid #1c1c2e;border-radius:16px;overflow:hidden;margin-bottom:20px;}
 .tour-head{padding:16px 20px;display:flex;align-items:center;gap:10px;border-bottom:1px solid #1a1a28;}
 .tour-badge{background:#7C3AED22;border:1px solid #7C3AED55;color:#a78bfa;font-size:9.5px;font-weight:700;letter-spacing:.4px;padding:3px 8px;border-radius:20px;}
@@ -461,7 +500,7 @@ function refreshPriority() {
     const btn = slot.parentElement && slot.parentElement.querySelector('.gate-btn');
     if (btn) {
       const picked = vids.filter(v => ratings[v.id]).length;
-      btn.textContent = picked ? 'Show me the demo \u2192' : 'Skip \u2014 show me everything \u2192';
+      btn.textContent = picked ? 'Show me the demo \u2192' : 'Show me everything \u2192';
     }
     return;
   }
@@ -555,6 +594,11 @@ function renderStepDots(current) {
     `<div class="step-dot ${n === i ? 'on' : n < i ? 'done' : ''}"></div>`).join('')}</div>`;
 }
 
+function applyAccent(board) {
+  const c = (board && board.prospect_color) || '#7C3AED';
+  if (/^#[0-9a-f]{3,8}$/i.test(c)) document.documentElement.style.setProperty('--accent', c);
+}
+
 function renderHeader(board) {
   return `
     <div class="header">
@@ -569,8 +613,7 @@ function renderHeader(board) {
 let showNewForm = false;
 
 function renderGateWelcome() {
-  const { board, recipient, committee } = boardData;
-  // Everyone already known on this board, so a returning viewer just taps their name.
+  const { board, recipient, committee, videos, tour } = boardData;
   const known = [];
   if (recipient && (recipient.name || recipient.email)) {
     known.push({ id: null, name: recipient.name || recipient.email, role: recipient.role || '', primary: true });
@@ -584,34 +627,67 @@ function renderGateWelcome() {
 
   const first = (recipient && recipient.name || '').trim().split(/\s+/)[0];
   const intro = (board.personalized_intro || '').trim();
+  // The rep's greeting line is already the headline — don't repeat it in the body.
+  const body = intro
+    ? intro.split('\n').map(l => l.trim()).filter(Boolean).filter(l => !/^(hi|hey|hello|dear)\b/i.test(l)).join(' ')
+    : `This walkthrough was built for ${escHtml(board.prospect_org || 'your team')}. Tell us who you are and it shapes itself around what you care about.`;
+
+  const secs = (videos || []).reduce((t, v) => t + (Number(v.duration) || 0), 0);
+  const mins = Math.max(1, Math.round(secs / 60));
+  const tourSteps = (tour && (tour.steps || []).length) || 0;
+  const shown = (videos || []).slice(0, 4);
+  const extra = (videos || []).length - shown.length;
 
   return `
+    <div class="glow"></div>
     ${renderHeader(board)}
     <div class="stage">
       ${renderStepDots('welcome')}
-      <div class="gate">
-        <div class="gate-eyebrow">A demo built for ${escHtml(board.prospect_org || 'your team')}</div>
-        <div class="gate-h">${first ? `Welcome, ${escHtml(first)}` : 'Welcome'}</div>
-        <div class="gate-sub">${intro
-          ? escHtml(intro.split('\n').filter(Boolean).slice(1).join(' ') || intro)
-          : `This walkthrough was put together for ${escHtml(board.prospect_org || 'your team')}. Tell us who you are and we\u2019ll shape it around what you care about.`}</div>
+      <div class="gate rise">
+
+        <div class="brandrow">
+          ${board.prospect_logo_url ? `<img class="brandlogo" src="${escHtml(board.prospect_logo_url)}" alt=""/>` : ''}
+          <span class="brandchip">Built for ${escHtml(board.prospect_org || 'your team')}</span>
+        </div>
+
+        <div class="gate-h rise rise-2">${first ? `Welcome, ${escHtml(first)}` : 'Welcome'}</div>
+        <div class="gate-sub rise rise-2">${escHtml(body)}</div>
+
+        ${(videos || []).length ? `
+        <div class="rise rise-3">
+          <div class="thumbstrip">
+            ${shown.map(v => `
+              <div class="thumb">${v.thumbnail_url
+                ? `<img src="${escHtml(v.thumbnail_url)}" alt=""/>`
+                : `<div class="thumb-ph">\u25B6</div>`}</div>`).join('')}
+            ${extra > 0 ? `<div class="thumb-more">+${extra}</div>` : ''}
+          </div>
+          <div class="inside">
+            <div class="inside-chip">\u{1F3AC} ${videos.length} video${videos.length !== 1 ? 's' : ''}</div>
+            <div class="inside-chip">\u23F1 About ${mins} min</div>
+            ${tourSteps ? `<div class="inside-chip">\u{1F5FA} Interactive tour</div>` : ''}
+            <div class="inside-chip">\u{1F6A6} You choose the order</div>
+          </div>
+        </div>` : ''}
 
         ${showNewForm ? `
-          <button class="gate-back" onclick="showNewForm=false;paint()">\u2190 Back</button>
-          <div class="gate-form">
-            <input id="nv-name" type="text" placeholder="Your name" autocomplete="name"/>
-            <input id="nv-email" type="email" placeholder="Work email" autocomplete="email"/>
-            <select id="nv-role">
-              <option value="">What\u2019s your role here?</option>
-              <option value="boss">Executive / decision maker</option>
-              <option value="it">IT / Security</option>
-              <option value="finance">Finance / procurement</option>
-              <option value="colleague">Team member</option>
-            </select>
-            <button class="gate-btn" onclick="submitNewViewer()">Continue \u2192</button>
+          <div class="rise">
+            <button class="gate-back" onclick="showNewForm=false;paint()">\u2190 Back</button>
+            <div class="gate-form">
+              <input id="nv-name" type="text" placeholder="Your name" autocomplete="name"/>
+              <input id="nv-email" type="email" placeholder="Work email" autocomplete="email"/>
+              <select id="nv-role">
+                <option value="">What\u2019s your role here?</option>
+                <option value="boss">Executive / decision maker</option>
+                <option value="it">IT / Security</option>
+                <option value="finance">Finance / procurement</option>
+                <option value="colleague">Team member</option>
+              </select>
+              <button class="gate-btn" onclick="submitNewViewer()">Start the demo \u2192</button>
+            </div>
           </div>
         ` : `
-          ${known.length ? `
+          <div class="rise rise-4">
             <div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.07em;margin-bottom:10px">Who\u2019s watching?</div>
             <div class="who-grid">
               ${known.map(k => `
@@ -627,11 +703,10 @@ function renderGateWelcome() {
                 <div><div class="who-name">I\u2019m new here</div><div class="who-role">Add me</div></div>
               </button>
             </div>
-          ` : `
-            <button class="gate-btn" onclick="showNewForm=true;paint()">Get started \u2192</button>
-          `}
-          <div class="gate-foot">
-            <button class="gate-link" onclick="skipToStep('triage')">Skip \u2014 just show me the demo</button>
+            <div class="why">
+              <span>\u{1F512}</span>
+              <span>So your rep knows who to follow up with \u2014 and so the demo remembers what you cared about. Nothing is shared outside the deal.</span>
+            </div>
           </div>
         `}
       </div>
@@ -643,16 +718,17 @@ function renderGateTriage() {
   const { board, videos } = boardData;
   const picked = videos.filter(v => ratings[v.id]).length;
   return `
+    <div class="glow"></div>
     ${renderHeader(board)}
     <div class="stage">
       ${renderStepDots('triage')}
-      <div class="gate">
+      <div class="gate rise">
         <div class="gate-eyebrow">Step 2 of 3</div>
         <div class="gate-h">\u{1F6A6} What matters to you?</div>
         <div class="gate-sub">Mark each one and the demo reorders itself \u2014 what you care about first, the rest out of your way. Takes about 10 seconds.</div>
         <div id="triage-slot">${renderTriageRows(videos)}</div>
         <button class="gate-btn" style="margin-top:18px" onclick="skipToStep('demo')">
-          ${picked ? 'Show me the demo \u2192' : 'Skip \u2014 show me everything \u2192'}
+          ${picked ? 'Show me the demo \u2192' : 'Show me everything \u2192'}
         </button>
       </div>
     </div>`;
@@ -695,6 +771,7 @@ function skipToStep(next) {
 // Single entry point for drawing whichever step we're on.
 function paint() {
   if (!boardData) return;
+  applyAccent(boardData.board);
   if (step === 'welcome') { document.getElementById('app').innerHTML = renderGateWelcome(); return; }
   if (step === 'triage')  { document.getElementById('app').innerHTML = renderGateTriage();  return; }
   renderBoard(boardData);
