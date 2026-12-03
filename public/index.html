@@ -84,6 +84,7 @@ function SendBoardModal({onClose,onSent}){
   const[resources,setResources]=useState([]);const[resTitle,setResTitle]=useState('');const[resUrl,setResUrl]=useState('');const[resType,setResType]=useState('link');
   const[pdfUploading,setPdfUploading]=useState(false);
   const[logoUrl,setLogoUrl]=useState('');const[logoUploading,setLogoUploading]=useState(false);
+  const[videoFilter,setVideoFilter]=useState('all');
 
   const uploadLogo=async(file)=>{
     if(!file)return;
@@ -307,6 +308,12 @@ function SendBoardModal({onClose,onSent}){
               No videos yet — <span style={{color:C.accent,cursor:'pointer'}} onClick={()=>{onClose();}}>go to Video Library</span> to upload first
             </div>
           ):(
+          <>
+          <div style={{display:'flex',gap:6,marginBottom:8,flexWrap:'wrap'}}>
+            {['all','demo','product','intro','training','other'].map(tag=>(
+              <button key={tag} onClick={()=>setVideoFilter(tag)} style={{padding:'4px 10px',borderRadius:20,border:`1px solid ${videoFilter===tag?C.accent:C.border}`,background:videoFilter===tag?C.accent+'22':'none',color:videoFilter===tag?C.accent:C.muted,fontSize:10,fontWeight:600,cursor:'pointer',textTransform:'capitalize'}}>{tag}</button>
+            ))}
+          </div>
           <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:7}}>
             {videos.filter(v=>videoFilter==='all'||(v.tag||'other')===videoFilter).map(v=>(
               <div key={v.id} onClick={()=>toggle(v.id)} style={{display:'flex',gap:8,padding:'9px 11px',borderRadius:8,border:`1px solid ${selVids.includes(v.id)?C.accent:C.border}`,background:selVids.includes(v.id)?`${C.accent}12`:'transparent',cursor:'pointer',transition:'all .15s'}}>
@@ -316,6 +323,7 @@ function SendBoardModal({onClose,onSent}){
               </div>
             ))}
           </div>
+          </>
           )}
         </div>
 
@@ -410,7 +418,9 @@ function WatchBar({pct,h=6,color}){const c=color||(pct>=80?C.green:pct>=50?C.acc
 function BoardModal({boardId,onClose}){
   const[data,setData]=useState(null);const[mTab,setMTab]=useState('overview');
   const[aiSummary,setAiSummary]=useState(null);const[aiLoading,setAiLoading]=useState(false);
+  const[forwards,setForwards]=useState([]);
   useEffect(()=>{api(`/boards/${boardId}`).then(setData);},[boardId]);
+  useEffect(()=>{api(`/boards/${boardId}/forwards`).then(d=>{if(Array.isArray(d))setForwards(d);}).catch(()=>{});},[boardId]);
   if(!data)return <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.88)',zIndex:50,display:'flex',alignItems:'center',justifyContent:'center'}}><Spinner/></div>;
 
   const{board,recipients,events,videos,timeline}=data;
@@ -1707,16 +1717,6 @@ function NerveCentrePanel(){
     }).catch(()=>setLoading(false));
   },[]);
 
-  // Compute deal heat scores from board stats
-  React.useEffect(()=>{
-    const heat={};
-    boards.forEach(b=>{
-      const v=b.views||0;const days=b.last_activity_at?(Date.now()-new Date(b.last_activity_at))/(1000*60*60*24):99;
-      heat[b.id]=v>=3&&days<3?'🔥':v>=1&&days<7?'🌡️':'❄️';
-    });
-    setBoardHeat(heat);
-  },[boards]);
-
   if(loading)return<div style={{textAlign:'center',paddingTop:60,color:C.muted,fontSize:13}}>Analysing deals…</div>;
   if(boards.length===0)return<div style={{textAlign:'center',paddingTop:60,color:C.muted}}><div style={{fontSize:40,marginBottom:12}}>⚡</div><div style={{fontSize:13,color:C.text,fontWeight:600}}>No deals yet</div></div>;
 
@@ -2239,6 +2239,16 @@ function Dashboard(){
       Promise.all([api('/boards'),api('/rooms').catch(()=>[]),api('/videos').catch(()=>[])]).then(([b,r,v])=>{setBoards(b||[]);setRooms(r||[]);setVideos(v||[]);setLoading(false);}).catch(()=>setLoading(false));
     });
   },[]);
+
+  // Compute deal heat scores from board stats
+  useEffect(()=>{
+    const heat={};
+    boards.forEach(b=>{
+      const v=b.views||0;const days=b.last_activity_at?(Date.now()-new Date(b.last_activity_at))/(1000*60*60*24):99;
+      heat[b.id]=v>=3&&days<3?'🔥':v>=1&&days<7?'🌡️':'❄️';
+    });
+    setBoardHeat(heat);
+  },[boards]);
 
   const signOut=()=>{localStorage.removeItem('df_token');localStorage.removeItem('df_user');window.location.href='/login.html';};
   const[slackModal,setSlackModal]=React.useState(false);
