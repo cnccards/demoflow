@@ -194,7 +194,14 @@ function SendBoardModal({onClose,onSent}){
       body:JSON.stringify({title:demoTitle||`${prospect} Demo`,prospectOrg:prospect,prospectColor:color,prospectLogoUrl:logoUrl||undefined,videoIds:selVids,demoPackage:selectedVids.map(v=>v.title).join(', '),recipientName:name,recipientEmail:email,recipientRole:role,personalizedIntro:intro,resources,introVideoUrl:introVideoUrl||undefined,expiresAt:expiresAt||undefined}),
     });
     setLoading(false);
-    if(data?.board){onSent(data.board);onClose();}
+    if(data?.board){
+      onSent(data.board);
+      onClose();
+      // Say plainly when the email didn't go out, instead of implying it did.
+      if(email&&data.emailSent===false){
+        alert('Board created and your share link is ready, but the email was NOT sent.\n\n'+(data.emailError||'Unknown reason')+'\n\nUse Copy Link to send it yourself.');
+      }
+    }
     else alert(data?.error||'Failed to create board');
   };
 
@@ -2666,7 +2673,7 @@ function Dashboard(){
       {qaModal&&<QAModal boardId={qaModal} onClose={()=>setQaModal(null)} toast={toast}/>}
       {mapModal&&<MAPModal boardId={mapModal} onClose={()=>setMapModal(null)} toast={toast}/>}
       {editBoard&&<EditBoardModal boardId={editBoard} toast={toast} onClose={()=>setEditBoard(null)} onSaved={ub=>{setBoards(prev=>prev.map(b=>b.id===ub.id?{...b,...ub}:b));}}/>}
-        {sendModal&&<SendBoardModal onClose={()=>setSendModal(false)} onSent={b=>{setBoards(prev=>[b,...prev]);toast('🚀 DemoBoard sent! Prospect will receive a personalized email.');}}/>}
+        {sendModal&&<SendBoardModal onClose={()=>setSendModal(false)} onSent={b=>{setBoards(prev=>[b,...prev]);toast('🚀 DemoBoard created');}}/>}
       {createRoom&&<CreateRoomModal onClose={()=>setCreateRoom(false)} onCreated={r=>{setRooms(prev=>[r,...prev]);toast('🏛 Deal Room created! Copy the champion link to share.');}}/>}
       {modal&&<BoardModal boardId={modal} onClose={()=>setModal(null)}/>}
       {roomModal&&<RoomDetail roomId={roomModal} onClose={()=>setRoomModal(null)} toast={toast}/>}
