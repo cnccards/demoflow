@@ -252,6 +252,15 @@ body{background:#0a0a12;color:#f0f0ff;font-family:-apple-system,BlinkMacSystemFo
   border-radius:20px;padding:3px 10px;}
 .case-chip-amber{background:#f59e0b18;color:#f59e0b;border-color:#f59e0b33;}
 
+/* ── Domain lock ── */
+.dlock{display:flex;align-items:flex-start;gap:8px;background:rgba(37,99,235,.07);
+  border:1px solid #1A2D4A;border-radius:9px;padding:9px 12px;margin-bottom:10px;
+  font-size:11.5px;color:#9CA3AF;line-height:1.55;}
+.dlock-i{flex-shrink:0;}
+.dlock b{color:#E8EDF8;font-weight:600;}
+.share-err{background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.3);border-radius:9px;
+  padding:9px 12px;margin:8px 0;font-size:11.5px;color:#fca5a5;line-height:1.55;}
+
 /* ── The person behind the demo ── */
 .host-img{border-radius:50%;object-fit:cover;flex-shrink:0;border:1.5px solid #1A2D4A;display:block;}
 .host-ini{display:flex;align-items:center;justify-content:center;font-weight:700;
@@ -1213,6 +1222,7 @@ function inviteRole(key, label) {
   slot.innerHTML = `
     <div class="gap-form">
       <div class="gap-form-title">Send to someone in ${escHtml(label)}</div>
+      ${domainHint()}
       <input id="gap-email" class="gap-input" type="email" placeholder="their@email.com"/>
       <input id="gap-note" class="gap-input" placeholder="Add a line (optional)"/>
       <div class="gap-actions">
@@ -1528,14 +1538,16 @@ Happy to sync after you've had a chance to watch.`;
       </div>
 
       <!-- Email input -->
+      ${domainHint()}
       <input class="share-input" id="forward-email" type="email" placeholder="Colleague's email address"/>
+      <div id="share-error" class="share-err" style="display:none"></div>
       <textarea class="share-note" id="forward-note" placeholder="Add a quick note (optional) — 'I think this solves our X problem…'"></textarea>
           ${renderCurate(videos)}
       <button class="share-send-btn" id="share-send-btn" onclick="sendForward()">Send them the demo →</button>
       <div id="share-success" style="display:none;text-align:center;padding:16px 0;">
         <div style="font-size:28px;margin-bottom:8px">✅</div>
         <div style="font-weight:700;font-size:15px;margin-bottom:4px">Sent!</div>
-        <div style="font-size:12px;color:#9ca3af;">They'll get an email with the demo link. Your rep will know you shared it.</div>
+        <div style="font-size:12px;color:#9ca3af;">They'll get an email with the demo link. ${hostFirst() ? escHtml(hostFirst()) + ' will' : 'Your rep will'} know you shared it.</div>
       </div>
 
       <!-- Divider -->
@@ -1868,20 +1880,49 @@ async function sendForward() {
   btn.disabled = true;
   btn.textContent = 'Sending…';
 
-  await fetch(`/api/share/${token}/forward`, {
-    method: 'POST', headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({
-      email, role: selectedRole, note,
-      videoIds: curatedIds(),
-      fromName: (boardData && boardData.recipient && boardData.recipient.name) || null,
-      fromEmail: (boardData && boardData.recipient && boardData.recipient.email) || null,
-    })
-  }).catch(() => {});
+  let out = {};
+  try {
+    const r = await fetch(`/api/share/${token}/forward`, {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({
+        email, role: selectedRole, note,
+        videoIds: curatedIds(),
+        fromName: (boardData && boardData.recipient && boardData.recipient.name) || null,
+        fromEmail: (boardData && boardData.recipient && boardData.recipient.email) || null,
+      })
+    });
+    out = await r.json().catch(() => ({}));
+    if (!r.ok || out.error) {
+      // A refusal has to be visible. The old version always showed success.
+      btn.disabled = false;
+      btn.textContent = 'Send';
+      const box = document.getElementById('forward-email');
+      if (box) box.style.borderColor = '#ef4444';
+      const err = document.getElementById('share-error');
+      if (err) { err.textContent = out.error || 'Could not send that.'; err.style.display = 'block'; }
+      return;
+    }
+  } catch (e) {
+    btn.disabled = false; btn.textContent = 'Send';
+    const err = document.getElementById('share-error');
+    if (err) { err.textContent = 'Could not send that.'; err.style.display = 'block'; }
+    return;
+  }
 
   document.getElementById('forward-email').style.display = 'none';
   document.getElementById('forward-note').style.display = 'none';
   btn.style.display = 'none';
+  const err = document.getElementById('share-error');
+  if (err) err.style.display = 'none';
   document.getElementById('share-success').style.display = 'block';
+}
+
+// What the sharing rule allows, said plainly before they type an address.
+function domainHint() {
+  const sh = boardData && boardData.sharing;
+  if (!sh || !sh.domainLock || !(sh.allowed || []).length) return '';
+  return `<div class="dlock"><span class="dlock-i">🔒</span>
+    <span>Only ${sh.allowed.map(d => '<b>@' + escHtml(d) + '</b>').join(' or ')} addresses can open this demo.</span></div>`;
 }
 
 // ── MAP ──
