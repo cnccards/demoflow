@@ -210,6 +210,125 @@ body{background:#0a0a12;color:#f0f0ff;font-family:-apple-system,BlinkMacSystemFo
 .qa-form textarea:focus{outline:none;border-color:#6C63FF;}
 .qa-submit{background:#6C63FF;color:#fff;border:none;padding:10px 20px;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;margin-top:8px;transition:opacity .15s;}
 .qa-submit:hover{opacity:.85;}
+/* ── Who else should see this ── */
+.gaps{background:#0A1020;border:1px solid #1A2D4A;border-radius:14px;padding:18px;margin:20px 0;}
+.gaps-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:5px;}
+.gaps-title{font-size:14px;font-weight:700;color:#E8EDF8;}
+.gaps-sub{font-size:11.5px;color:#6B7280;line-height:1.6;margin-bottom:13px;max-width:520px;}
+.gaps-row{display:flex;gap:8px;flex-wrap:wrap;}
+.gap-chip{display:flex;align-items:center;gap:7px;background:transparent;border:1px dashed #1A2D4A;
+  color:#9CA3AF;border-radius:20px;padding:6px 13px;font-size:12px;font-weight:600;cursor:pointer;
+  font-family:inherit;transition:border-color .15s,color .15s;}
+.gap-chip:hover{border-color:var(--accent,#2563EB);color:#E8EDF8;}
+.gap-dot{width:6px;height:6px;border-radius:50%;background:#f59e0b;flex-shrink:0;}
+.gap-form{margin-top:13px;padding-top:13px;border-top:1px solid #1A2D4A;}
+.gap-form-title{font-size:11.5px;color:#9CA3AF;margin-bottom:8px;}
+.gap-input{width:100%;background:#060910;border:1px solid #1A2D4A;border-radius:8px;padding:9px 12px;
+  color:#E8EDF8;font-size:12px;outline:none;margin-bottom:7px;font-family:inherit;}
+.gap-input:focus{border-color:var(--accent,#2563EB);}
+.gap-actions{display:flex;gap:7px;}
+.gap-send{background:var(--accent,#2563EB);color:#fff;border:none;border-radius:8px;padding:8px 16px;
+  font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;}
+.gap-cancel{background:transparent;color:#6B7280;border:1px solid #1A2D4A;border-radius:8px;
+  padding:8px 14px;font-size:12px;cursor:pointer;font-family:inherit;}
+.gap-msg{font-size:11px;color:#6B7280;margin-top:8px;min-height:14px;}
+
+/* ── Internal case ── */
+.case{background:linear-gradient(135deg,#0D1526,#0A1020);border:1px solid #1A2D4A;border-radius:14px;
+  padding:20px;margin:20px 0;}
+.case-top{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:6px;}
+.case-title{font-size:14px;font-weight:700;color:#E8EDF8;}
+.case-sub{font-size:11.5px;color:#6B7280;line-height:1.6;margin-top:3px;max-width:430px;}
+.case-copy{background:transparent;border:1px solid #1A2D4A;color:#9CA3AF;border-radius:8px;
+  padding:6px 13px;font-size:11.5px;cursor:pointer;flex-shrink:0;font-family:inherit;}
+.case-copy:hover{border-color:var(--accent,#2563EB);color:#E8EDF8;}
+.case-sec{border-top:1px solid #1A2D4A;padding:12px 0 2px;}
+.case-h{font-size:9.5px;color:#6B7280;text-transform:uppercase;letter-spacing:.07em;margin-bottom:7px;}
+.case-p{font-size:13px;color:#E8EDF8;line-height:1.6;margin:0 0 8px;}
+.case-muted{font-size:12px;color:#6B7280;margin:0 0 8px;}
+.case-ul{margin:0 0 8px;padding-left:18px;font-size:13px;color:#E8EDF8;line-height:1.75;}
+.case-chips{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:8px;}
+.case-chip{font-size:11px;background:#22c55e18;color:#22c55e;border:1px solid #22c55e33;
+  border-radius:20px;padding:3px 10px;}
+.case-chip-amber{background:#f59e0b18;color:#f59e0b;border-color:#f59e0b33;}
+
+/* ── The person behind the demo ── */
+.host-img{border-radius:50%;object-fit:cover;flex-shrink:0;border:1.5px solid #1A2D4A;display:block;}
+.host-ini{display:flex;align-items:center;justify-content:center;font-weight:700;
+  background:linear-gradient(135deg,var(--accent,#2563EB),#7C3AED);color:#fff;letter-spacing:.02em;}
+.gate-from{display:flex;align-items:center;gap:11px;margin:18px auto 0;width:fit-content;
+  background:rgba(255,255,255,.03);border:1px solid #1A2D4A;border-radius:40px;padding:7px 16px 7px 7px;}
+.gate-from-t{display:flex;align-items:baseline;gap:7px;flex-wrap:wrap;}
+.gate-from-l{font-size:10.5px;color:#6B7280;text-transform:uppercase;letter-spacing:.07em;}
+.gate-from-n{font-size:13px;font-weight:700;color:#E8EDF8;}
+.gate-from-r{font-size:11.5px;color:#6B7280;}
+.intro-avatar-img{margin-top:2px;}
+.hostcard{display:flex;gap:15px;align-items:flex-start;background:#0A1020;border:1px solid #1A2D4A;
+  border-radius:14px;padding:18px;margin:20px 0;}
+.host-body{flex:1;min-width:0;}
+.host-name{font-size:14px;font-weight:700;color:#E8EDF8;}
+.host-role{font-size:11.5px;color:#6B7280;margin-top:2px;}
+.host-bio{font-size:12.5px;color:#9CA3AF;line-height:1.6;margin-top:8px;}
+.host-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:13px;}
+.host-btn{display:inline-block;background:var(--accent,#2563EB);color:#fff;border-radius:9px;
+  padding:8px 15px;font-size:12px;font-weight:700;text-decoration:none;}
+.host-btn-ghost{background:transparent;border:1px solid #1A2D4A;color:#9CA3AF;font-weight:600;}
+.host-btn-ghost:hover{border-color:var(--accent,#2563EB);color:#E8EDF8;}
+
+/* ── ROI calculator ── */
+.roi{background:#0A1020;border:1px solid #1A2D4A;border-radius:14px;padding:18px;margin:20px 0;}
+.roi-top{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:14px;}
+.roi-title{font-size:14px;font-weight:700;color:#E8EDF8;}
+.roi-sub{font-size:11.5px;color:#6B7280;line-height:1.6;margin-top:3px;max-width:420px;}
+.roi-toggle{background:transparent;border:1px solid #1A2D4A;color:#9CA3AF;border-radius:8px;
+  padding:6px 13px;font-size:11.5px;cursor:pointer;flex-shrink:0;font-family:inherit;}
+.roi-toggle:hover{border-color:var(--accent,#2563EB);color:#E8EDF8;}
+.roi-heads{display:flex;gap:26px;flex-wrap:wrap;padding-bottom:14px;border-bottom:1px solid #1A2D4A;margin-bottom:12px;}
+.roi-h-l{font-size:9.5px;color:#6B7280;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px;}
+.roi-h-v{font-size:26px;font-weight:800;color:#E8EDF8;line-height:1;}
+.roi-h-u{font-size:13px;font-weight:600;color:#6B7280;}
+.roi-work{margin-bottom:2px;}
+.roi-row{display:flex;justify-content:space-between;align-items:baseline;padding:5px 0;}
+.roi-l{font-size:11.5px;color:#6B7280;}
+.roi-l-strong{font-size:12px;color:#E8EDF8;font-weight:600;}
+.roi-v{font-size:12px;color:#9CA3AF;}
+.roi-v-strong{font-size:13.5px;color:#E8EDF8;font-weight:700;}
+.roi-div{height:1px;background:#1A2D4A;margin:7px 0;}
+.roi-empty{font-size:12px;color:#6B7280;line-height:1.65;padding:4px 0 2px;}
+.roi-form{margin-top:15px;padding-top:15px;border-top:1px solid #1A2D4A;}
+.roi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;}
+.roi-f{display:flex;flex-direction:column;}
+.roi-f-l{font-size:9.5px;color:#6B7280;text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px;}
+.roi-f-i{background:#060910;border:1px solid #1A2D4A;border-radius:7px;padding:8px 10px;
+  color:#E8EDF8;font-size:12px;outline:none;font-family:inherit;width:100%;}
+.roi-f-i:focus{border-color:var(--accent,#2563EB);}
+.roi-actions{display:flex;align-items:center;gap:11px;margin-top:13px;}
+.roi-save{background:var(--accent,#2563EB);color:#fff;border:none;border-radius:8px;padding:9px 18px;
+  font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;}
+.roi-msg{font-size:11px;color:#6B7280;}
+
+/* ── Security & procurement pack ── */
+.pack{background:#0A1020;border:1px solid #1A2D4A;border-radius:14px;padding:18px;margin:20px 0;}
+.pack-title{font-size:14px;font-weight:700;color:#E8EDF8;margin-bottom:4px;}
+.pack-sub{font-size:11.5px;color:#6B7280;line-height:1.6;margin-bottom:14px;}
+.pack-cat{margin-bottom:14px;}
+.pack-cat-h{font-size:9.5px;color:#6B7280;text-transform:uppercase;letter-spacing:.07em;margin-bottom:7px;}
+.pack-doc{display:flex;align-items:center;gap:11px;background:#060910;border:1px solid #1A2D4A;
+  border-radius:10px;padding:11px 13px;margin-bottom:7px;text-decoration:none;
+  transition:border-color .15s,transform .15s;}
+.pack-doc:hover{border-color:var(--accent,#2563EB);transform:translateY(-1px);}
+.pack-doc-main{flex:1;min-width:0;}
+.pack-doc-t{font-size:12.5px;font-weight:600;color:#E8EDF8;}
+.pack-doc-d{font-size:10.5px;color:#6B7280;margin-top:2px;}
+.pack-doc-go{color:#6B7280;font-size:13px;flex-shrink:0;}
+.pack-ask{display:flex;gap:8px;margin-top:14px;padding-top:14px;border-top:1px solid #1A2D4A;}
+.pack-input{flex:1;background:#060910;border:1px solid #1A2D4A;border-radius:8px;padding:9px 12px;
+  color:#E8EDF8;font-size:12px;outline:none;font-family:inherit;}
+.pack-input:focus{border-color:var(--accent,#2563EB);}
+.pack-btn{background:var(--accent,#2563EB);color:#fff;border:none;border-radius:8px;padding:9px 17px;
+  font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;}
+.pack-msg{font-size:11px;color:#6B7280;margin-top:8px;min-height:14px;}
+
 /* ── Journey: the demos in this deal ── */
 .journey{margin:0 0 20px;}
 .journey-head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:9px;}
@@ -342,7 +461,7 @@ async function loadBoard() {
     ratings = data.ratings && typeof data.ratings === 'object' ? { ...data.ratings } : {};
 
     if (data.board.expires_at && new Date(data.board.expires_at) < new Date()) {
-      renderExpired(data.board); return;
+      renderExpired(data.board, data.host); return;
     }
 
     // Returning viewers resume where they left off rather than re-answering.
@@ -352,6 +471,58 @@ async function loadBoard() {
     paint();
     fetch(`/api/share/${token}/view`, { method: 'POST' }).catch(() => {});
   } catch (e) { renderError('Could not load demo.'); }
+}
+
+
+// ── The person behind the demo ──
+// Buyers engage with a human, not with "your rep". Everything below falls back
+// gracefully when no profile has been filled in yet.
+function host() { return (boardData && boardData.host) || null; }
+function hostName() { const h = host(); return (h && h.name) || ''; }
+function hostFirst() { const h = host(); return (h && (h.firstName || h.name)) || ''; }
+
+// "so Jo knows" when we have a name, "so your rep knows" when we don't.
+function hostRef(possessive) {
+  const n = hostFirst();
+  if (!n) return possessive ? 'your rep’s' : 'your rep';
+  return possessive ? escHtml(n) + '’s' : escHtml(n);
+}
+
+function hostInitials() {
+  const n = hostName();
+  if (!n) return '?';
+  const parts = n.trim().split(/\s+/);
+  return ((parts[0] || '')[0] + (parts.length > 1 ? (parts[parts.length - 1] || '')[0] : '')).toUpperCase();
+}
+
+// One avatar renderer: a photo when there is one, initials when there isn't.
+function hostAvatar(size, cls) {
+  const h = host();
+  const s = size || 44;
+  if (h && h.avatarUrl) {
+    return `<img class="host-img ${cls || ''}" src="${escHtml(h.avatarUrl)}" alt="${escHtml(hostName())}"
+              style="width:${s}px;height:${s}px" loading="lazy"/>`;
+  }
+  return `<div class="host-img host-ini ${cls || ''}" style="width:${s}px;height:${s}px;font-size:${Math.round(s * 0.36)}px">${hostInitials()}</div>`;
+}
+
+// The card at the foot of the page: who sent this, and how to reach them.
+function renderHostCard() {
+  const h = host();
+  if (!h || !h.name) return '';
+  const actions = [];
+  if (h.calendarUrl) actions.push(`<a class="host-btn" href="${escHtml(h.calendarUrl)}" target="_blank" rel="noopener">Book time with ${escHtml(hostFirst())}</a>`);
+  if (h.email) actions.push(`<a class="host-btn host-btn-ghost" href="mailto:${escHtml(h.email)}">Email ${escHtml(hostFirst())}</a>`);
+  return `
+    <div class="hostcard">
+      ${hostAvatar(56)}
+      <div class="host-body">
+        <div class="host-name">${escHtml(h.name)}</div>
+        ${h.jobTitle ? `<div class="host-role">${escHtml(h.jobTitle)}</div>` : ''}
+        <div class="host-bio">${h.bio ? escHtml(h.bio) : `Put this together for you — any question at all, just ask.`}</div>
+        ${actions.length ? `<div class="host-actions">${actions.join('')}</div>` : ''}
+      </div>
+    </div>`;
 }
 
 function renderWelcome(board, videos, recipient) {
@@ -722,6 +893,15 @@ function renderGateWelcome() {
 
         <div class="gate-h rise rise-2">${first ? `Welcome, ${escHtml(first)}` : 'Welcome'}</div>
         <div class="gate-sub rise rise-2">${escHtml(body)}</div>
+        ${host() && hostName() ? `
+        <div class="gate-from rise rise-2">
+          ${hostAvatar(34)}
+          <div class="gate-from-t">
+            <span class="gate-from-l">From</span>
+            <span class="gate-from-n">${escHtml(hostName())}</span>
+            ${host().jobTitle ? `<span class="gate-from-r">${escHtml(host().jobTitle)}</span>` : ''}
+          </div>
+        </div>` : ''}
 
         ${(videos || []).length ? `
         <div class="rise rise-3">
@@ -765,7 +945,7 @@ function renderGateWelcome() {
                   <div class="who-av">${escHtml((k.name || '?').trim().slice(0, 2).toUpperCase())}</div>
                   <div style="min-width:0">
                     <div class="who-name">${escHtml(k.name)}</div>
-                    <div class="who-role">${escHtml(ROLE_LABEL[k.role] || (k.primary ? 'Invited by your rep' : 'Already here'))}</div>
+                    <div class="who-role">${escHtml(ROLE_LABEL[k.role] || '') || (k.primary ? `Invited by ${hostFirst() || 'your rep'}` : 'Already here')}</div>
                   </div>
                 </button>`).join('')}
               <button class="who who-new" onclick="showNewForm=true;paint()">
@@ -775,7 +955,7 @@ function renderGateWelcome() {
             </div>
             <div class="why">
               <span>\u{1F512}</span>
-              <span>So your rep knows who to follow up with \u2014 and so the demo remembers what you cared about. Nothing is shared outside the deal.</span>
+              <span>So ${hostRef()} knows who to follow up with \u2014 and so the demo remembers what you cared about. Nothing is shared outside the deal.</span>
             </div>
           </div>
         `}
@@ -926,9 +1106,9 @@ function renderBoard({ board, videos, recipient }) {
 
     ${board.intro_video_url ? `
     <div class="intro-banner">
-      <div class="intro-avatar">🎙️</div>
+      ${host() && host().avatarUrl ? hostAvatar(44, 'intro-avatar-img') : '<div class="intro-avatar">🎙️</div>'}
       <div style="flex:1">
-        <div style="font-weight:600;font-size:13px;margin-bottom:8px">Personal message from your rep</div>
+        <div style="font-weight:600;font-size:13px;margin-bottom:8px">Personal message from ${hostFirst() || 'your rep'}</div>
         <video src="${escHtml(board.intro_video_url)}" controls style="width:100%;border-radius:8px;max-height:200px;" preload="metadata"></video>
       </div>
     </div>` : ''}
@@ -943,15 +1123,27 @@ function renderBoard({ board, videos, recipient }) {
 
     ${renderCommittee(boardData && boardData.committee, boardData && boardData.invited)}
 
+    <div id="coverage-slot">${renderCoverage()}</div>
+
+    <div id="case-slot">${renderCase()}</div>
+
+    <div id="roi-slot">${renderRoi()}</div>
+
     ${renderPricingCTA(videos)}
     ${renderSharePanel(board, videos)}
     ${renderBookCall(board)}
     <div id="plan-slot">${renderPlan()}</div>
+    <div id="pack-slot">${renderDocs()}</div>
+    ${renderHostCard()}
     ${renderQA(board, recipient)}
   `;
 
   sortByPriority(videos).forEach((v, i) => attachVideoEvents(v, i, board, videos));
   loadPlan();
+  loadCoverage();
+  loadCase();
+  loadRoi();
+  loadDocs();
   loadQA(board.id);
 }
 
@@ -986,6 +1178,321 @@ function renderPricingCTA(videos) {
       <div style="color:#9ca3af;font-size:13px;margin-bottom:18px">We'll send you a personalized quote right away.</div>
       <button class="pricing-btn" onclick="openPricingModal()">Request Pricing →</button>
     </div>`;
+}
+
+// ── WHO ELSE SHOULD SEE THIS: the empty seats, on the buyer's own side ──
+let coverageData = null;
+
+function renderCoverage() {
+  const c = coverageData;
+  if (!c || !c.missing || !c.missing.length) return '';
+  return `
+    <div class="gaps">
+      <div class="gaps-head">
+        <span class="gaps-title">Who else should see this?</span>
+      </div>
+      <div class="gaps-sub">
+        Decisions like this usually need a few functions to weigh in. These haven't seen it yet —
+        send it on and they can mark what matters to them too.
+      </div>
+      <div class="gaps-row">
+        ${c.missing.map(m => `
+          <button class="gap-chip" onclick="inviteRole('${escHtml(m.key)}','${escHtml(m.label)}')">
+            <span class="gap-dot"></span>${escHtml(m.label)}
+          </button>`).join('')}
+      </div>
+      <div id="gap-form"></div>
+    </div>`;
+}
+
+function inviteRole(key, label) {
+  const slot = document.getElementById('gap-form');
+  if (!slot) return;
+  if (slot.dataset.open === key) { slot.innerHTML = ''; slot.dataset.open = ''; return; }
+  slot.dataset.open = key;
+  slot.innerHTML = `
+    <div class="gap-form">
+      <div class="gap-form-title">Send to someone in ${escHtml(label)}</div>
+      <input id="gap-email" class="gap-input" type="email" placeholder="their@email.com"/>
+      <input id="gap-note" class="gap-input" placeholder="Add a line (optional)"/>
+      <div class="gap-actions">
+        <button class="gap-send" onclick="sendInvite('${escHtml(key)}','${escHtml(label)}')">Send</button>
+        <button class="gap-cancel" onclick="inviteRole('${escHtml(key)}','${escHtml(label)}')">Cancel</button>
+      </div>
+      <div id="gap-msg" class="gap-msg"></div>
+    </div>`;
+  const el = document.getElementById('gap-email');
+  if (el) el.focus();
+}
+
+async function sendInvite(key, label) {
+  const email = (document.getElementById('gap-email') || {}).value || '';
+  const note = (document.getElementById('gap-note') || {}).value || '';
+  const msg = document.getElementById('gap-msg');
+  if (!email.trim() || !email.includes('@')) { if (msg) msg.textContent = 'An email address is needed.'; return; }
+  if (msg) msg.textContent = 'Sending…';
+  try {
+    const r = await fetch(`/api/share/${token}/forward`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email.trim(), role: label, note: note.trim(),
+                             fromEmail: viewerEmail || '', fromName: viewerName || '' }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || (j && j.error)) { if (msg) msg.textContent = (j && j.error) || 'Could not send that.'; return; }
+    if (msg) msg.textContent = '✓ Sent.';
+    setTimeout(() => { loadCoverage(); }, 700);
+  } catch (e) {
+    if (msg) msg.textContent = e.message || 'Could not send that.';
+  }
+}
+
+async function loadCoverage() {
+  try {
+    const r = await fetch(`/api/share/${token}/coverage`);
+    const j = await r.json();
+    if (j && !j.error) { coverageData = j; repaintSlot('coverage-slot', renderCoverage()); }
+  } catch (e) { /* the page works without it */ }
+}
+
+
+// ── ROI the buyer can run themselves ──
+// A case the champion recalculated on their own assumptions is one they will
+// defend internally; a vendor's spreadsheet is one they will discount.
+let roiData = null;
+let roiOpen = false;
+
+function money(v) {
+  if (v === null || v === undefined) return '—';
+  return (v < 0 ? '-' : '') + '$' + Math.abs(Math.round(v)).toLocaleString();
+}
+
+function renderRoi() {
+  const r = roiData;
+  if (!r || !r.available) return '';
+  const i = r.inputs || {};
+  const row = (label, value, strong, color) => `
+    <div class="roi-row">
+      <span class="${strong ? 'roi-l-strong' : 'roi-l'}">${label}</span>
+      <span class="${strong ? 'roi-v-strong' : 'roi-v'}" ${color ? `style="color:${color}"` : ''}>${value}</span>
+    </div>`;
+  return `
+    <div class="roi">
+      <div class="roi-top">
+        <div>
+          <div class="roi-title">🧮 What this is worth</div>
+          <div class="roi-sub">Our starting assumptions. Change them to yours — the numbers update, and your
+            version is what we both work from.</div>
+        </div>
+        <button class="roi-toggle" onclick="toggleRoi()">${roiOpen ? 'Hide inputs' : 'Edit assumptions'}</button>
+      </div>
+
+      ${r.complete ? `
+        <div class="roi-heads">
+          <div><div class="roi-h-l">Year-one ROI</div><div class="roi-h-v" style="color:${r.roiPct >= 0 ? '#22c55e' : '#ef4444'}">${r.roiPct}%</div></div>
+          <div><div class="roi-h-l">Payback</div><div class="roi-h-v">${r.paybackMonths}<span class="roi-h-u"> mo</span></div></div>
+          <div><div class="roi-h-l">Annual benefit</div><div class="roi-h-v" style="color:#22c55e">${money(r.annualBenefit)}</div></div>
+        </div>
+        <div class="roi-work">
+          ${row(`${r.hoursPerYear.toLocaleString()} hrs/yr spent today`, money(r.labourCostToday))}
+          ${row(`${r.hoursSaved.toLocaleString()} hrs/yr given back`, money(r.labourSaving))}
+          ${r.otherSavings > 0 ? row(escHtml(i.other_savings_label || 'Other savings'), money(r.otherSavings)) : ''}
+          ${r.toolsReplaced > 0 ? row(escHtml(i.tools_replaced_label || 'Tools replaced'), money(r.toolsReplaced)) : ''}
+          <div class="roi-div"></div>
+          ${row('Annual benefit', money(r.annualBenefit), true, '#22c55e')}
+          ${row('Annual cost', money(-r.annualCost))}
+          ${r.oneTimeCost > 0 ? row('One-time cost', money(-r.oneTimeCost)) : ''}
+          <div class="roi-div"></div>
+          ${row('Net, year one', money(r.netYearOne), true, r.netYearOne >= 0 ? '#22c55e' : '#ef4444')}
+          ${row('Net over three years', money(r.threeYearNet), true, r.threeYearNet >= 0 ? '#22c55e' : '#ef4444')}
+        </div>`
+      : `<div class="roi-empty">Not enough filled in yet to calculate. Open the assumptions and put your own
+           numbers in — people affected, hours each per week, a loaded hourly rate and the time you think
+           you'd get back.</div>`}
+
+      ${roiOpen ? `
+        <div class="roi-form">
+          <div class="roi-grid">
+            ${roiField('people', 'People affected', i.people)}
+            ${roiField('hoursPerWeek', 'Hours each / week', i.hours_per_week)}
+            ${roiField('hourlyCost', 'Loaded rate / hr', i.hourly_cost)}
+            ${roiField('weeksPerYear', 'Working weeks / yr', i.weeks_per_year || 46)}
+            ${roiField('efficiencyGain', 'Time saved (%)', i.efficiency_gain ? Math.round(i.efficiency_gain * 100) : '')}
+            ${roiField('otherSavings', 'Other savings / yr', i.other_savings)}
+            ${roiField('toolsReplaced', 'Tools replaced / yr', i.tools_replaced)}
+            ${roiField('annualCost', 'Annual cost', i.annual_cost)}
+            ${roiField('oneTimeCost', 'One-time cost', i.one_time_cost)}
+          </div>
+          <div class="roi-actions">
+            <button class="roi-save" onclick="saveRoi()">Recalculate</button>
+            <span id="roi-msg" class="roi-msg"></span>
+          </div>
+        </div>` : ''}
+    </div>`;
+}
+
+function roiField(key, label, value) {
+  return `<div class="roi-f">
+    <label class="roi-f-l">${label}</label>
+    <input class="roi-f-i" id="roi-${key}" type="number" value="${value === null || value === undefined || value === 0 ? '' : value}" placeholder="0"/>
+  </div>`;
+}
+
+function toggleRoi() { roiOpen = !roiOpen; repaintSlot('roi-slot', renderRoi()); }
+
+async function saveRoi() {
+  const keys = ['people', 'hoursPerWeek', 'hourlyCost', 'weeksPerYear', 'efficiencyGain',
+                'otherSavings', 'toolsReplaced', 'annualCost', 'oneTimeCost'];
+  const body = { name: viewerName || '', email: viewerEmail || '' };
+  keys.forEach(k => { const el = document.getElementById('roi-' + k); body[k] = el ? el.value : ''; });
+  const msg = document.getElementById('roi-msg');
+  if (msg) msg.textContent = 'Working…';
+  try {
+    const r = await fetch(`/api/share/${token}/roi`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const j = await r.json();
+    if (!r.ok || (j && j.error)) { if (msg) msg.textContent = (j && j.error) || 'Could not save.'; return; }
+    roiData = { available: true, ...j };
+    repaintSlot('roi-slot', renderRoi());
+    loadCase();
+  } catch (e) { if (msg) msg.textContent = e.message || 'Could not save.'; }
+}
+
+async function loadRoi() {
+  try {
+    const r = await fetch(`/api/share/${token}/roi`);
+    const j = await r.json();
+    if (j && !j.error) { roiData = j; repaintSlot('roi-slot', renderRoi()); }
+  } catch (e) { /* optional */ }
+}
+
+// ── THE CHAMPION'S INTERNAL CASE ──
+let caseData = null;
+
+function renderCase() {
+  const c = caseData;
+  if (!c) return '';
+  const has = c.problem || (c.priorities || []).length || (c.supporters || []).length;
+  if (!has) return '';
+  const sec = (title, inner) => inner ? `<div class="case-sec"><div class="case-h">${title}</div>${inner}</div>` : '';
+  const ul = arr => arr && arr.length ? `<ul class="case-ul">${arr.map(x => `<li>${escHtml(x)}</li>`).join('')}</ul>` : '';
+  return `
+    <div class="case">
+      <div class="case-top">
+        <div>
+          <div class="case-title">📄 Your internal case</div>
+          <div class="case-sub">Built from what your own team flagged — take it into the room without us.</div>
+        </div>
+        <button class="case-copy" onclick="copyCase()">Copy</button>
+      </div>
+      ${sec('The problem', c.problem ? `<p class="case-p">${escHtml(c.problem)}</p>` : '')}
+      ${sec('What your team said matters most', ul(c.priorities))}
+      ${sec('Ruled out', (c.outOfScope || []).length ? `<p class="case-muted">${c.outOfScope.map(escHtml).join(' · ')}</p>` : '')}
+      ${sec('Who has reviewed it', (c.supporters || []).length
+          ? `<div class="case-chips">${c.supporters.map(s => `<span class="case-chip">${escHtml(s.name)}${s.role ? ' · ' + escHtml(s.role) : ''}</span>`).join('')}</div>` : '')}
+      ${sec('Still to involve', (c.notYetInvolved || []).length
+          ? `<div class="case-chips">${c.notYetInvolved.map(r => `<span class="case-chip case-chip-amber">${escHtml(r)}</span>`).join('')}</div>` : '')}
+      ${sec('Open questions', ul(c.openQuestions))}
+      ${sec('Timeline', c.timeline ? `<p class="case-p">${escHtml(c.timeline)}</p>` : '')}
+      ${sec('Next steps', (c.nextSteps || []).length
+          ? `<ul class="case-ul">${c.nextSteps.map(s => `<li>${escHtml(s.title)}${s.due ? ' — by ' + escHtml(String(s.due).slice(0, 10)) : ''}</li>`).join('')}</ul>` : '')}
+    </div>`;
+}
+
+function copyCase() {
+  const c = caseData; if (!c) return;
+  const L = [c.title, ''];
+  if (c.problem) L.push('The problem', c.problem, '');
+  if ((c.priorities || []).length) L.push('What our team said matters most', ...c.priorities.map(p => '  • ' + p), '');
+  if ((c.supporters || []).length) L.push('Who has reviewed it', ...c.supporters.map(s => `  • ${s.name}${s.role ? ' — ' + s.role : ''}`), '');
+  if ((c.openQuestions || []).length) L.push('Open questions', ...c.openQuestions.map(q => '  • ' + q), '');
+  if (c.timeline) L.push('Timeline', c.timeline, '');
+  if ((c.nextSteps || []).length) L.push('Next steps', ...c.nextSteps.map(s => '  • ' + s.title));
+  const text = L.join('\n');
+  if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => {
+    const b = document.querySelector('.case-copy'); if (b) { b.textContent = '✓ Copied'; setTimeout(() => { b.textContent = 'Copy'; }, 1800); }
+  });
+}
+
+async function loadCase() {
+  try {
+    const r = await fetch(`/api/share/${token}/case`);
+    const j = await r.json();
+    if (j && !j.error) { caseData = j; repaintSlot('case-slot', renderCase()); }
+  } catch (e) { /* optional */ }
+}
+
+// ── PROCUREMENT & SECURITY PACK ──
+let docsData = null;
+
+function renderDocs() {
+  const d = docsData;
+  if (!d || !d.docs || !d.docs.length) return '';
+  const byCat = {};
+  d.docs.forEach(x => { (byCat[x.category] = byCat[x.category] || []).push(x); });
+  return `
+    <div class="pack">
+      <div class="pack-title">🗂 Security &amp; procurement pack</div>
+      <div class="pack-sub">Everything legal, security and procurement usually ask for. Take what you need.</div>
+      ${(d.categories || []).filter(c => byCat[c.key]).map(c => `
+        <div class="pack-cat">
+          <div class="pack-cat-h">${escHtml(c.label)}</div>
+          ${byCat[c.key].map(doc => `
+            <a class="pack-doc" href="${escHtml(doc.url)}" target="_blank" rel="noopener"
+               onclick="logDocOpen('${escHtml(doc.id)}')">
+              <div class="pack-doc-main">
+                <div class="pack-doc-t">${escHtml(doc.title)}</div>
+                ${doc.description ? `<div class="pack-doc-d">${escHtml(doc.description)}</div>` : ''}
+              </div>
+              <span class="pack-doc-go">↗</span>
+            </a>`).join('')}
+        </div>`).join('')}
+      <div class="pack-ask">
+        <input id="pack-req" class="pack-input" placeholder="Need something that isn't here? Ask for it."/>
+        <button class="pack-btn" onclick="requestDoc()">Request</button>
+      </div>
+      <div id="pack-msg" class="pack-msg"></div>
+    </div>`;
+}
+
+function logDocOpen(docId) {
+  fetch(`/api/share/${token}/docs/${docId}/open`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: viewerName || '', email: viewerEmail || '' }),
+  }).catch(() => {});
+}
+
+async function requestDoc() {
+  const el = document.getElementById('pack-req');
+  const msg = document.getElementById('pack-msg');
+  const body = el ? el.value.trim() : '';
+  if (!body) { if (msg) msg.textContent = 'Tell us what you need.'; return; }
+  if (msg) msg.textContent = 'Sending…';
+  try {
+    const r = await fetch(`/api/share/${token}/docs/request`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ body, name: viewerName || '', email: viewerEmail || '' }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || (j && j.error)) { if (msg) msg.textContent = (j && j.error) || 'Could not send.'; return; }
+    if (el) el.value = '';
+    if (msg) msg.textContent = '✓ Asked. They will get back to you.';
+  } catch (e) { if (msg) msg.textContent = e.message || 'Could not send.'; }
+}
+
+async function loadDocs() {
+  try {
+    const r = await fetch(`/api/share/${token}/docs`);
+    const j = await r.json();
+    if (j && !j.error) { docsData = j; repaintSlot('pack-slot', renderDocs()); }
+  } catch (e) { /* optional */ }
+}
+
+// One helper for every late-arriving section: the slot is always in the DOM,
+// so there is never a race between the fetch and the render.
+function repaintSlot(id, html) {
+  const slot = document.getElementById(id);
+  if (slot) slot.innerHTML = html;
 }
 
 function renderSharePanel(board, videos) {
@@ -1197,12 +1704,18 @@ function renderQA(board, recipient) {
     </div>`;
 }
 
-function renderExpired(board) {
+function renderExpired(board, h) {
+  const who = (h && (h.firstName || h.name)) || '';
+  const mail = h && h.email
+    ? ` <a href="mailto:${escHtml(h.email)}" style="color:inherit">${escHtml(h.email)}</a>`
+    : '';
   document.getElementById('app').innerHTML = `
     <div class="expired-screen">
       <div style="font-size:48px;margin-bottom:16px">⏰</div>
       <div style="font-weight:700;font-size:20px;margin-bottom:8px">This demo link has expired</div>
-      <div style="color:#9ca3af;font-size:14px">Contact your rep to request a new link.</div>
+      <div style="color:#9ca3af;font-size:14px">
+        ${who ? `Drop ${escHtml(who)} a line for a fresh one.` : 'Contact your rep to request a new link.'}${mail}
+      </div>
     </div>`;
 }
 
