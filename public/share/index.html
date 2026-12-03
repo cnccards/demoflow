@@ -19,6 +19,45 @@ body{background:#0a0a12;color:#f0f0ff;font-family:-apple-system,BlinkMacSystemFo
 .welcome-msg{color:#c9cbd6;font-size:14px;line-height:1.65;white-space:pre-wrap;}
 .welcome-meta{color:#8b8fa3;font-size:12px;margin-top:14px;padding-top:14px;border-top:1px solid #241d36;}
 .empty-videos{background:#111118;border:1px dashed #2a2a3e;border-radius:14px;padding:38px 24px;text-align:center;color:#9ca3af;margin-bottom:20px;}
+.triage{background:#111118;border:1px solid #1c1c2e;border-radius:16px;padding:22px 24px;margin-bottom:22px;}
+.triage-head{font-weight:700;font-size:14px;margin-bottom:4px;display:flex;align-items:center;gap:8px;}
+.triage-sub{color:#9ca3af;font-size:12px;margin-bottom:16px;line-height:1.5;}
+.triage-row{display:flex;align-items:center;gap:12px;padding:10px 0;}
+.triage-row + .triage-row{border-top:1px solid #1a1a28;}
+.triage-name{flex:1;min-width:0;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.triage-dur{color:#6b7280;font-size:11px;flex-shrink:0;}
+.tl{display:flex;gap:5px;flex-shrink:0;}
+.tl button{width:30px;height:30px;border-radius:8px;border:1px solid #242436;background:#0c0c14;cursor:pointer;font-size:13px;line-height:1;opacity:.4;transition:all .14s;}
+.tl button:hover{opacity:.8;transform:translateY(-1px);}
+.tl button.on{opacity:1;transform:scale(1.08);}
+.tl button.on.g{border-color:#22c55e;background:#22c55e22;box-shadow:0 0 0 1px #22c55e55;}
+.tl button.on.y{border-color:#f59e0b;background:#f59e0b22;box-shadow:0 0 0 1px #f59e0b55;}
+.tl button.on.r{border-color:#ef4444;background:#ef444422;box-shadow:0 0 0 1px #ef444455;}
+.triage-done{margin-top:14px;padding-top:14px;border-top:1px solid #1a1a28;display:flex;align-items:center;justify-content:space-between;gap:12px;}
+.triage-status{font-size:11.5px;color:#9ca3af;}
+.priority-tag{font-size:9.5px;font-weight:700;letter-spacing:.4px;padding:3px 8px;border-radius:20px;margin-left:8px;vertical-align:middle;}
+.priority-tag.g{background:#22c55e22;color:#22c55e;border:1px solid #22c55e44;}
+.priority-tag.y{background:#f59e0b1c;color:#f59e0b;border:1px solid #f59e0b40;}
+.skipped-bar{background:#0e0e16;border:1px dashed #242436;border-radius:12px;padding:13px 18px;margin-bottom:16px;color:#6b7280;font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:12px;}
+.skipped-bar button{background:none;border:1px solid #242436;color:#9ca3af;border-radius:7px;padding:5px 11px;font-size:11px;cursor:pointer;}
+.video-card.dimmed{opacity:.5;}
+.tour-card{background:#111118;border:1px solid #1c1c2e;border-radius:16px;overflow:hidden;margin-bottom:20px;}
+.tour-head{padding:16px 20px;display:flex;align-items:center;gap:10px;border-bottom:1px solid #1a1a28;}
+.tour-badge{background:#7C3AED22;border:1px solid #7C3AED55;color:#a78bfa;font-size:9.5px;font-weight:700;letter-spacing:.4px;padding:3px 8px;border-radius:20px;}
+.tour-stage{position:relative;background:#07070c;}
+.tour-stage img{width:100%;display:block;}
+.tour-hot{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;background:#7C3AEDdd;border:2px solid #fff;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#fff;box-shadow:0 0 0 6px #7C3AED33;}
+.tour-tip{position:absolute;transform:translate(-50%,-150%);background:#fff;color:#111;font-size:12px;padding:7px 11px;border-radius:8px;max-width:230px;box-shadow:0 6px 24px rgba(0,0,0,.5);pointer-events:none;z-index:3;opacity:0;transition:opacity .15s;}
+.tour-hot:hover + .tour-tip,.tour-hot:focus + .tour-tip,.tour-hot.open + .tour-tip{opacity:1;}
+.tour-body{padding:15px 20px;}
+.tour-step-title{font-weight:700;font-size:13.5px;margin-bottom:4px;}
+.tour-step-desc{color:#9ca3af;font-size:12.5px;line-height:1.55;}
+.tour-nav{display:flex;align-items:center;gap:10px;padding:13px 20px;border-top:1px solid #1a1a28;}
+.tour-nav button{background:#1a1a28;border:1px solid #242436;color:#e8edf8;border-radius:8px;padding:7px 14px;font-size:12px;cursor:pointer;}
+.tour-nav button:disabled{opacity:.35;cursor:default;}
+.tour-dots{flex:1;display:flex;gap:5px;justify-content:center;}
+.tour-dot{width:7px;height:7px;border-radius:50%;background:#2a2a3e;cursor:pointer;}
+.tour-dot.on{background:#7C3AED;transform:scale(1.25);}
 .video-card{background:#111118;border:1px solid #1c1c2e;border-radius:14px;overflow:hidden;margin-bottom:16px;transition:border-color .2s;}
 .video-card:hover{border-color:#2d2d4e;}
 .video-thumb{width:100%;aspect-ratio:16/9;background:#0d0d1a;display:flex;align-items:center;justify-content:center;position:relative;cursor:pointer;overflow:hidden;}
@@ -119,6 +158,9 @@ let viewerName = '';
 let viewerEmail = '';
 let watchedVideos = new Set();
 let selectedRole = '';
+let ratings = {};          // { videoId: 'green' | 'yellow' | 'red' }
+let showSkipped = false;   // reveal the reds
+const SIGNAL_RANK = { green: 0, yellow: 1, undefined: 2, red: 3 };
 
 async function loadBoard() {
   try {
@@ -126,6 +168,7 @@ async function loadBoard() {
     const data = await res.json();
     if (!data.board) { renderError('Demo not found.'); return; }
     boardData = data;
+    ratings = data.ratings && typeof data.ratings === 'object' ? { ...data.ratings } : {};
 
     if (data.board.expires_at && new Date(data.board.expires_at) < new Date()) {
       renderExpired(data.board); return;
@@ -147,9 +190,11 @@ function renderWelcome(board, videos, recipient) {
   const count = videos.length;
   const secs = videos.reduce((t, v) => t + (Number(v.duration) || 0), 0);
   const mins = Math.max(1, Math.round(secs / 60));
-  const meta = count
-    ? `${count} video${count !== 1 ? 's' : ''} \u00b7 about ${mins} min total \u00b7 watch in any order`
-    : '';
+  const tourSteps = (boardData && boardData.tour && (boardData.tour.steps || []).length) || 0;
+  const bits = [];
+  if (count) bits.push(`${count} video${count !== 1 ? 's' : ''} \u00b7 about ${mins} min total`);
+  if (tourSteps) bits.push(`an interactive tour (${tourSteps} step${tourSteps !== 1 ? 's' : ''})`);
+  const meta = bits.length ? bits.join(' \u00b7 ') + ' \u00b7 take it in any order' : '';
   return `
     <div class="welcome">
       <div class="welcome-greet">${greet}</div>
@@ -157,6 +202,163 @@ function renderWelcome(board, videos, recipient) {
             : `<div class="welcome-msg">This walkthrough was put together for ${escHtml(board.prospect_org || 'your team')}. Watch the parts that matter to you \u2014 you can skip anything that doesn\u2019t.</div>`}
       ${meta ? `<div class="welcome-meta">${meta}</div>` : ''}
     </div>`;
+}
+
+function sortByPriority(videos) {
+  return [...videos].sort((a, b) => {
+    const ra = SIGNAL_RANK[ratings[a.id]] ?? 2;
+    const rb = SIGNAL_RANK[ratings[b.id]] ?? 2;
+    if (ra !== rb) return ra - rb;
+    return 0;
+  });
+}
+
+function renderTriage(videos) {
+  if (!videos.length) return '';
+  const picked = videos.filter(v => ratings[v.id]).length;
+  const greens = videos.filter(v => ratings[v.id] === 'green').length;
+  const reds = videos.filter(v => ratings[v.id] === 'red').length;
+  let status;
+  if (picked === 0) {
+    status = 'Takes about 10 seconds and saves you watching things that don\u2019t apply.';
+  } else if (picked < videos.length) {
+    status = `${picked} of ${videos.length} marked \u2014 the rest stay in the middle.`;
+  } else {
+    status = `Sorted: ${greens} first${reds ? `, ${reds} set aside` : ''}.`;
+  }
+  return `
+    <div class="triage">
+      <div class="triage-head">\u{1F6A6} What matters to you?</div>
+      <div class="triage-sub">Mark each one and the demo reorders itself \u2014 what you care about first, the rest out of your way.</div>
+      ${videos.map(v => {
+        const r = ratings[v.id];
+        return `
+        <div class="triage-row">
+          <div class="triage-name">${escHtml(v.title || 'Untitled video')}</div>
+          ${v.duration > 0 ? `<div class="triage-dur">${fmtDur(v.duration)}</div>` : ''}
+          <div class="tl">
+            <button class="g ${r === 'green' ? 'on' : ''}"  title="Show me this first"  onclick="setRating('${v.id}','green')">\u{1F7E2}</button>
+            <button class="y ${r === 'yellow' ? 'on' : ''}" title="Maybe \u2014 if there's time" onclick="setRating('${v.id}','yellow')">\u{1F7E1}</button>
+            <button class="r ${r === 'red' ? 'on' : ''}"    title="Not relevant to me"   onclick="setRating('${v.id}','red')">\u{1F534}</button>
+          </div>
+        </div>`;
+      }).join('')}
+      <div class="triage-done">
+        <div class="triage-status" id="triage-status">${status}</div>
+        ${picked ? `<button class="skipped-bar-btn" style="background:none;border:1px solid #242436;color:#9ca3af;border-radius:7px;padding:5px 11px;font-size:11px;cursor:pointer" onclick="clearRatings()">Reset</button>` : ''}
+      </div>
+    </div>`;
+}
+
+function renderVideoList(videos) {
+  if (!videos.length) {
+    // A tour on its own is a complete demo — don't cry about missing videos.
+    if (boardData && boardData.tour && (boardData.tour.steps || []).length) return '';
+    return `<div class="empty-videos">
+       <div style="font-size:30px;margin-bottom:10px">\u{1F3AC}</div>
+       <div style="font-size:14px;color:#e8edf8;font-weight:600;margin-bottom:4px">The videos aren\u2019t attached yet</div>
+       <div style="font-size:12px">Your rep is still putting this together. Try again shortly, or reply to their email.</div>
+     </div>`;
+  }
+  const ordered = sortByPriority(videos);
+  const reds = ordered.filter(v => ratings[v.id] === 'red');
+  const shown = showSkipped ? ordered : ordered.filter(v => ratings[v.id] !== 'red');
+  const bar = reds.length ? `
+    <div class="skipped-bar">
+      <span>${reds.length} video${reds.length !== 1 ? 's' : ''} set aside as not relevant</span>
+      <button onclick="toggleSkipped()">${showSkipped ? 'Hide them' : 'Show anyway'}</button>
+    </div>` : '';
+  return shown.map((v, i) => renderVideoCard(v, i, boardData && boardData.board)).join('') + bar;
+}
+
+// Re-render just the video list and the triage panel, keeping scroll position.
+function refreshPriority() {
+  if (!boardData) return;
+  const vids = boardData.videos || [];
+  const listEl = document.getElementById('videos-list');
+  const triageEl = document.querySelector('.triage');
+  if (listEl) listEl.innerHTML = renderVideoList(vids);
+  if (triageEl) triageEl.outerHTML = renderTriage(vids);
+  const checklist = document.getElementById('checklist-slot');
+  if (checklist) checklist.innerHTML = renderChecklist(boardData.board, sortByPriority(vids).filter(v => ratings[v.id] !== 'red'));
+  sortByPriority(vids).forEach((v, i) => attachVideoEvents(v, i, boardData.board, vids));
+}
+
+function setRating(videoId, signal) {
+  ratings[videoId] = ratings[videoId] === signal ? undefined : signal;
+  if (!ratings[videoId]) delete ratings[videoId];
+  refreshPriority();
+  saveRatings();
+}
+
+function clearRatings() {
+  ratings = {};
+  showSkipped = false;
+  refreshPriority();
+  saveRatings();
+}
+
+function toggleSkipped() {
+  showSkipped = !showSkipped;
+  refreshPriority();
+}
+
+let ratingSaveTimer = null;
+function saveRatings() {
+  clearTimeout(ratingSaveTimer);
+  ratingSaveTimer = setTimeout(() => {
+    fetch(`/api/share/${token}/ratings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ratings }),
+    }).catch(() => {});
+  }, 600);
+}
+
+let tourStep = 0;
+
+function renderTour(tour) {
+  if (!tour || !(tour.steps || []).length) return '';
+  const steps = tour.steps;
+  const i = Math.min(tourStep, steps.length - 1);
+  const st = steps[i];
+  const hotspots = Array.isArray(st.hotspots) ? st.hotspots : safeJSON(st.hotspots, []);
+  return `
+    <div class="tour-card" id="tour-card">
+      <div class="tour-head">
+        <span class="tour-badge">\u{1F5FA} INTERACTIVE TOUR</span>
+        <div style="font-weight:700;font-size:13.5px">${escHtml(tour.title || 'Product tour')}</div>
+        <div style="margin-left:auto;color:#6b7280;font-size:11px">Step ${i + 1} of ${steps.length}</div>
+      </div>
+      <div class="tour-stage">
+        ${st.image_url ? `<img src="${escHtml(st.image_url)}" alt=""/>` : ''}
+        ${hotspots.map((h, hi) => {
+          const x = Number(h.x) || 0, y = Number(h.y) || 0;
+          return `<div class="tour-hot" tabindex="0" onclick="this.classList.toggle('open')" style="left:${x}%;top:${y}%" title="${escHtml(h.tooltip || '')}">${hi + 1}</div>` +
+            (h.tooltip ? `<div class="tour-tip" style="left:${x}%;top:${y}%">${escHtml(h.tooltip)}</div>` : '');
+        }).join('')}
+      </div>
+      ${(st.title || st.description) ? `
+      <div class="tour-body">
+        ${st.title ? `<div class="tour-step-title">${escHtml(st.title)}</div>` : ''}
+        ${st.description ? `<div class="tour-step-desc">${escHtml(st.description)}</div>` : ''}
+      </div>` : ''}
+      <div class="tour-nav">
+        <button onclick="tourGo(${i - 1})" ${i === 0 ? 'disabled' : ''}>\u2190 Back</button>
+        <div class="tour-dots">
+          ${steps.map((_, di) => `<div class="tour-dot ${di === i ? 'on' : ''}" onclick="tourGo(${di})"></div>`).join('')}
+        </div>
+        <button onclick="tourGo(${i + 1})" ${i >= steps.length - 1 ? 'disabled' : ''}>Next \u2192</button>
+      </div>
+    </div>`;
+}
+
+function tourGo(i) {
+  const steps = (boardData && boardData.tour && boardData.tour.steps) || [];
+  if (i < 0 || i >= steps.length) return;
+  tourStep = i;
+  const el = document.getElementById('tour-card');
+  if (el) el.outerHTML = renderTour(boardData.tour);
 }
 
 function renderBoard({ board, videos, recipient }) {
@@ -186,17 +388,13 @@ function renderBoard({ board, videos, recipient }) {
       </div>
     </div>` : ''}
 
-    ${renderChecklist(board, videos)}
+    ${renderTriage(videos)}
 
-    <div id="videos-list">
-      ${videos.length
-        ? videos.map((v, i) => renderVideoCard(v, i, board)).join('')
-        : `<div class="empty-videos">
-             <div style="font-size:30px;margin-bottom:10px">\u{1F3AC}</div>
-             <div style="font-size:14px;color:#e8edf8;font-weight:600;margin-bottom:4px">The videos aren\u2019t attached yet</div>
-             <div style="font-size:12px">Your rep is still putting this together. Try again shortly, or reply to their email.</div>
-           </div>`}
-    </div>
+    <div id="checklist-slot">${renderChecklist(board, sortByPriority(videos).filter(v => ratings[v.id] !== 'red'))}</div>
+
+    <div id="videos-list">${renderVideoList(videos)}</div>
+
+    ${renderTour(boardData && boardData.tour)}
 
     ${renderPricingCTA(videos)}
     ${renderSharePanel(board, videos)}
@@ -205,7 +403,7 @@ function renderBoard({ board, videos, recipient }) {
     ${renderQA(board, recipient)}
   `;
 
-  videos.forEach((v, i) => attachVideoEvents(v, i, board, videos));
+  sortByPriority(videos).forEach((v, i) => attachVideoEvents(v, i, board, videos));
   loadMAP(board.id);
   loadQA(board.id);
 }
@@ -227,7 +425,7 @@ function renderChecklist(board, videos) {
 function renderVideoCard(v, i) {
   const chapters = safeJSON(v.chapters, []);
   return `
-    <div class="video-card" id="vcard-${v.id}">
+    <div class="video-card${ratings[v.id] === 'red' ? ' dimmed' : ''}" id="vcard-${v.id}">
       <div class="video-thumb" id="vthumb-${v.id}" onclick="playVideo('${v.id}')">
         ${v.thumbnail_url ? `<img src="${escHtml(v.thumbnail_url)}" alt=""/>` : ''}
         <div class="play-btn">▶</div>
@@ -237,7 +435,9 @@ function renderVideoCard(v, i) {
         <video id="vid-${v.id}" src="${escHtml(v.url)}" controls style="width:100%;display:block;" preload="metadata"></video>
       </div>
       <div class="video-info">
-        <div class="video-title">${escHtml(v.title)}${v.important ? '<span class="important-badge">⭐ Key</span>' : ''}</div>
+        <div class="video-title">${escHtml(v.title)}${v.important ? '<span class="important-badge">⭐ Key</span>' : ''}${
+        ratings[v.id] === 'green' ? '<span class="priority-tag g">YOUR PRIORITY</span>'
+        : ratings[v.id] === 'yellow' ? '<span class="priority-tag y">IF TIME</span>' : ''}</div>
         ${v.description ? `<div class="video-meta" style="margin-top:4px">${escHtml(v.description)}</div>` : ''}
         ${chapters.length > 0 ? `<div class="chapters">${chapters.map(ch=>`<div class="chapter-pill" onclick="seekVideo('${v.id}',${ch.time})">${escHtml(ch.label)}</div>`).join('')}</div>` : ''}
       </div>
