@@ -340,6 +340,7 @@ async function ensureBoardTables() {
   await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS first_view_notified TIMESTAMPTZ`.catch(() => {});
   await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS no_view_notified TIMESTAMPTZ`.catch(() => {});
   await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS booking_url TEXT`.catch(() => {});
+  await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS tour_id UUID`.catch(() => {});
   await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS prospect_logo_url TEXT`.catch(() => {});
   await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS intro_video_url TEXT`.catch(() => {});
   await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ`.catch(() => {});
@@ -359,19 +360,21 @@ async function ensureBoardTables() {
   await sql`ALTER TABLE board_videos ALTER COLUMN video_id TYPE TEXT USING video_id::text`.catch(() => {});
   await sql`CREATE UNIQUE INDEX IF NOT EXISTS board_videos_board_video_uniq
             ON board_videos (board_id, video_id)`.catch(() => {});
+  await sql`ALTER TABLE recipients ADD COLUMN IF NOT EXISTS ratings JSONB DEFAULT '{}'::jsonb`.catch(() => {});
   await sql`CREATE TABLE IF NOT EXISTS recipients (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     board_id UUID NOT NULL,
     name TEXT, email TEXT, role TEXT,
     created_at TIMESTAMPTZ DEFAULT NOW()
   )`.catch(() => {});
+  await sql`ALTER TABLE recipients ADD COLUMN IF NOT EXISTS ratings JSONB DEFAULT '{}'::jsonb`.catch(() => {});
   // Backfill any board left without a share token by an earlier version.
   await sql`UPDATE boards SET share_token = encode(gen_random_bytes(12),'hex')
             WHERE share_token IS NULL OR share_token = ''`.catch(() => {});
 }
 
 app.post('/api/boards', requireAuth, async (req, res) => {
-  const { title, prospectOrg, prospectColor, videoIds, demoPackage, recipientName, recipientEmail, recipientRole, personalizedIntro, resources, introVideoUrl, expiresAt, prospectLogoUrl } = req.body;
+  const { title, prospectOrg, prospectColor, videoIds, demoPackage, recipientName, recipientEmail, recipientRole, personalizedIntro, resources, introVideoUrl, expiresAt, prospectLogoUrl, tourId } = req.body;
   if (!title || !prospectOrg) return res.status(400).json({ error: 'title and prospectOrg required' });
 
   const [org] = await sql`SELECT * FROM organizations WHERE id = ${req.user.orgId}`;
@@ -386,8 +389,8 @@ app.post('/api/boards', requireAuth, async (req, res) => {
     // without it every share link becomes /share/null.
     const shareToken = crypto.randomBytes(12).toString('hex');
     const [board] = await sql`
-      INSERT INTO boards (id, org_id, created_by, title, demo_package, prospect_org, prospect_color, prospect_logo_url, resources, intro_video_url, expires_at, share_token, personalized_intro)
-      VALUES (${boardId}, ${req.user.orgId}, ${req.user.userId}, ${title}, ${demoPackage || ''}, ${prospectOrg}, ${prospectColor || '#6C63FF'}, ${prospectLogoUrl || null}, ${resourcesJson}::jsonb, ${introVideoUrl || null}, ${expiresAt || null}, ${shareToken}, ${personalizedIntro || null})
+      INSERT INTO boards (id, org_id, created_by, title, demo_package, prospect_org, prospect_color, prospect_logo_url, resources, intro_video_url, expires_at, share_token, personalized_intro, tour_id)
+      VALUES (${boardId}, ${req.user.orgId}, ${req.user.userId}, ${title}, ${demoPackage || ''}, ${prospectOrg}, ${prospectColor || '#6C63FF'}, ${prospectLogoUrl || null}, ${resourcesJson}::jsonb, ${introVideoUrl || null}, ${expiresAt || null}, ${shareToken}, ${personalizedIntro || null}, ${tourId || null})
       RETURNING *
     `;
     if (!board.share_token) board.share_token = shareToken;
@@ -483,7 +486,7 @@ app.get('/api/boards/:id', requireAuth, async (req, res) => {
     // yet, so these come back empty rather than undefined.
     res.json({
       board,
-      recipients: recipients.map(r => ({ ...r, ratings: {}, videoStats: [] })),
+      recipients: recipients.map(r => ({ ...r, ratings: r.ratings || {}, videoStats: [] })),
       videos,
       events: [],
       timeline: viewLog.map(v => ({
@@ -541,7 +544,7 @@ app.get('/api/debug/board-videos/:id', requireAuth, async (req, res) => {
 // ── EDIT an existing board ───────────────────────────────────────────────────
 app.patch('/api/boards/:id', requireAuth, async (req, res) => {
   const { title, prospectOrg, prospectColor, personalizedIntro, expiresAt,
-          videoIds, resources, introVideoUrl, prospectLogoUrl, bookingUrl } = req.body || {};
+          videoIds, resources, introVideoUrl, prospectLogoUrl, bookingUrl, tourId } = req.body || {};
   try {
     await ensureBoardTables();
     const [existing] = await sql`
@@ -563,6 +566,7 @@ app.patch('/api/boards/:id', requireAuth, async (req, res) => {
         intro_video_url    = ${pick(introVideoUrl, existing.intro_video_url)},
         prospect_logo_url  = ${pick(prospectLogoUrl, existing.prospect_logo_url)},
         booking_url        = ${pick(bookingUrl, existing.booking_url)},
+        tour_id            = ${tourId === undefined ? existing.tour_id : (tourId || null)},
         expires_at         = ${expiresAt === undefined ? existing.expires_at : (expiresAt || null)},
         resources          = ${resourcesJson}::jsonb
       WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}
@@ -802,7 +806,18 @@ app.get('/api/share/:token', async (req, res) => {
       SELECT * FROM recipients WHERE board_id = ${board.id} ORDER BY created_at ASC LIMIT 1
     `.catch(() => [null]);
 
-    res.json({ board, videos, recipient: recipient || {} });
+    // Include the attached tour so the prospect can step through it inline.
+    let tour = null;
+    if (board.tour_id) {
+      const [t] = await sql`SELECT id, title FROM tours WHERE id = ${board.tour_id}`.catch(() => [null]);
+      if (t) {
+        const steps = await sql`
+          SELECT id, image_url, title, description, hotspots FROM tour_steps
+          WHERE tour_id = ${t.id} ORDER BY sort_order ASC, created_at ASC`.catch(() => []);
+        tour = { ...t, steps };
+      }
+    }
+    res.json({ board, videos, tour, recipient: recipient || {}, ratings: (recipient && recipient.ratings) || {} });
   } catch (err) {
     console.error('share load error:', err);
     res.status(500).json({ error: 'Failed to load demo' });
@@ -1104,6 +1119,266 @@ app.post('/api/share/:token/watch', async (req, res) => {
     await sql`ALTER TABLE videos ADD COLUMN IF NOT EXISTS avg_watch_seconds INT DEFAULT 0`.catch(()=>{});
     await sql`UPDATE videos SET avg_watch_seconds = ${Math.round(seconds)} WHERE id = ${videoId}`.catch(()=>{});
   } catch (e) { console.error('watch track error', e); }
+});
+
+// ── TOURS ─────────────────────────────────────────────────────────────────────
+// The client has always called these routes; they were never implemented.
+async function ensureTourTables() {
+  await sql`CREATE TABLE IF NOT EXISTS tours (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    org_id UUID,
+    title TEXT,
+    created_by UUID,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+  )`.catch(() => {});
+  await sql`CREATE TABLE IF NOT EXISTS tour_steps (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tour_id UUID,
+    image_url TEXT,
+    title TEXT DEFAULT '',
+    description TEXT DEFAULT '',
+    hotspots JSONB DEFAULT '[]'::jsonb,
+    sort_order INT DEFAULT 0,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+  )`.catch(() => {});
+  await sql`ALTER TABLE tour_steps ADD COLUMN IF NOT EXISTS hotspots JSONB DEFAULT '[]'::jsonb`.catch(() => {});
+  await sql`ALTER TABLE tour_steps ADD COLUMN IF NOT EXISTS sort_order INT DEFAULT 0`.catch(() => {});
+  await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS tour_id UUID`.catch(() => {});
+}
+
+app.get('/api/tours', requireAuth, async (req, res) => {
+  try {
+    await ensureTourTables();
+    const tours = await sql`
+      SELECT t.*, (SELECT COUNT(*)::int FROM tour_steps s WHERE s.tour_id = t.id) AS step_count
+      FROM tours t WHERE t.org_id = ${req.user.orgId}
+      ORDER BY t.created_at DESC`;
+    res.json(tours);
+  } catch (err) {
+    console.error('GET /api/tours error:', err);
+    res.status(500).json({ error: 'Failed to load tours: ' + (err.message || String(err)) });
+  }
+});
+
+app.post('/api/tours', requireAuth, async (req, res) => {
+  const { title } = req.body || {};
+  if (!title) return res.status(400).json({ error: 'title required' });
+  try {
+    await ensureTourTables();
+    const [tour] = await sql`
+      INSERT INTO tours (org_id, title, created_by) VALUES (${req.user.orgId}, ${title}, ${req.user.userId})
+      RETURNING *`;
+    res.json({ ...tour, step_count: 0, steps: [] });
+  } catch (err) {
+    console.error('POST /api/tours error:', err);
+    res.status(500).json({ error: 'Failed to create tour: ' + (err.message || String(err)) });
+  }
+});
+
+app.get('/api/tours/:id', requireAuth, async (req, res) => {
+  try {
+    await ensureTourTables();
+    const [tour] = await sql`SELECT * FROM tours WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
+    if (!tour) return res.status(404).json({ error: 'Tour not found' });
+    const steps = await sql`
+      SELECT * FROM tour_steps WHERE tour_id = ${tour.id}
+      ORDER BY sort_order ASC, created_at ASC`.catch(() => []);
+    res.json({ ...tour, steps, step_count: steps.length });
+  } catch (err) {
+    console.error('GET /api/tours/:id error:', err);
+    res.status(500).json({ error: 'Failed to load tour: ' + (err.message || String(err)) });
+  }
+});
+
+app.delete('/api/tours/:id', requireAuth, async (req, res) => {
+  try {
+    await ensureTourTables();
+    await sql`DELETE FROM tour_steps WHERE tour_id = ${req.params.id}`.catch(() => {});
+    await sql`DELETE FROM tours WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
+    await sql`UPDATE boards SET tour_id = NULL WHERE tour_id = ${req.params.id}`.catch(() => {});
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('DELETE /api/tours/:id error:', err);
+    res.status(500).json({ error: 'Failed to delete tour' });
+  }
+});
+
+// Cloudinary signature for tour screenshots (images, not video).
+app.post('/api/tours/sign-image', requireAuth, (req, res) => {
+  const timestamp = Math.round(Date.now() / 1000);
+  const folder = `demoflow/${req.user.orgId}/tours`;
+  const toSign = `folder=${folder}&timestamp=${timestamp}${process.env.CLOUDINARY_API_SECRET}`;
+  const signature = crypto.createHash('sha256').update(toSign).digest('hex');
+  res.json({
+    signature, timestamp, folder,
+    apiKey: process.env.CLOUDINARY_API_KEY,
+    cloudName: process.env.CLOUDINARY_CLOUD_NAME,
+  });
+});
+
+app.post('/api/tours/:id/steps', requireAuth, async (req, res) => {
+  const { imageUrl, title, description, hotspots } = req.body || {};
+  if (!imageUrl) return res.status(400).json({ error: 'imageUrl required' });
+  try {
+    await ensureTourTables();
+    const [tour] = await sql`SELECT id FROM tours WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
+    if (!tour) return res.status(404).json({ error: 'Tour not found' });
+    const [{ next }] = await sql`
+      SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM tour_steps WHERE tour_id = ${tour.id}`;
+    const [step] = await sql`
+      INSERT INTO tour_steps (tour_id, image_url, title, description, hotspots, sort_order)
+      VALUES (${tour.id}, ${imageUrl}, ${title || ''}, ${description || ''},
+              ${JSON.stringify(hotspots || [])}::jsonb, ${next})
+      RETURNING *`;
+    res.json(step);
+  } catch (err) {
+    console.error('POST tour step error:', err);
+    res.status(500).json({ error: 'Failed to add step: ' + (err.message || String(err)) });
+  }
+});
+
+app.patch('/api/tours/:id/steps/:stepId', requireAuth, async (req, res) => {
+  const { title, description, hotspots } = req.body || {};
+  try {
+    await ensureTourTables();
+    const [existing] = await sql`SELECT * FROM tour_steps WHERE id = ${req.params.stepId} AND tour_id = ${req.params.id}`;
+    if (!existing) return res.status(404).json({ error: 'Step not found' });
+    const [step] = await sql`
+      UPDATE tour_steps SET
+        title       = ${title === undefined ? existing.title : title},
+        description = ${description === undefined ? existing.description : description},
+        hotspots    = ${JSON.stringify(hotspots === undefined ? (existing.hotspots || []) : (hotspots || []))}::jsonb
+      WHERE id = ${req.params.stepId} AND tour_id = ${req.params.id}
+      RETURNING *`;
+    res.json(step);
+  } catch (err) {
+    console.error('PATCH tour step error:', err);
+    res.status(500).json({ error: 'Failed to update step: ' + (err.message || String(err)) });
+  }
+});
+
+app.delete('/api/tours/:id/steps/:stepId', requireAuth, async (req, res) => {
+  try {
+    await sql`DELETE FROM tour_steps WHERE id = ${req.params.stepId} AND tour_id = ${req.params.id}`;
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('DELETE tour step error:', err);
+    res.status(500).json({ error: 'Failed to delete step' });
+  }
+});
+
+// Writes a caption for a screenshot. Uses Anthropic when a key is present.
+app.post('/api/tours/:id/steps/:stepId/ai-describe', requireAuth, async (req, res) => {
+  try {
+    await ensureTourTables();
+    const [step] = await sql`SELECT * FROM tour_steps WHERE id = ${req.params.stepId} AND tour_id = ${req.params.id}`;
+    if (!step) return res.status(404).json({ error: 'Step not found' });
+    const [tour] = await sql`SELECT title FROM tours WHERE id = ${req.params.id}`;
+
+    let title = step.title || 'This step';
+    let description = step.description;
+    if (process.env.ANTHROPIC_API_KEY && step.image_url) {
+      try {
+        const r = await fetch('https://api.anthropic.com/v1/messages', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-api-key': process.env.ANTHROPIC_API_KEY,
+            'anthropic-version': '2023-06-01',
+          },
+          body: JSON.stringify({
+            model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-4-5',
+            max_tokens: 300,
+            messages: [{
+              role: 'user',
+              content: [
+                { type: 'image', source: { type: 'url', url: step.image_url } },
+                { type: 'text', text: `This is one screen in a product tour called "${(tour && tour.title) || 'Product tour'}". Write a short step title (under 6 words) and one sentence describing what the user does on this screen. Return JSON only: {"title":"...","description":"..."} — no other text, and claim nothing you cannot see in the image.` },
+              ],
+            }],
+          }),
+        });
+        if (r.ok) {
+          const d = await r.json();
+          const text = (d.content || []).map(b => b.text || '').join('').trim();
+          const m = text.match(/\{[\s\S]*\}/);
+          if (m) {
+            const parsed = JSON.parse(m[0]);
+            if (parsed.title) title = parsed.title;
+            if (parsed.description) description = parsed.description;
+          }
+        } else {
+          console.error('ai-describe Anthropic error', r.status);
+        }
+      } catch (e) { console.error('ai-describe failed:', e.message); }
+    }
+    if (!description) {
+      return res.status(400).json({ error: 'Set ANTHROPIC_API_KEY on the server to auto-describe steps.' });
+    }
+    const [updated] = await sql`
+      UPDATE tour_steps SET title = ${title}, description = ${description}
+      WHERE id = ${req.params.stepId} RETURNING *`;
+    res.json(updated);
+  } catch (err) {
+    console.error('ai-describe error:', err);
+    res.status(500).json({ error: 'Failed to describe step: ' + (err.message || String(err)) });
+  }
+});
+
+app.get('/api/tours/:id/embed', requireAuth, async (req, res) => {
+  const base = process.env.APP_URL || 'https://demoflow.onrender.com';
+  res.json({
+    snippet: `<iframe src="${base}/embed/tour/${req.params.id}" width="100%" height="620" style="border:0;border-radius:12px" loading="lazy"></iframe>`,
+    url: `${base}/embed/tour/${req.params.id}`,
+  });
+});
+
+// Public read for the prospect-facing share page.
+app.get('/api/public/tours/:id', async (req, res) => {
+  try {
+    await ensureTourTables();
+    const [tour] = await sql`SELECT id, title FROM tours WHERE id = ${req.params.id}`;
+    if (!tour) return res.status(404).json({ error: 'Tour not found' });
+    const steps = await sql`
+      SELECT id, image_url, title, description, hotspots FROM tour_steps
+      WHERE tour_id = ${tour.id} ORDER BY sort_order ASC, created_at ASC`.catch(() => []);
+    res.json({ ...tour, steps });
+  } catch (err) {
+    console.error('public tour error:', err);
+    res.status(500).json({ error: 'Failed to load tour' });
+  }
+});
+
+// ── TRAFFIC LIGHTS: prospect marks each video green / yellow / red ───────────
+app.post('/api/share/:token/ratings', async (req, res) => {
+  try {
+    const { ratings } = req.body || {};
+    if (!ratings || typeof ratings !== 'object') {
+      return res.status(400).json({ error: 'ratings object required' });
+    }
+    // Only keep the three valid signals.
+    const clean = {};
+    for (const [videoId, signal] of Object.entries(ratings)) {
+      if (['green', 'yellow', 'red'].includes(signal)) clean[String(videoId)] = signal;
+    }
+    await ensureBoardTables().catch(() => {});
+    const [board] = await sql`SELECT id FROM boards WHERE share_token = ${req.params.token}`;
+    if (!board) return res.status(404).json({ error: 'Demo not found' });
+
+    const [recipient] = await sql`
+      SELECT id FROM recipients WHERE board_id = ${board.id} ORDER BY created_at ASC LIMIT 1`;
+    if (recipient) {
+      await sql`UPDATE recipients SET ratings = ${JSON.stringify(clean)}::jsonb WHERE id = ${recipient.id}`;
+    } else {
+      // Forwarded viewer with no recipient row — keep their picks against the board.
+      await sql`INSERT INTO recipients (board_id, name, email, role, ratings)
+                VALUES (${board.id}, 'Viewer', '', '', ${JSON.stringify(clean)}::jsonb)`.catch(() => {});
+    }
+    res.json({ ok: true, saved: Object.keys(clean).length });
+  } catch (err) {
+    console.error('ratings save error:', err);
+    res.status(500).json({ error: 'Failed to save ratings: ' + (err.message || String(err)) });
+  }
 });
 
 // ── FORWARD (internal sharing) ──
