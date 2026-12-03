@@ -51,7 +51,7 @@ app.get('/tour', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'demoflow-tour.html'));
 });
 
-// ========== MARKETING HOMEPAGE (this is the important change) ==========
+// ========== MARKETING HOMEPAGE ==========
 app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'home', 'index.html'));
 });
@@ -272,6 +272,136 @@ app.post('/api/boards', requireAuth, async (req, res) => {
   }
 });
 
+// ── RESEND follow-up email to prospect ───────────────────────────────────────
+app.post('/api/boards/:id/resend', requireAuth, async (req, res) => {
+  try {
+    const [board] = await sql`
+      SELECT b.*, u.full_name as rep_name
+      FROM boards b
+      JOIN users u ON u.id = b.created_by
+      WHERE b.id = ${req.params.id} AND b.org_id = ${req.user.orgId}
+    `;
+    if (!board) return res.status(404).json({ error: 'Board not found' });
+
+    const [recipient] = await sql`
+      SELECT * FROM recipients WHERE board_id = ${board.id} ORDER BY created_at ASC LIMIT 1
+    `.catch(() => [null]);
+
+    if (!recipient?.email) return res.status(400).json({ error: 'No recipient email on file' });
+
+    const shareUrl = `${process.env.APP_URL || 'https://demoflow.onrender.com'}/share/${board.share_token}`;
+
+    await sendEmail({
+      to: recipient.email,
+      subject: `Quick follow-up: your demo from ${board.rep_name || 'your rep'}`,
+      html: `<div style="font-family:sans-serif;padding:32px 24px;background:#0a0a12;color:#f0f0ff;max-width:520px;margin:0 auto;border-radius:16px">
+        <h2 style="margin:0 0 12px;font-size:18px">Just checking in 👋</h2>
+        <p style="color:#9ca3af;font-size:14px;margin:0 0 24px">
+          Wanted to make sure you had a chance to look at the demo I sent over. It's still live whenever you're ready.
+        </p>
+        <a href="${shareUrl}" style="display:block;background:#7C3AED;color:#fff;text-decoration:none;text-align:center;padding:14px 20px;border-radius:10px;font-weight:700;font-size:14px;margin-bottom:24px">
+          View Your Demo →
+        </a>
+        <p style="color:#4b5563;font-size:12px;margin:0">Questions? Just reply to this email — happy to help.</p>
+      </div>`
+    });
+
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('resend error:', err);
+    res.status(500).json({ error: 'Failed to send email' });
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// ROOMS (stub — prevents 404 crashing the dashboard)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+app.get('/api/rooms', requireAuth, async (req, res) => {
+  try {
+    const rooms = await sql`
+      SELECT * FROM rooms WHERE org_id = ${req.user.orgId} ORDER BY created_at DESC
+    `.catch(() => []);
+    res.json(rooms);
+  } catch (err) {
+    res.json([]);
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// VIDEOS
+// ═══════════════════════════════════════════════════════════════════════════════
+
+app.get('/api/videos', requireAuth, async (req, res) => {
+  try {
+    const videos = await sql`
+      SELECT * FROM videos WHERE org_id = ${req.user.orgId} ORDER BY created_at DESC
+    `;
+    res.json(videos);
+  } catch (err) {
+    console.error('GET /api/videos error:', err);
+    res.status(500).json({ error: 'Failed to load videos' });
+  }
+});
+
+// Generate Cloudinary upload signature
+app.post('/api/videos/sign', requireAuth, (req, res) => {
+  const timestamp = Math.round(Date.now() / 1000);
+  const folder = `demoflow/${req.user.orgId}`;
+  const toSign = `folder=${folder}&timestamp=${timestamp}${process.env.CLOUDINARY_API_SECRET}`;
+  const signature = crypto.createHash('sha256').update(toSign).digest('hex');
+  res.json({
+    signature,
+    timestamp,
+    folder,
+    apiKey: process.env.CLOUDINARY_API_KEY,
+    cloudName: process.env.CLOUDINARY_CLOUD_NAME,
+  });
+});
+
+// Save video metadata after Cloudinary upload
+app.post('/api/videos', requireAuth, async (req, res) => {
+  const { title, cloudinaryId, url, thumbnailUrl, duration, size } = req.body;
+  if (!title || !url) return res.status(400).json({ error: 'title and url required' });
+  try {
+    const [video] = await sql`
+      INSERT INTO videos (org_id, title, cloudinary_id, url, thumbnail_url, duration, size, created_by, created_at)
+      VALUES (${req.user.orgId}, ${title}, ${cloudinaryId || null}, ${url}, ${thumbnailUrl || null},
+              ${duration || 0}, ${size || 0}, ${req.user.userId}, NOW())
+      RETURNING *
+    `;
+    res.json(video);
+  } catch (err) {
+    console.error('POST /api/videos error:', err);
+    res.status(500).json({ error: 'Failed to save video' });
+  }
+});
+
+// Update video tag/folder
+app.patch('/api/videos/:id/tag', requireAuth, async (req, res) => {
+  const { tag } = req.body;
+  try {
+    const [video] = await sql`
+      UPDATE videos SET tag = ${tag}
+      WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}
+      RETURNING *
+    `;
+    res.json(video || { ok: true });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to update tag' });
+  }
+});
+
+// Delete video
+app.delete('/api/videos/:id', requireAuth, async (req, res) => {
+  try {
+    await sql`DELETE FROM videos WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to delete video' });
+  }
+});
+
 // ═══════════════════════════════════════════════════════════════════════════════
 // SHARE — public board viewer
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -317,7 +447,7 @@ app.post('/api/share/:token/view', async (req, res) => {
     `;
     if (!board) return;
 
-    // Increment view count in board_events if it exists, else update board_summary
+    // Increment view count
     await sql`
       INSERT INTO board_events (board_id, event_type, created_at)
       VALUES (${board.id}, 'view', NOW())
@@ -348,7 +478,7 @@ app.post('/api/share/:token/view', async (req, res) => {
     const dashUrl = `${process.env.APP_URL || 'https://demoflow.onrender.com'}/app`;
 
     await sendEmail({
-      to: process.env.NOTIFY_EMAIL || board.rep_email,
+      to: board.rep_email, // always notify the rep who created the board
       subject: `🎉 ${viewerName} just opened their demo${company ? ' — ' + company : ''}`,
       html: `<div style="font-family:sans-serif;padding:32px 24px;background:#0a0a12;color:#f0f0ff;max-width:520px;margin:0 auto;border-radius:16px">
         <div style="font-size:36px;text-align:center;margin-bottom:16px">🎉</div>
@@ -398,7 +528,6 @@ app.post('/api/tour-leads', async (req, res) => {
   const { name, email, company, source } = req.body;
   if (!email) return res.status(400).json({ error: 'email required' });
   try {
-    // Ensure table exists
     await sql`
       CREATE TABLE IF NOT EXISTS tour_leads (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -409,20 +538,16 @@ app.post('/api/tour-leads', async (req, res) => {
       )
     `;
 
-    // Save lead
     await sql`
       INSERT INTO tour_leads (name, email, company, source)
       VALUES (${name||''}, ${email.toLowerCase()}, ${company||''}, ${source||'tour_gate'})
       ON CONFLICT DO NOTHING
     `;
 
-    // Auto-create a DemoBoard for this prospect
-    // Use the first org (the account owner's org) as the sender
     const boardId = uuidv4();
     const prospectOrg = company || (email.split('@')[1] || 'your company');
     const boardTitle = `${name || email} — ${prospectOrg}`;
 
-    // Find the owner org to attach the board to
     const [ownerOrg] = await sql`SELECT o.id as org_id, u.id as user_id, u.email as rep_email, u.full_name as rep_name
       FROM organizations o
       JOIN memberships m ON m.org_id = o.id
@@ -447,19 +572,16 @@ app.post('/api/tour-leads', async (req, res) => {
 
       shareUrl = `${process.env.APP_URL || 'https://demoflow.onrender.com'}/share/${board.share_token}`;
 
-      // Update lead with board_id
       await sql`UPDATE tour_leads SET board_id = ${boardId} WHERE email = ${email.toLowerCase()}`.catch(()=>{});
 
-      // Email the prospect their board
       sendEmail({
         to: email,
         subject: `Your DemoFlow experience is ready`,
         html: boardEmailHtml({ recipientName: name || 'there', prospectOrg, shareUrl }),
       }).catch(err => console.error('Prospect email error:', err));
 
-      // Notify team
       sendEmail({
-        to: process.env.NOTIFY_EMAIL || ownerOrg.rep_email,
+        to: ownerOrg.rep_email,
         subject: `🎬 New tour lead + board created: ${name||email}${company?' ('+company+')':''}`,
         html: `<div style="font-family:sans-serif;padding:24px;background:#0a0a12;color:#f0f0ff;border-radius:12px;max-width:500px">
           <h2 style="margin:0 0 16px">New Tour Lead 🎬</h2>
@@ -475,7 +597,7 @@ app.post('/api/tour-leads', async (req, res) => {
     res.json({ ok: true, shareUrl });
   } catch (err) {
     console.error('tour-leads error:', err);
-    res.json({ ok: true }); // Don't block the user
+    res.json({ ok: true });
   }
 });
 
@@ -494,9 +616,8 @@ app.get('/api/tour-leads', requireAuth, async (req, res) => {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 async function checkUnviewedBoards() {
-  if (!process.env.RESEND_API_KEY) return; // email not configured, skip
+  if (!process.env.RESEND_API_KEY) return;
   try {
-    // Find boards sent 48h ago with a recipient email but zero views
     const unviewed = await sql`
       SELECT b.id, b.title, b.prospect_org, b.share_token, b.created_at,
              r.name as rec_name, r.email as rec_email,
@@ -530,7 +651,6 @@ async function checkUnviewedBoards() {
         </div>`
       }).catch(err => console.error('no-view email error:', err));
 
-      // Mark notified so we don't spam
       await sql`UPDATE boards SET no_view_notified = NOW() WHERE id = ${board.id}`.catch(()=>{});
     }
 
