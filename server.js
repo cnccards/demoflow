@@ -1237,6 +1237,75 @@ app.post('/api/share/:token/watch', async (req, res) => {
   }
 });
 
+// ── EMAIL DIAGNOSTICS ─────────────────────────────────────────────────────────
+// Email failures are almost always configuration, which the server can see and
+// the developer cannot. These two routes answer "is it set up?" definitively.
+app.get('/api/debug/email', requireAuth, async (req, res) => {
+  const key = process.env.RESEND_API_KEY || '';
+  const from = process.env.FROM_EMAIL || '';
+  const out = {
+    resendKeySet: !!key,
+    resendKeyLooksValid: /^re_[A-Za-z0-9_-]{10,}$/.test(key),
+    resendKeyPreview: key ? key.slice(0, 6) + '…' + key.slice(-4) : null,
+    fromEmailSet: !!from,
+    fromEmail: from || 'onboarding@resend.dev (fallback)',
+    fromDomain: from.includes('@') ? from.split('@')[1] : 'resend.dev',
+    usingFallbackSender: !from,
+    appUrl: process.env.APP_URL || 'https://demoflow.onrender.com (fallback)',
+    appUrlSet: !!process.env.APP_URL,
+  };
+
+  // Ask Resend which domains are actually verified on this account.
+  if (key) {
+    try {
+      const r = await fetch('https://api.resend.com/domains', {
+        headers: { Authorization: `Bearer ${key}` },
+      });
+      if (r.ok) {
+        const d = await r.json();
+        out.verifiedDomains = (d.data || []).map(x => ({ name: x.name, status: x.status }));
+        if (from.includes('@')) {
+          const dom = from.split('@')[1];
+          const match = (d.data || []).find(x => x.name === dom);
+          out.fromDomainVerified = match ? match.status === 'verified' : false;
+        }
+      } else {
+        out.resendApiError = `Resend rejected the key (${r.status}). It may be revoked or wrong.`;
+      }
+    } catch (e) {
+      out.resendApiError = 'Could not reach Resend: ' + (e.message || String(e));
+    }
+  }
+
+  // Plain-language verdict.
+  const problems = [];
+  if (!out.resendKeySet) problems.push('RESEND_API_KEY is not set — no email can be sent.');
+  else if (!out.resendKeyLooksValid) problems.push('RESEND_API_KEY is set but does not look like a Resend key (they start with re_).');
+  if (out.resendApiError) problems.push(out.resendApiError);
+  if (out.fromDomainVerified === false) {
+    problems.push(`FROM_EMAIL uses @${out.fromDomain}, which is not verified in Resend. Resend will reject every send.`);
+  }
+  if (!out.appUrlSet) problems.push('APP_URL is not set — links fall back to demoflow.onrender.com.');
+  out.ok = problems.length === 0;
+  out.problems = problems;
+  res.json(out);
+});
+
+app.post('/api/debug/email/test', requireAuth, async (req, res) => {
+  const to = (req.body && req.body.to) || req.user.email;
+  if (!to) return res.status(400).json({ error: 'No address to send to' });
+  const result = await sendEmail({
+    to,
+    subject: 'DemoFlow test email',
+    html: `<div style="font-family:system-ui;max-width:520px;margin:0 auto;padding:24px">
+      <h2 style="color:#6C63FF;margin:0 0 12px">Email is working</h2>
+      <p style="color:#374151;line-height:1.6">If you are reading this, DemoFlow can send mail. Board and forward emails will go out normally.</p>
+      <p style="color:#9ca3af;font-size:12px">Sent ${new Date().toISOString()}</p>
+    </div>`,
+  });
+  res.json({ to, ...result });
+});
+
 // ── CONSENSUS MAP ─────────────────────────────────────────────────────────────
 // Every stakeholder's traffic lights for one board, side by side, so the rep can
 // see where the buying committee agrees, splits, or hasn't shown up at all.
@@ -1760,6 +1829,42 @@ async function boardWatchByViewer(boardId) {
     FROM watch_events WHERE board_id = ${String(boardId)}
     GROUP BY viewer_id, video_id`.catch(() => []);
 }
+
+// ── IDENTIFY: who is watching (the welcome step) ──────────────────────────────
+app.post('/api/share/:token/identify', async (req, res) => {
+  try {
+    const { viewerKey, fwd, name, email, role, claimViewerId } = req.body || {};
+    if (!viewerKey) return res.status(400).json({ error: 'viewerKey required' });
+    const [board] = await sql`SELECT id FROM boards WHERE share_token = ${req.params.token}`;
+    if (!board) return res.status(404).json({ error: 'Demo not found' });
+    await ensureViewerTables();
+
+    // "That's me" — claim an existing person on this board rather than duplicating them.
+    if (claimViewerId) {
+      const [existing] = await sql`
+        SELECT * FROM board_viewers WHERE id = ${claimViewerId} AND board_id = ${String(board.id)}`.catch(() => []);
+      if (existing) {
+        await sql`UPDATE board_viewers SET viewer_key = ${viewerKey}, last_seen = NOW()
+                  WHERE id = ${existing.id}`.catch(() => {});
+        return res.json({ ok: true, viewer: { ...existing, viewer_key: viewerKey } });
+      }
+    }
+
+    const viewer = await resolveViewer(board.id, { viewerKey, fwd, name, email, role });
+    if (viewer && (name || email || role)) {
+      await sql`UPDATE board_viewers SET
+        name  = COALESCE(${name || null}, name),
+        email = COALESCE(${email || null}, email),
+        role  = COALESCE(${role || null}, role),
+        last_seen = NOW()
+        WHERE id = ${viewer.id}`.catch(() => {});
+    }
+    res.json({ ok: true, viewer });
+  } catch (err) {
+    console.error('identify error:', err);
+    res.status(500).json({ error: 'Failed to record viewer: ' + (err.message || String(err)) });
+  }
+});
 
 // ── TRAFFIC LIGHTS: prospect marks each video green / yellow / red ───────────
 app.post('/api/share/:token/ratings', async (req, res) => {
