@@ -2273,6 +2273,173 @@ function LeadershipPanel({toast}){
   );
 }
 
+// ── YOUR PROFILE: the face on every demo you send ──
+function ProfilePanel({toast,onSaved}){
+  const say=toast||(m=>alert(m));
+  const[p,setP]=useState(null);const[err,setErr]=useState('');
+  const[f,setF]=useState({fullName:'',jobTitle:'',phone:'',calendarUrl:'',bio:'',avatarUrl:''});
+  const[saving,setSaving]=useState(false);const[uploading,setUploading]=useState(false);
+  const fileRef=useRef(null);
+
+  const load=()=>api('/me/profile').then(r=>{
+    if(r&&r.error)return setErr(r.error);
+    setP(r);
+    setF({fullName:r.full_name||'',jobTitle:r.job_title||'',phone:r.phone||'',
+      calendarUrl:r.calendar_url||'',bio:r.bio||'',avatarUrl:r.avatar_url||''});
+  }).catch(e=>setErr(e.message));
+  useEffect(()=>{load();},[]);
+
+  const pickPhoto=async(e)=>{
+    const file=e.target.files&&e.target.files[0];
+    if(!file)return;
+    if(!/^image\//.test(file.type))return say('⚠️ That needs to be an image');
+    if(file.size>5*1024*1024)return say('⚠️ Keep the photo under 5MB');
+    setUploading(true);
+    try{
+      const sig=await api('/videos/sign',{method:'POST',body:JSON.stringify({resourceType:'image'})});
+      if(!sig||!sig.cloudName)throw new Error('Image uploads are not configured on the server');
+      const fd=new FormData();
+      fd.append('file',file);fd.append('timestamp',sig.timestamp);fd.append('api_key',sig.apiKey);
+      fd.append('signature',sig.signature);fd.append('folder',sig.folder);
+      const r=await fetch(`https://api.cloudinary.com/v1_1/${sig.cloudName}/image/upload`,{method:'POST',body:fd});
+      const d=await r.json();
+      if(!d.secure_url)throw new Error(d.error&&d.error.message?d.error.message:'Upload failed');
+      setF(s=>({...s,avatarUrl:d.secure_url}));
+      await api('/me/profile',{method:'PATCH',body:JSON.stringify({avatarUrl:d.secure_url})});
+      say('✅ Photo updated');load();if(onSaved)onSaved({avatar_url:d.secure_url});
+    }catch(ex){say('⚠️ '+(ex.message||'Could not upload the photo'));}
+    setUploading(false);
+    if(fileRef.current)fileRef.current.value='';
+  };
+
+  const removePhoto=async()=>{
+    if(!confirm('Remove your photo? Demos will show your initials instead.'))return;
+    try{await api('/me/profile/avatar',{method:'DELETE'});
+      setF(s=>({...s,avatarUrl:''}));load();if(onSaved)onSaved({avatar_url:null});}
+    catch(e){say('⚠️ '+e.message);}
+  };
+
+  const save=async()=>{
+    setSaving(true);
+    try{const r=await api('/me/profile',{method:'PATCH',body:JSON.stringify(f)});
+      if(r&&r.error)say('⚠️ '+r.error);else{say('✅ Profile saved');load();if(onSaved)onSaved(r);}}
+    catch(e){say('⚠️ '+e.message);}
+    setSaving(false);
+  };
+
+  if(err)return<div style={{color:C.muted,fontSize:12,padding:20}}>{err}</div>;
+  if(!p)return<div style={{color:C.muted,fontSize:12,padding:20}}>Loading…</div>;
+
+  const initials=(f.fullName||p.email||'?').trim().split(/\s+/)
+    .map(x=>x[0]).slice(0,2).join('').toUpperCase()||'?';
+  const iCss={width:'100%',background:C.bg,border:`1px solid ${C.border}`,borderRadius:7,padding:'9px 12px',color:C.text,fontSize:12.5,outline:'none'};
+  const Lbl=({children,hint})=>(
+    <div style={{marginBottom:5}}>
+      <span style={{fontSize:9.5,color:C.muted,textTransform:'uppercase',letterSpacing:'.06em'}}>{children}</span>
+      {hint?<span style={{fontSize:10,color:C.muted,marginLeft:7,textTransform:'none',letterSpacing:0}}>{hint}</span>:null}
+    </div>);
+
+  return(
+    <div style={{maxWidth:900}}>
+      <div style={{fontSize:12,color:C.muted,lineHeight:1.65,marginBottom:18,maxWidth:580}}>
+        This is what buyers see. A name and a face on the page beats "your rep" — they are far likelier
+        to watch it, and far likelier to pass it on to a colleague.
+      </div>
+
+      <div style={{display:'flex',gap:22,flexWrap:'wrap',alignItems:'flex-start'}}>
+        <div style={{flex:'1 1 380px',minWidth:300}}>
+          <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:18,marginBottom:12}}>
+            <div style={{display:'flex',gap:16,alignItems:'center',marginBottom:18}}>
+              {f.avatarUrl
+                ? <img src={f.avatarUrl} alt="" style={{width:72,height:72,borderRadius:'50%',objectFit:'cover',border:`2px solid ${C.border}`,flexShrink:0}}/>
+                : <div style={{width:72,height:72,borderRadius:'50%',flexShrink:0,display:'flex',alignItems:'center',
+                    justifyContent:'center',fontSize:25,fontWeight:700,color:'#fff',
+                    background:`linear-gradient(135deg,${C.accent},#7C3AED)`}}>{initials}</div>}
+              <div style={{flex:1,minWidth:0}}>
+                <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+                  <Btn color={C.accent} onClick={()=>fileRef.current&&fileRef.current.click()} disabled={uploading}
+                    style={{fontSize:11,padding:'7px 13px'}}>
+                    {uploading?'Uploading…':(f.avatarUrl?'Change photo':'Add a photo')}</Btn>
+                  {f.avatarUrl&&<Btn variant="ghost" onClick={removePhoto} style={{fontSize:11,padding:'7px 11px'}}>Remove</Btn>}
+                </div>
+                <div style={{fontSize:10.5,color:C.muted,marginTop:7,lineHeight:1.5}}>
+                  A square headshot works best. Under 5MB.
+                </div>
+                <input ref={fileRef} type="file" accept="image/*" onChange={pickPhoto} style={{display:'none'}}/>
+              </div>
+            </div>
+
+            <div style={{marginBottom:12}}>
+              <Lbl>Name</Lbl>
+              <input value={f.fullName} onChange={e=>setF(s=>({...s,fullName:e.target.value}))}
+                placeholder="How you want to be introduced" style={iCss}/>
+            </div>
+            <div style={{display:'flex',gap:11,flexWrap:'wrap',marginBottom:12}}>
+              <div style={{flex:'1 1 180px'}}>
+                <Lbl>Job title</Lbl>
+                <input value={f.jobTitle} onChange={e=>setF(s=>({...s,jobTitle:e.target.value}))}
+                  placeholder="e.g. Account Executive" style={iCss}/>
+              </div>
+              <div style={{flex:'1 1 150px'}}>
+                <Lbl>Phone <span style={{opacity:.7}}>optional</span></Lbl>
+                <input value={f.phone} onChange={e=>setF(s=>({...s,phone:e.target.value}))} style={iCss}/>
+              </div>
+            </div>
+            <div style={{marginBottom:12}}>
+              <Lbl hint="shown as a “Book time” button">Calendar link</Lbl>
+              <input value={f.calendarUrl} onChange={e=>setF(s=>({...s,calendarUrl:e.target.value}))}
+                placeholder="https://cal.com/you" style={iCss}/>
+            </div>
+            <div>
+              <Lbl hint="one line, in your own voice">Your line</Lbl>
+              <textarea value={f.bio} onChange={e=>setF(s=>({...s,bio:e.target.value}))} rows={2}
+                placeholder="Put this together for you — any question at all, just ask."
+                style={{...iCss,resize:'vertical',fontFamily:'inherit',lineHeight:1.55}}/>
+            </div>
+            <div style={{marginTop:14}}>
+              <Btn color={C.accent} onClick={save} disabled={saving}>{saving?'Saving…':'Save profile'}</Btn>
+              <span style={{fontSize:10.5,color:C.muted,marginLeft:11}}>{p.email}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* exactly what the buyer will see */}
+        <div style={{flex:'1 1 300px',minWidth:280}}>
+          <div style={{fontSize:9.5,color:C.muted,textTransform:'uppercase',letterSpacing:'.06em',marginBottom:8}}>
+            How it looks on your demos
+          </div>
+          <div style={{background:'#0A1020',border:`1px solid ${C.border}`,borderRadius:14,padding:18,marginBottom:11}}>
+            <div style={{display:'flex',gap:14,alignItems:'flex-start'}}>
+              {f.avatarUrl
+                ? <img src={f.avatarUrl} alt="" style={{width:56,height:56,borderRadius:'50%',objectFit:'cover',border:`1.5px solid ${C.border}`,flexShrink:0}}/>
+                : <div style={{width:56,height:56,borderRadius:'50%',flexShrink:0,display:'flex',alignItems:'center',
+                    justifyContent:'center',fontSize:20,fontWeight:700,color:'#fff',
+                    background:`linear-gradient(135deg,${C.accent},#7C3AED)`}}>{initials}</div>}
+              <div style={{flex:1,minWidth:0}}>
+                <div style={{fontSize:14,fontWeight:700,color:C.text}}>{f.fullName||'Your name'}</div>
+                {f.jobTitle?<div style={{fontSize:11.5,color:C.muted,marginTop:2}}>{f.jobTitle}</div>:null}
+                <div style={{fontSize:12.5,color:'#9CA3AF',lineHeight:1.6,marginTop:8}}>
+                  {f.bio||'Put this together for you — any question at all, just ask.'}
+                </div>
+                <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:13}}>
+                  {f.calendarUrl?<span style={{background:C.accent,color:'#fff',borderRadius:9,padding:'8px 15px',fontSize:12,fontWeight:700}}>
+                    Book time with {(f.fullName||'me').split(/\s+/)[0]}</span>:null}
+                  <span style={{border:`1px solid ${C.border}`,color:C.muted,borderRadius:9,padding:'8px 15px',fontSize:12,fontWeight:600}}>
+                    Email {(f.fullName||'me').split(/\s+/)[0]}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div style={{fontSize:10.5,color:C.muted,lineHeight:1.6}}>
+            Your buyers also see this on the welcome screen, above your personal video, and wherever the
+            page used to say "your rep".
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── PARTNER PLAN (rep side) ──
 function PartnerPlanPanel({boardId,dealId}){
   // Same rows either way: the server keys a journey's plan to the deal, so a
@@ -4073,7 +4240,7 @@ function Dashboard(){
 
   if(loading)return <div style={{height:'100vh',display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:16}}><Spinner/><div style={{color:C.muted,fontSize:13}}>Loading DemoFlow…</div></div>;
 
-  const NAV=[{id:'leadership',icon:'📈',label:'Leadership'},{id:'inspect',icon:'🔍',label:'Deal Inspection'},{id:'deals',icon:'🧭',label:'Deals'},{id:'boards',icon:'⊞',label:'DemoBoards'},{id:'rooms',icon:'🏛',label:'Deal Rooms'},{id:'videos',icon:'▶',label:'Video Library'},{id:'tours',icon:'🗺',label:'Tours'},{id:'overview',icon:'▦',label:'Overview'},{id:'nerve',icon:'⚡',label:'Nerve Centre'},{id:'analytics',icon:'〜',label:'Demolytics'},{id:'team',icon:'👥',label:'Team Perf'},{id:'demos',icon:'📊',label:'Demo Perf'},{id:'buyers',icon:'🫂',label:'Buyer Groups'},{id:'signals',icon:'📡',label:'Signal Library'},{id:'integrations',icon:'🔗',label:'Integrations'},{id:'crm',icon:'⇄',label:'CRM Sync'},{id:'docs',icon:'🗂',label:'Trust Pack'},{id:'api',icon:'⚡',label:'Open API'},{id:'leads',icon:'🎬',label:'Tour Leads'}];
+  const NAV=[{id:'leadership',icon:'📈',label:'Leadership'},{id:'inspect',icon:'🔍',label:'Deal Inspection'},{id:'deals',icon:'🧭',label:'Deals'},{id:'boards',icon:'⊞',label:'DemoBoards'},{id:'rooms',icon:'🏛',label:'Deal Rooms'},{id:'videos',icon:'▶',label:'Video Library'},{id:'tours',icon:'🗺',label:'Tours'},{id:'overview',icon:'▦',label:'Overview'},{id:'nerve',icon:'⚡',label:'Nerve Centre'},{id:'analytics',icon:'〜',label:'Demolytics'},{id:'team',icon:'👥',label:'Team Perf'},{id:'demos',icon:'📊',label:'Demo Perf'},{id:'buyers',icon:'🫂',label:'Buyer Groups'},{id:'signals',icon:'📡',label:'Signal Library'},{id:'integrations',icon:'🔗',label:'Integrations'},{id:'crm',icon:'⇄',label:'CRM Sync'},{id:'docs',icon:'🗂',label:'Trust Pack'},{id:'profile',icon:'🙂',label:'Your Profile'},{id:'api',icon:'⚡',label:'Open API'},{id:'leads',icon:'🎬',label:'Tour Leads'}];
 
   return(
     <div style={{display:'flex',height:'100vh',background:C.bg,overflow:'hidden'}}>
@@ -4096,9 +4263,15 @@ function Dashboard(){
           </div>}
         </div>
         <div style={{padding:'16px 9px 0',borderTop:`1px solid ${C.border}`}}>
-          <div style={{display:'flex',alignItems:'center',gap:9,padding:'7px 9px'}}>
-            <Avatar name={user?.full_name||user?.email} size={28} color={C.accent}/>
-            <div style={{flex:1,minWidth:0}}><div style={{fontSize:11,fontWeight:600,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{user?.full_name||user?.email}</div></div>
+          <div onClick={()=>setTab('profile')} title="Edit your profile"
+            style={{display:'flex',alignItems:'center',gap:9,padding:'7px 9px',cursor:'pointer',borderRadius:8}}>
+            {user?.avatar_url
+              ? <img src={user.avatar_url} alt="" style={{width:28,height:28,borderRadius:'50%',objectFit:'cover',flexShrink:0,border:`1px solid ${C.border}`}}/>
+              : <Avatar name={user?.full_name||user?.email} size={28} color={C.accent}/>}
+            <div style={{flex:1,minWidth:0}}>
+              <div style={{fontSize:11,fontWeight:600,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{user?.full_name||user?.email}</div>
+              {!user?.avatar_url&&<div style={{fontSize:9.5,color:C.accent,marginTop:1}}>Add your photo →</div>}
+            </div>
           </div>
           <button onClick={signOut} style={{width:'100%',display:'flex',alignItems:'center',gap:9,padding:'7px 11px',borderRadius:8,border:'none',background:'none',color:C.muted,cursor:'pointer',fontSize:11,marginTop:4}}>← Sign out</button>
         </div>
@@ -4108,11 +4281,11 @@ function Dashboard(){
       <div style={{flex:1,display:'flex',flexDirection:'column',overflow:'hidden'}}>
         <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'14px 24px',borderBottom:`1px solid ${C.border}`,background:C.surf,flexShrink:0}}>
           <div>
-            <div style={{fontSize:16,fontWeight:700}}>{tab==='leadership'?'Leadership':tab==='inspect'?'Deal Inspection':tab==='docs'?'Trust Pack':tab==='deals'?'Deals':tab==='crm'?'CRM Sync':tab==='boards'?'DemoBoards':tab==='rooms'?'Deal Rooms':tab==='videos'?'Video Library':tab==='tours'?'Interactive Tours':tab==='overview'?'Overview':tab==='api'?'Open API':tab==='team'?'Team Performance':tab==='demos'?'Demo Performance':tab==='signals'?'Signal Library':tab==='buyers'?'Buyer Groups':tab==='integrations'?'Integrations':tab==='nerve'?'Nerve Centre':tab==='leads'?'Tour Leads':'Demolytics'}</div>
-            <div style={{color:C.muted,fontSize:11,marginTop:1}}>{tab==='leadership'?'Pipeline, coverage, committee health and quantified ROI in one place':tab==='inspect'?'Every flag is something the buyer did or didn\u2019t do — not a rep\u2019s opinion':tab==='docs'?'Security, legal and privacy docs your champion can pull without chasing you':tab==='deals'?'Group demos into one journey — shared partner plan, notes and pipeline in one place':tab==='crm'?'Works with any CRM — webhook or REST, with your own field names':tab==='rooms'?'Champion enablement — build the internal business case':tab==='videos'?'Upload, record and manage your demo videos':tab==='tours'?'No-code product tours — upload screenshots, add hotspots, attach to boards':tab==='api'?'Integrate DemoFlow with your CRM, Slack, or any tool':tab==='team'?'Per-rep boards sent, views, and engagement rates':tab==='demos'?'Per-video performance across all boards and deals':tab==='buyers'?'All stakeholders per deal with organic viewer discovery':tab==='integrations'?'Connect DemoFlow to Slack, HubSpot, Zapier, Google Tag Manager, and more':tab==='nerve'?'AI engagement scores and deal signals — your hottest deals, ranked':'AI-powered demo automation with real-time engagement'}</div>
+            <div style={{fontSize:16,fontWeight:700}}>{tab==='profile'?'Your Profile':tab==='leadership'?'Leadership':tab==='inspect'?'Deal Inspection':tab==='docs'?'Trust Pack':tab==='deals'?'Deals':tab==='crm'?'CRM Sync':tab==='boards'?'DemoBoards':tab==='rooms'?'Deal Rooms':tab==='videos'?'Video Library':tab==='tours'?'Interactive Tours':tab==='overview'?'Overview':tab==='api'?'Open API':tab==='team'?'Team Performance':tab==='demos'?'Demo Performance':tab==='signals'?'Signal Library':tab==='buyers'?'Buyer Groups':tab==='integrations'?'Integrations':tab==='nerve'?'Nerve Centre':tab==='leads'?'Tour Leads':'Demolytics'}</div>
+            <div style={{color:C.muted,fontSize:11,marginTop:1}}>{tab==='profile'?'Your name and face on every demo you send — buyers engage with a person':tab==='leadership'?'Pipeline, coverage, committee health and quantified ROI in one place':tab==='inspect'?'Every flag is something the buyer did or didn\u2019t do — not a rep\u2019s opinion':tab==='docs'?'Security, legal and privacy docs your champion can pull without chasing you':tab==='deals'?'Group demos into one journey — shared partner plan, notes and pipeline in one place':tab==='crm'?'Works with any CRM — webhook or REST, with your own field names':tab==='rooms'?'Champion enablement — build the internal business case':tab==='videos'?'Upload, record and manage your demo videos':tab==='tours'?'No-code product tours — upload screenshots, add hotspots, attach to boards':tab==='api'?'Integrate DemoFlow with your CRM, Slack, or any tool':tab==='team'?'Per-rep boards sent, views, and engagement rates':tab==='demos'?'Per-video performance across all boards and deals':tab==='buyers'?'All stakeholders per deal with organic viewer discovery':tab==='integrations'?'Connect DemoFlow to Slack, HubSpot, Zapier, Google Tag Manager, and more':tab==='nerve'?'AI engagement scores and deal signals — your hottest deals, ranked':'AI-powered demo automation with real-time engagement'}</div>
           </div>
           <div style={{display:'flex',gap:9,alignItems:'center'}}>
-            {tab==='rooms'?<Btn onClick={()=>setCreateRoom(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>+ New Deal Room</Btn>:tab==='videos'?<Btn onClick={()=>setUploadModal(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>⬆ Upload Video</Btn>:(tab==='api'||tab==='team'||tab==='demos'||tab==='buyers'||tab==='analytics'||tab==='integrations'||tab==='nerve'||tab==='tours'||tab==='deals'||tab==='crm'||tab==='inspect'||tab==='docs'||tab==='leadership')?null:<><a href='/tour' target='_blank' rel='noopener' style={{color:C.muted,fontSize:12,textDecoration:'none',marginRight:12,opacity:0.75}}>🎬 See how it works</a><Btn onClick={()=>{navigator.clipboard?.writeText(`${window.location.origin}/tour`).then(()=>toast('🔗 Tour link copied!'));}} color={C.border} style={{fontSize:11,padding:'7px 13px',color:C.text,marginRight:6}} title="Copy shareable tour link">🗺 Tour Link</Btn><Btn onClick={()=>setSendModal(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>+ Create New Demo</Btn></>}
+            {tab==='rooms'?<Btn onClick={()=>setCreateRoom(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>+ New Deal Room</Btn>:tab==='videos'?<Btn onClick={()=>setUploadModal(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>⬆ Upload Video</Btn>:(tab==='api'||tab==='team'||tab==='demos'||tab==='buyers'||tab==='analytics'||tab==='integrations'||tab==='nerve'||tab==='tours'||tab==='deals'||tab==='crm'||tab==='inspect'||tab==='docs'||tab==='leadership'||tab==='profile')?null:<><a href='/tour' target='_blank' rel='noopener' style={{color:C.muted,fontSize:12,textDecoration:'none',marginRight:12,opacity:0.75}}>🎬 See how it works</a><Btn onClick={()=>{navigator.clipboard?.writeText(`${window.location.origin}/tour`).then(()=>toast('🔗 Tour link copied!'));}} color={C.border} style={{fontSize:11,padding:'7px 13px',color:C.text,marginRight:6}} title="Copy shareable tour link">🗺 Tour Link</Btn><Btn onClick={()=>setSendModal(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>+ Create New Demo</Btn></>}
           </div>
         </div>
         <div style={{flex:1,overflowY:'auto',padding:22}}>
@@ -4351,6 +4524,7 @@ function Dashboard(){
           {tab==='team'&&<TeamPerformancePanel/>}
           {tab==='demos'&&<DemoPerformancePanel/>}
           {tab==='buyers'&&<BuyerGroupPanel/>}
+          {tab==='profile'&&<ProfilePanel toast={toast} onSaved={p=>setUser(u=>({...(u||{}),...p}))}/>}
           {tab==='leadership'&&<LeadershipPanel toast={toast}/>}
           {tab==='inspect'&&<InspectionPanel toast={toast}/>}
           {tab==='docs'&&<DocsPanel toast={toast}/>}
