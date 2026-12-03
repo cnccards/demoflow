@@ -925,6 +925,90 @@ function EditBoardModal({boardId,onClose,onSaved,toast}){
   );
 }
 
+// ── EMAIL STATUS ──
+// Answers "why didn't my email send?" from the server's own view of its config.
+function EmailStatusCard(){
+  const[d,setD]=useState(null);const[loading,setLoading]=useState(true);
+  const[testing,setTesting]=useState(false);const[result,setResult]=useState(null);
+  const load=()=>{setLoading(true);api('/debug/email').then(r=>{setD(r);setLoading(false);}).catch(e=>{setD({error:e.message});setLoading(false);});};
+  useEffect(load,[]);
+
+  const sendTest=async()=>{
+    setTesting(true);setResult(null);
+    let r=null;
+    try{r=await api('/debug/email/test',{method:'POST',body:JSON.stringify({})});}
+    catch(e){r={ok:false,error:e.message};}
+    setTesting(false);setResult(r);
+  };
+
+  const box={background:C.card,border:`1px solid ${C.border}`,borderRadius:14,padding:18,marginBottom:18};
+  if(loading)return<div style={box}><div style={{color:C.muted,fontSize:12}}>Checking email configuration…</div></div>;
+  if(!d||d.error)return<div style={box}><div style={{color:C.muted,fontSize:12}}>Could not check email config: {d&&d.error}</div></div>;
+
+  const Row=({label,ok,value,warn})=>(
+    <div style={{display:'flex',alignItems:'center',gap:10,padding:'7px 0',borderTop:`1px solid ${C.border}`}}>
+      <span style={{fontSize:12,width:15}}>{ok?'✅':warn?'⚠️':'❌'}</span>
+      <span style={{fontSize:11.5,color:C.muted,flex:1}}>{label}</span>
+      <span style={{fontSize:11,color:ok?C.text:(warn?'#f59e0b':'#ef4444'),fontFamily:'monospace',maxWidth:270,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{value}</span>
+    </div>);
+
+  return(
+    <div style={box}>
+      <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:4}}>
+        <div style={{fontSize:13,fontWeight:700}}>✉️ Email delivery</div>
+        <div style={{display:'flex',gap:7}}>
+          <button onClick={load} style={{fontSize:10,padding:'4px 10px',borderRadius:6,border:`1px solid ${C.border}`,background:'none',color:C.muted,cursor:'pointer'}}>Recheck</button>
+          <button onClick={sendTest} disabled={testing} style={{fontSize:10,padding:'4px 10px',borderRadius:6,border:'none',background:C.accent,color:'#fff',fontWeight:600,cursor:'pointer'}}>
+            {testing?'Sending…':'Send test email'}
+          </button>
+        </div>
+      </div>
+      <div style={{fontSize:11,color:d.ok?(C.green||'#22c55e'):'#ef4444',marginBottom:10,fontWeight:600}}>
+        {d.ok?'Configured correctly — email should send.':`${d.problems.length} problem${d.problems.length!==1?'s':''} stopping email from sending`}
+      </div>
+
+      {!d.ok&&(
+        <div style={{background:'#ef444414',border:'1px solid #ef444433',borderRadius:9,padding:'10px 13px',marginBottom:12}}>
+          {d.problems.map((p,i)=>(
+            <div key={i} style={{fontSize:11.5,color:C.text,lineHeight:1.6,marginBottom:i<d.problems.length-1?5:0}}>• {p}</div>
+          ))}
+        </div>)}
+
+      <Row label="RESEND_API_KEY" ok={d.resendKeySet&&d.resendKeyLooksValid&&!d.resendApiError}
+           warn={d.resendKeySet&&!d.resendKeyLooksValid}
+           value={d.resendKeySet?d.resendKeyPreview:'not set'}/>
+      <Row label="FROM_EMAIL" ok={d.fromEmailSet&&d.fromDomainVerified!==false}
+           warn={!d.fromEmailSet} value={d.fromEmail}/>
+      <Row label={`Domain @${d.fromDomain} verified in Resend`}
+           ok={d.fromDomainVerified===true}
+           warn={d.fromDomainVerified===undefined}
+           value={d.fromDomainVerified===true?'verified':d.fromDomainVerified===false?'NOT verified':'unknown'}/>
+      <Row label="APP_URL (link base in emails)" ok={d.appUrlSet} warn={!d.appUrlSet} value={d.appUrl}/>
+
+      {d.verifiedDomains&&d.verifiedDomains.length>0&&(
+        <div style={{marginTop:11,fontSize:10.5,color:C.muted}}>
+          Domains on this Resend account: {d.verifiedDomains.map(x=>`${x.name} (${x.status})`).join(', ')}
+        </div>)}
+      {d.verifiedDomains&&d.verifiedDomains.length===0&&(
+        <div style={{marginTop:11,fontSize:10.5,color:'#f59e0b'}}>
+          No domains verified in Resend yet. Use onboarding@resend.dev for testing, or verify your domain to send from your own address.
+        </div>)}
+
+      {result&&(
+        <div style={{marginTop:12,padding:'10px 13px',borderRadius:9,
+          background:result.ok?'#22c55e14':'#ef444414',
+          border:`1px solid ${result.ok?'#22c55e33':'#ef444433'}`}}>
+          <div style={{fontSize:11.5,fontWeight:700,color:result.ok?(C.green||'#22c55e'):'#ef4444',marginBottom:3}}>
+            {result.ok?`✅ Test email sent to ${result.to}`:'❌ Test email failed'}
+          </div>
+          <div style={{fontSize:11,color:C.muted,lineHeight:1.6}}>
+            {result.ok?'Check your inbox (and spam). If it arrived, board emails will work too.':result.error}
+          </div>
+        </div>)}
+    </div>
+  );
+}
+
 // ── SIGNAL LIBRARY ──
 // What actually lands, aggregated across every board ever sent.
 function SignalLibraryPanel(){
@@ -2191,6 +2275,7 @@ function IntegrationsPanel(){
 
   return(
     <div style={{maxWidth:720,margin:'0 auto',padding:'4px 0'}}>
+      <EmailStatusCard/>
       <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:18}}>
         <div style={{fontSize:12,color:C.muted}}>Connect DemoFlow to your existing stack. All settings are saved per-workspace.</div>
         {saved&&<span style={{fontSize:11,color:C.green,fontWeight:600}}>✓ Saved</span>}
@@ -2631,22 +2716,30 @@ function Dashboard(){
             <div style={{color:C.muted,fontSize:11,marginTop:1}}>{tab==='rooms'?'Champion enablement — build the internal business case':tab==='videos'?'Upload, record and manage your demo videos':tab==='tours'?'No-code product tours — upload screenshots, add hotspots, attach to boards':tab==='api'?'Integrate DemoFlow with your CRM, Slack, or any tool':tab==='team'?'Per-rep boards sent, views, and engagement rates':tab==='demos'?'Per-video performance across all boards and deals':tab==='buyers'?'All stakeholders per deal with organic viewer discovery':tab==='integrations'?'Connect DemoFlow to Slack, HubSpot, Zapier, Google Tag Manager, and more':tab==='nerve'?'AI engagement scores and deal signals — your hottest deals, ranked':'AI-powered demo automation with real-time engagement'}</div>
           </div>
           <div style={{display:'flex',gap:9,alignItems:'center'}}>
-            {tab==='rooms'?<Btn onClick={()=>setCreateRoom(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>+ New Deal Room</Btn>:tab==='videos'?<Btn onClick={()=>setUploadModal(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>⬆ Upload Video</Btn>:(tab==='api'||tab==='team'||tab==='demos'||tab==='buyers'||tab==='analytics'||tab==='integrations'||tab==='nerve'||tab==='tours')?null:<><a href='/tour' target='_blank' rel='noopener' style={{color:C.muted,fontSize:12,textDecoration:'none',marginRight:12,opacity:0.75}}>🎬 See how it works</a><Btn onClick={()=>{navigator.clipboard?.writeText(`${window.location.origin}/tour`).then(()=>toast('🔗 Tour link copied!'));}} color={C.border} style={{fontSize:11,padding:'7px 13px',color:C.text,marginRight:6}} title="Copy shareable tour link">🗺 Tour Link</Btn><Btn onClick={()=>setSendModal(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>+ New DemoBoard</Btn></>}
+            {tab==='rooms'?<Btn onClick={()=>setCreateRoom(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>+ New Deal Room</Btn>:tab==='videos'?<Btn onClick={()=>setUploadModal(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>⬆ Upload Video</Btn>:(tab==='api'||tab==='team'||tab==='demos'||tab==='buyers'||tab==='analytics'||tab==='integrations'||tab==='nerve'||tab==='tours')?null:<><a href='/tour' target='_blank' rel='noopener' style={{color:C.muted,fontSize:12,textDecoration:'none',marginRight:12,opacity:0.75}}>🎬 See how it works</a><Btn onClick={()=>{navigator.clipboard?.writeText(`${window.location.origin}/tour`).then(()=>toast('🔗 Tour link copied!'));}} color={C.border} style={{fontSize:11,padding:'7px 13px',color:C.text,marginRight:6}} title="Copy shareable tour link">🗺 Tour Link</Btn><Btn onClick={()=>setSendModal(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>+ Create New Demo</Btn></>}
           </div>
         </div>
         <div style={{flex:1,overflowY:'auto',padding:22}}>
           {tab==='boards'&&(
             <div>
-              <div style={{display:'flex',justifyContent:'space-between',marginBottom:14}}>
-                <div style={{color:C.muted,fontSize:12}}>{filtered.length} boards</div>
-                <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search boards…" style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:8,padding:'6px 13px',color:C.text,fontSize:12,outline:'none',width:200}}/>
+              <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:14,gap:12}}>
+                <button onClick={()=>setSendModal(true)}
+                  style={{display:'flex',alignItems:'center',gap:9,background:C.accent,border:'none',borderRadius:10,padding:'11px 18px',color:'#fff',fontSize:13,fontWeight:700,cursor:'pointer',fontFamily:'inherit',boxShadow:`0 8px 20px -8px ${C.accent}`,flexShrink:0}}
+                  onMouseEnter={e=>e.currentTarget.style.filter='brightness(1.1)'}
+                  onMouseLeave={e=>e.currentTarget.style.filter='none'}>
+                  <span style={{fontSize:16,lineHeight:1}}>+</span> Create New Demo
+                </button>
+                <div style={{display:'flex',alignItems:'center',gap:12}}>
+                  <div style={{color:C.muted,fontSize:12}}>{filtered.length} board{filtered.length!==1?'s':''}</div>
+                  <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search boards…" style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:8,padding:'8px 13px',color:C.text,fontSize:12,outline:'none',width:200}}/>
+                </div>
               </div>
               {filtered.length===0?(
                 <div style={{textAlign:'center',padding:'60px 0',color:C.muted}}>
                   <div style={{fontSize:48,marginBottom:14}}>📤</div>
-                  <div style={{fontSize:16,fontWeight:700,marginBottom:7}}>No DemoBoards yet</div>
-                  <div style={{fontSize:12,marginBottom:20}}>Send your first personalized demo board to a prospect.</div>
-                  <Btn color={C.accent} onClick={()=>setSendModal(true)}>+ Send First DemoBoard</Btn>
+                  <div style={{fontSize:16,fontWeight:700,marginBottom:7}}>{search?'No boards match that search':'No DemoBoards yet'}</div>
+                  <div style={{fontSize:12,marginBottom:20}}>{search?'Try a different name or company.':'Send your first personalized demo board to a prospect.'}</div>
+                  {!search&&<Btn color={C.accent} onClick={()=>setSendModal(true)}>+ Create Your First Demo</Btn>}
                 </div>
               ):(
                 <div style={{background:'#0D0D16',border:`1px solid #1A1A2E`,borderRadius:13,overflow:'hidden'}}>
