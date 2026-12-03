@@ -95,18 +95,36 @@ function slugify(str) {
   return str.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 }
 
+// Returns { ok, error } rather than throwing, so callers can tell the user
+// whether the email actually went out instead of failing silently.
 async function sendEmail({ to, subject, html }) {
   if (!process.env.RESEND_API_KEY) {
-    console.warn('RESEND_API_KEY not set — email skipped:', to, subject);
-    return;
+    const error = 'RESEND_API_KEY is not set on the server, so no email was sent.';
+    console.warn(error, to, subject);
+    return { ok: false, error };
   }
-  const res = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.RESEND_API_KEY}` },
-    body: JSON.stringify({ from: `DemoFlow <${process.env.FROM_EMAIL || 'demos@demo.com'}>`, to: [to], subject, html }),
-  });
-  if (!res.ok) console.error('Resend error:', await res.text());
-  return res;
+  if (!process.env.FROM_EMAIL) {
+    console.warn('FROM_EMAIL is not set — falling back to onboarding@resend.dev');
+  }
+  const from = `DemoFlow <${process.env.FROM_EMAIL || 'onboarding@resend.dev'}>`;
+  try {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.RESEND_API_KEY}` },
+      body: JSON.stringify({ from, to: [to], subject, html }),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      const error = `Resend rejected the email (${res.status}): ${body.slice(0, 300)}`;
+      console.error(error);
+      return { ok: false, error };
+    }
+    return { ok: true };
+  } catch (e) {
+    const error = 'Could not reach Resend: ' + (e.message || String(e));
+    console.error(error);
+    return { ok: false, error };
+  }
 }
 
 function boardEmailHtml({ recipientName, prospectOrg, shareUrl }) {
@@ -330,6 +348,11 @@ async function ensureBoardTables() {
     sort_order INT DEFAULT 0,
     PRIMARY KEY (board_id, video_id)
   )`.catch(() => {});
+  // The table usually predates this file, so CREATE TABLE above is a no-op and
+  // these columns/indexes are missing. Add them to the existing table.
+  await sql`ALTER TABLE board_videos ADD COLUMN IF NOT EXISTS sort_order INT DEFAULT 0`.catch(() => {});
+  await sql`CREATE UNIQUE INDEX IF NOT EXISTS board_videos_board_video_uniq
+            ON board_videos (board_id, video_id)`.catch(() => {});
   await sql`CREATE TABLE IF NOT EXISTS recipients (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     board_id UUID NOT NULL,
@@ -368,13 +391,9 @@ app.post('/api/boards', requireAuth, async (req, res) => {
     let linked = 0;
     const linkErrors = [];
     if (videoIds && videoIds.length > 0) {
-      for (const vid of videoIds) {
-        try {
-          await sql`INSERT INTO board_videos (board_id, video_id) VALUES (${boardId}, ${vid}) ON CONFLICT DO NOTHING`;
-          linked++;
-        } catch (e) {
-          linkErrors.push(e.message || String(e));
-        }
+      for (let i = 0; i < videoIds.length; i++) {
+        const e = await linkBoardVideo(boardId, videoIds[i], i);
+        if (e) linkErrors.push(e); else linked++;
       }
       if (linked === 0 && videoIds.length > 0) {
         console.error('create board: no videos linked.', linkErrors[0]);
@@ -383,6 +402,7 @@ app.post('/api/boards', requireAuth, async (req, res) => {
     }
 
     let recipient = null;
+    let emailResult = null;
     if (recipientEmail) {
       const [rec] = await sql`
         INSERT INTO recipients (board_id, name, email, role)
@@ -392,14 +412,20 @@ app.post('/api/boards', requireAuth, async (req, res) => {
       recipient = rec;
 
       const shareUrl = `${process.env.APP_URL || 'https://demoflow.onrender.com'}/share/${board.share_token}`;
-      sendEmail({
+      // Awaited so the rep is told when the email didn't go out.
+      emailResult = await sendEmail({
         to: recipientEmail,
         subject: `Your ${prospectOrg} personalized demo is ready`,
         html: boardEmailHtml({ recipientName: recipientName || 'there', prospectOrg, shareUrl }),
-      }).catch(err => console.error('Email send error:', err));
+      });
     }
 
-    res.json({ board, recipient });
+    res.json({
+      board, recipient,
+      emailSent: emailResult ? emailResult.ok : false,
+      emailError: emailResult && !emailResult.ok ? emailResult.error : null,
+      videosLinked: linked,
+    });
   } catch (err) {
     console.error('create board error:', err);
     res.status(500).json({ error: 'Failed to create board' });
@@ -407,6 +433,23 @@ app.post('/api/boards', requireAuth, async (req, res) => {
 });
 
 // ── RESEND follow-up email to prospect ───────────────────────────────────────
+// Attach one video to a board. Falls back to a bare insert when the table is an
+// older one without sort_order, and reports the real reason when both fail.
+async function linkBoardVideo(boardId, videoId, order) {
+  try {
+    await sql`INSERT INTO board_videos (board_id, video_id, sort_order)
+              VALUES (${boardId}, ${videoId}, ${order})`;
+    return null;
+  } catch (e1) {
+    try {
+      await sql`INSERT INTO board_videos (board_id, video_id) VALUES (${boardId}, ${videoId})`;
+      return null;
+    } catch (e2) {
+      return e2.message || String(e2);
+    }
+  }
+}
+
 // ── GET one board (detail modal + edit prefill) ──────────────────────────────
 // This route was missing entirely: the detail modal fetched it, got the SPA's
 // HTML from the catch-all, and res.json() threw — so the modal span forever.
@@ -423,7 +466,7 @@ app.get('/api/boards/:id', requireAuth, async (req, res) => {
       SELECT v.* FROM videos v
       JOIN board_videos bv ON bv.video_id = v.id
       WHERE bv.board_id = ${board.id}
-      ORDER BY bv.sort_order ASC NULLS LAST, v.created_at ASC`.catch(() => []);
+      ORDER BY v.created_at ASC`.catch(() => []);
     const viewLog = await sql`
       SELECT viewer_ip, created_at FROM board_view_log
       WHERE board_id = ${board.id} ORDER BY created_at DESC LIMIT 100`.catch(() => []);
@@ -481,16 +524,16 @@ app.patch('/api/boards/:id', requireAuth, async (req, res) => {
     if (Array.isArray(videoIds)) {
       await sql`DELETE FROM board_videos WHERE board_id = ${req.params.id}`;
       linked = 0;
+      const linkErrors = [];
       for (let i = 0; i < videoIds.length; i++) {
-        try {
-          await sql`INSERT INTO board_videos (board_id, video_id, sort_order)
-                    VALUES (${req.params.id}, ${videoIds[i]}, ${i})
-                    ON CONFLICT (board_id, video_id) DO UPDATE SET sort_order = ${i}`;
-          linked++;
-        } catch (e) { console.error('relink video failed:', e.message); }
+        const e = await linkBoardVideo(req.params.id, videoIds[i], i);
+        if (e) linkErrors.push(e); else linked++;
       }
       if (videoIds.length > 0 && linked === 0) {
-        return res.status(500).json({ error: 'Board updated but videos could not be attached' });
+        console.error('PATCH board: no videos linked.', linkErrors[0]);
+        return res.status(500).json({
+          error: 'Board updated but videos could not be attached — ' + (linkErrors[0] || 'unknown reason'),
+        });
       }
     }
     res.json({ board, videosLinked: linked });
