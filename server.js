@@ -318,6 +318,8 @@ Rules:
 // Ensure the board tables have what the inserts below need.
 async function ensureBoardTables() {
   await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS share_token TEXT`.catch(() => {});
+  await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS personalized_intro TEXT`.catch(() => {});
+  await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS booking_url TEXT`.catch(() => {});
   await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS prospect_logo_url TEXT`.catch(() => {});
   await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS intro_video_url TEXT`.catch(() => {});
   await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ`.catch(() => {});
@@ -355,8 +357,8 @@ app.post('/api/boards', requireAuth, async (req, res) => {
     // without it every share link becomes /share/null.
     const shareToken = crypto.randomBytes(12).toString('hex');
     const [board] = await sql`
-      INSERT INTO boards (id, org_id, created_by, title, demo_package, prospect_org, prospect_color, prospect_logo_url, resources, intro_video_url, expires_at, share_token)
-      VALUES (${boardId}, ${req.user.orgId}, ${req.user.userId}, ${title}, ${demoPackage || ''}, ${prospectOrg}, ${prospectColor || '#6C63FF'}, ${prospectLogoUrl || null}, ${resourcesJson}::jsonb, ${introVideoUrl || null}, ${expiresAt || null}, ${shareToken})
+      INSERT INTO boards (id, org_id, created_by, title, demo_package, prospect_org, prospect_color, prospect_logo_url, resources, intro_video_url, expires_at, share_token, personalized_intro)
+      VALUES (${boardId}, ${req.user.orgId}, ${req.user.userId}, ${title}, ${demoPackage || ''}, ${prospectOrg}, ${prospectColor || '#6C63FF'}, ${prospectLogoUrl || null}, ${resourcesJson}::jsonb, ${introVideoUrl || null}, ${expiresAt || null}, ${shareToken}, ${personalizedIntro || null})
       RETURNING *
     `;
     if (!board.share_token) board.share_token = shareToken;
