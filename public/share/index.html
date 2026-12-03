@@ -133,6 +133,38 @@ body{background:#0a0a12;color:#f0f0ff;font-family:-apple-system,BlinkMacSystemFo
 .who:hover{border-color:var(--accent,#7C3AED);background:color-mix(in srgb,var(--accent,#7C3AED) 9%,transparent);box-shadow:0 7px 20px -8px rgba(0,0,0,.8);}
 .gate-btn{background:var(--accent,#7C3AED);box-shadow:0 8px 22px -8px color-mix(in srgb,var(--accent,#7C3AED) 75%,transparent);}
 .why{margin-top:16px;padding-top:15px;border-top:1px solid #1e1a2e;font-size:11.5px;color:#6b7280;line-height:1.6;display:flex;gap:9px;align-items:flex-start;}
+/* ── Partner Plan ── */
+.plan-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px;}
+.plan-bar{height:5px;background:#1a1a28;border-radius:20px;overflow:hidden;margin:10px 0 16px;}
+.plan-fill{height:100%;background:#22c55e;border-radius:20px;transition:width .5s;}
+.plan-step{border-top:1px solid #1a1a28;padding:11px 0;}
+.plan-step:first-of-type{border-top:none;}
+.plan-row{display:flex;align-items:flex-start;gap:11px;}
+.plan-tick{width:19px;height:19px;border-radius:6px;border:1.5px solid #2a2a3e;background:#0c0c14;flex-shrink:0;
+  cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:11px;color:#07070c;margin-top:1px;transition:all .15s;}
+.plan-tick:hover{border-color:#22c55e;}
+.plan-tick.done{background:#22c55e;border-color:#22c55e;color:#06250f;}
+.plan-title{flex:1;min-width:0;font-size:13.5px;line-height:1.45;}
+.plan-step.is-done > .plan-row > .plan-title{color:#6b7280;text-decoration:line-through;}
+.plan-owner{font-size:9px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;padding:3px 7px;border-radius:20px;flex-shrink:0;margin-top:1px;}
+.plan-owner.rep{background:#7C3AED1c;color:#a78bfa;border:1px solid #7C3AED36;}
+.plan-owner.buyer{background:#22c55e1c;color:#4ade80;border:1px solid #22c55e36;}
+.plan-owner.both{background:#1f1f30;color:#9ca3af;border:1px solid #2a2a3e;}
+.plan-kids{margin:8px 0 0 30px;}
+.plan-kid{display:flex;align-items:flex-start;gap:9px;padding:6px 0;font-size:12.5px;color:#c9cbd6;}
+.plan-kid.is-done .plan-kid-t{color:#6b7280;text-decoration:line-through;}
+.plan-kid-t{flex:1;min-width:0;line-height:1.45;}
+.plan-field{display:flex;align-items:center;gap:9px;padding:6px 0;}
+.plan-field input{flex:1;background:#0c0c14;border:1px solid #242436;border-radius:7px;padding:7px 10px;
+  color:#e8edf8;font-size:12px;font-family:inherit;outline:none;}
+.plan-field input:focus{border-color:var(--accent,#7C3AED);}
+.plan-field-l{font-size:11.5px;color:#9ca3af;flex-shrink:0;}
+.plan-add{display:flex;gap:8px;margin-top:14px;padding-top:14px;border-top:1px solid #1a1a28;}
+.plan-add input{flex:1;background:#0c0c14;border:1px solid #242436;border-radius:9px;padding:9px 12px;
+  color:#e8edf8;font-size:12.5px;font-family:inherit;outline:none;}
+.plan-add button{background:#1f1f30;border:1px solid #2a2a3e;color:#e8edf8;border-radius:9px;
+  padding:9px 15px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;}
+.plan-add button:hover{border-color:var(--accent,#7C3AED);}
 .tour-card{background:#111118;border:1px solid #1c1c2e;border-radius:16px;overflow:hidden;margin-bottom:20px;}
 .tour-head{padding:16px 20px;display:flex;align-items:center;gap:10px;border-bottom:1px solid #1a1a28;}
 .tour-badge{background:#7C3AED22;border:1px solid #7C3AED55;color:#a78bfa;font-size:9.5px;font-weight:700;letter-spacing:.4px;padding:3px 8px;border-radius:20px;}
@@ -178,6 +210,44 @@ body{background:#0a0a12;color:#f0f0ff;font-family:-apple-system,BlinkMacSystemFo
 .qa-form textarea:focus{outline:none;border-color:#6C63FF;}
 .qa-submit{background:#6C63FF;color:#fff;border:none;padding:10px 20px;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;margin-top:8px;transition:opacity .15s;}
 .qa-submit:hover{opacity:.85;}
+/* ── Journey: the demos in this deal ── */
+.journey{margin:0 0 20px;}
+.journey-head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:9px;}
+.journey-title{font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#6B7280;}
+.journey-count{font-size:11px;color:#6B7280;}
+.journey-rail{display:flex;gap:10px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin;}
+.journey-rail::-webkit-scrollbar{height:5px;}
+.journey-rail::-webkit-scrollbar-thumb{background:#1A2D4A;border-radius:9px;}
+.jcard{position:relative;flex:0 0 auto;min-width:188px;max-width:230px;display:flex;gap:10px;align-items:flex-start;
+  background:#0A1020;border:1px solid #1A2D4A;border-radius:12px;padding:11px 12px;cursor:pointer;
+  transition:border-color .16s,transform .16s;}
+.jcard:hover{border-color:var(--accent,#2563EB);transform:translateY(-1px);}
+.jcard-on{border-color:var(--accent,#2563EB);background:#0D1526;cursor:default;}
+.jcard-on:hover{transform:none;}
+.jnum{flex:0 0 auto;width:21px;height:21px;border-radius:50%;background:#1A2D4A;color:#9CA3AF;
+  font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-top:1px;}
+.jcard-on .jnum{background:var(--accent,#2563EB);color:#fff;}
+.jbody{min-width:0;flex:1;}
+.jtitle{font-size:12.5px;font-weight:600;color:#E8EDF8;line-height:1.35;margin-bottom:3px;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
+.jmeta{font-size:10.5px;color:#6B7280;}
+.jbar{height:3px;background:#1A2D4A;border-radius:9px;margin-top:6px;overflow:hidden;}
+.jbar i{display:block;height:100%;background:var(--accent,#2563EB);border-radius:9px;}
+.jcard-on .jtitle{padding-right:32px;}
+.jnow{position:absolute;top:-7px;right:9px;background:var(--accent,#2563EB);color:#fff;font-size:9px;
+  font-weight:700;letter-spacing:.05em;text-transform:uppercase;padding:2px 7px;border-radius:9px;}
+
+/* ── Up next ── */
+.upnext{margin:22px 0 4px;padding:20px;border-radius:14px;cursor:pointer;text-align:center;
+  background:linear-gradient(135deg,#0D1526,#0A1020);border:1px solid #1A2D4A;
+  transition:border-color .16s,transform .16s;}
+.upnext:hover{border-color:var(--accent,#2563EB);transform:translateY(-1px);}
+.upnext-label{font-size:10px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;
+  color:var(--accent,#2563EB);margin-bottom:7px;}
+.upnext-title{font-size:17px;font-weight:700;color:#E8EDF8;margin-bottom:5px;}
+.upnext-meta{font-size:11.5px;color:#6B7280;margin-bottom:14px;}
+.upnext-btn{background:var(--accent,#2563EB);color:#fff;border:none;border-radius:9px;
+  padding:10px 20px;font-size:13px;font-weight:700;cursor:pointer;}
 .expiry-banner{background:#1a0f0f;border:1px solid #7f1d1d44;border-radius:10px;padding:12px 16px;margin-bottom:16px;font-size:13px;color:#fca5a5;text-align:center;}
 .expired-screen{text-align:center;padding:80px 20px;}
 
@@ -777,6 +847,59 @@ function paint() {
   renderBoard(boardData);
 }
 
+
+// ── THE JOURNEY: other demos in this deal ────────────────────────────────────
+// A rail at the top to hop between demos in any order, and an "up next" card
+// at the end so finishing one leads naturally into the next.
+function renderJourneyRail() {
+  const j = boardData && boardData.journey;
+  if (!j || j.length < 2) return '';
+  return `
+    <div class="journey">
+      <div class="journey-head">
+        <span class="journey-title">Your demos</span>
+        <span class="journey-count">${j.filter(x=>x.watchedPct>=90).length} of ${j.length} watched</span>
+      </div>
+      <div class="journey-rail">
+        ${j.map((x, i) => `
+          <div class="jcard ${x.current ? 'jcard-on' : ''}"
+               ${x.current ? '' : `onclick="goDemo('${escHtml(x.token)}')"`}>
+            <div class="jnum">${x.watchedPct >= 90 ? '✓' : i + 1}</div>
+            <div class="jbody">
+              <div class="jtitle">${escHtml(x.title)}</div>
+              <div class="jmeta">${x.videoCount} clip${x.videoCount === 1 ? '' : 's'}${x.duration ? ' · ' + fmtDur(x.duration) : ''}</div>
+              ${x.watchedPct > 0 && x.watchedPct < 90 ? `<div class="jbar"><i style="width:${x.watchedPct}%"></i></div>` : ''}
+            </div>
+            ${x.current ? '<div class="jnow">Now</div>' : ''}
+          </div>`).join('')}
+      </div>
+    </div>`;
+}
+
+function renderUpNext() {
+  const n = boardData && boardData.upNext;
+  if (!n) return '';
+  return `
+    <div class="upnext" onclick="goDemo('${escHtml(n.token)}')">
+      <div class="upnext-label">Up next</div>
+      <div class="upnext-title">${escHtml(n.title)}</div>
+      <div class="upnext-meta">${n.videoCount} clip${n.videoCount === 1 ? '' : 's'}${n.duration ? ' · ' + fmtDur(n.duration) : ''}</div>
+      <button class="upnext-btn">Watch this next →</button>
+    </div>`;
+}
+
+function fmtDur(secs) {
+  const m = Math.round((Number(secs) || 0) / 60);
+  return m < 1 ? '<1 min' : m + ' min';
+}
+
+// Carry the viewer's identity across demos so they identify themselves once.
+function goDemo(token) {
+  const vk = localStorage.getItem('df_viewer_key') || '';
+  const q = vk ? ('?vk=' + encodeURIComponent(vk)) : '';
+  window.location.href = '/share/' + token + q;
+}
+
 function renderBoard({ board, videos, recipient }) {
   const expiry = board.expires_at ? new Date(board.expires_at) : null;
   const daysLeft = expiry ? Math.ceil((expiry - new Date()) / (1000*60*60*24)) : null;
@@ -795,6 +918,8 @@ function renderBoard({ board, videos, recipient }) {
 
     ${renderCuratedBanner(boardData && boardData.curatedBy)}
 
+    ${renderJourneyRail()}
+
     ${renderWelcome(board, videos, recipient)}
 
     ${renderMeter(boardData && boardData.engagement)}
@@ -812,6 +937,8 @@ function renderBoard({ board, videos, recipient }) {
 
     <div id="videos-list">${renderVideoList(videos)}</div>
 
+    ${renderUpNext()}
+
     ${renderTour(boardData && boardData.tour)}
 
     ${renderCommittee(boardData && boardData.committee, boardData && boardData.invited)}
@@ -819,12 +946,12 @@ function renderBoard({ board, videos, recipient }) {
     ${renderPricingCTA(videos)}
     ${renderSharePanel(board, videos)}
     ${renderBookCall(board)}
-    ${renderMAP(board)}
+    <div id="plan-slot">${renderPlan()}</div>
     ${renderQA(board, recipient)}
   `;
 
   sortByPriority(videos).forEach((v, i) => attachVideoEvents(v, i, board, videos));
-  loadMAP(board.id);
+  loadPlan();
   loadQA(board.id);
 }
 
@@ -934,12 +1061,125 @@ function renderBookCall(board) {
     </div>`;
 }
 
-function renderMAP(board) {
+let planData = null;
+
+const PLAN_OWNER = { rep: 'Us', buyer: 'You', both: 'Together' };
+
+function renderPlan() {
+  const p = planData;
+  if (!p || !p.items || !p.items.length) return '';
   return `
-    <div class="section" id="map-section">
-      <div class="section-title">✅ Our Next Steps Together <span style="font-size:11px;font-weight:400;color:#6b7280;margin-left:4px" id="map-progress"></span></div>
-      <div id="map-items"><div style="color:#6b7280;font-size:13px">Loading…</div></div>
+    <div class="section" id="plan-section">
+      <div class="plan-head">
+        <div class="section-title" style="margin:0">\u{1F91D} Our Partner Plan</div>
+        <div style="font-size:11.5px;color:#9ca3af">${p.progress.done} of ${p.progress.total} done</div>
+      </div>
+      <div style="font-size:12px;color:#6b7280;line-height:1.55">Everything it takes to get this over the line \u2014 yours to tick off and add to.</div>
+      <div class="plan-bar"><div class="plan-fill" style="width:${p.progress.pct}%"></div></div>
+      <div id="plan-items">${p.items.map(renderPlanStep).join('')}</div>
+      <div class="plan-add">
+        <input id="plan-new" type="text" placeholder="Add a step of your own \u2014 e.g. 'Brief our CISO'"
+               onkeydown="if(event.key==='Enter')addPlanStep()"/>
+        <button onclick="addPlanStep()">Add</button>
+      </div>
     </div>`;
+}
+
+function renderPlanStep(it) {
+  const doneCls = it.status === 'done' ? ' is-done' : '';
+  const kids = (it.children || []);
+  return `
+    <div class="plan-step${doneCls}" id="pstep-${it.id}">
+      <div class="plan-row">
+        <div class="plan-tick ${it.status === 'done' ? 'done' : ''}" onclick="togglePlan('${it.id}','${it.status}')">${it.status === 'done' ? '\u2713' : ''}</div>
+        <div class="plan-title">${escHtml(it.title)}${it.added_by === 'buyer' ? ' <span style="font-size:9.5px;color:#6b7280">\u00b7 added by you</span>' : ''}</div>
+        <span class="plan-owner ${it.owner || 'both'}">${PLAN_OWNER[it.owner] || 'Together'}</span>
+      </div>
+      ${kids.length ? `<div class="plan-kids">${kids.map(renderPlanKid).join('')}</div>` : ''}
+    </div>`;
+}
+
+function renderPlanKid(k) {
+  if (k.status === 'field') {
+    return `
+      <div class="plan-field">
+        <div class="plan-field-l">${escHtml(k.title)}</div>
+        <input type="text" value="${escHtml(k.note || '')}" placeholder="\u2014"
+               onchange="savePlanNote('${k.id}', this.value)"/>
+      </div>`;
+  }
+  return `
+    <div class="plan-kid ${k.status === 'done' ? 'is-done' : ''}" id="pkid-${k.id}">
+      <div class="plan-tick ${k.status === 'done' ? 'done' : ''}" style="width:16px;height:16px;font-size:9px"
+           onclick="togglePlan('${k.id}','${k.status}')">${k.status === 'done' ? '\u2713' : ''}</div>
+      <div class="plan-kid-t">${escHtml(k.title)}</div>
+    </div>`;
+}
+
+async function loadPlan() {
+  try {
+    const r = await fetch(`/api/share/${token}/plan`);
+    const d = await r.json();
+    if (d && d.items) { planData = d; repaintPlan(); }
+  } catch (e) {}
+}
+
+function repaintPlan() {
+  const slot = document.getElementById('plan-slot');
+  if (slot) slot.innerHTML = renderPlan();
+}
+
+function findPlanItem(id, list) {
+  for (const it of (list || [])) {
+    if (it.id === id) return it;
+    const hit = findPlanItem(id, it.children);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function togglePlan(id, current) {
+  const next = current === 'done' ? 'todo' : 'done';
+  const it = findPlanItem(id, planData && planData.items);
+  if (it) {
+    it.status = next;
+    // Recompute locally so the bar moves immediately.
+    const flat = [];
+    const walk = l => (l || []).forEach(x => { flat.push(x); walk(x.children); });
+    walk(planData.items);
+    const actionable = flat.filter(x => x.status !== 'field' && x.status !== 'na');
+    const done = actionable.filter(x => x.status === 'done').length;
+    planData.progress = { done, total: actionable.length,
+      pct: actionable.length ? Math.round((done / actionable.length) * 100) : 0 };
+    repaintPlan();
+  }
+  fetch(`/api/share/${token}/plan/${id}`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status: next }),
+  }).catch(() => {});
+}
+
+function savePlanNote(id, value) {
+  const it = findPlanItem(id, planData && planData.items);
+  if (it) it.note = value;
+  fetch(`/api/share/${token}/plan/${id}`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ note: value }),
+  }).catch(() => {});
+}
+
+async function addPlanStep() {
+  const el = document.getElementById('plan-new');
+  const title = (el && el.value || '').trim();
+  if (!title) return;
+  el.value = '';
+  try {
+    await fetch(`/api/share/${token}/plan`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title }),
+    });
+    await loadPlan();
+  } catch (e) {}
 }
 
 function renderQA(board, recipient) {
@@ -1132,23 +1372,6 @@ async function sendForward() {
 }
 
 // ── MAP ──
-async function loadMAP(boardId) {
-  const data = await fetch(`/api/boards/${boardId}/map`).then(r=>r.json()).catch(()=>[]);
-  const container = document.getElementById('map-items');
-  const progress = document.getElementById('map-progress');
-  if (!container) return;
-  if (!data.length) { container.innerHTML = '<div style="color:#6b7280;font-size:13px">Your rep will add shared next steps here.</div>'; return; }
-  const done = data.filter(i=>i.done).length;
-  if (progress) progress.textContent = `${done}/${data.length} complete`;
-  container.innerHTML = data.map(item=>`
-    <div class="map-item">
-      <div class="map-check ${item.done?'done':''}" onclick="toggleMAP('${item.id}',${!item.done},'${boardId}',this)">
-        ${item.done?'<svg width="12" height="12" viewBox="0 0 12 12"><polyline points="2,6 5,9 10,3" stroke="#fff" stroke-width="2" fill="none"/></svg>':''}
-      </div>
-      <div style="font-size:13px;color:${item.done?'#6b7280':'#f0f0ff'};text-decoration:${item.done?'line-through':'none'}">${escHtml(item.title)}</div>
-      ${item.due_date?`<div style="font-size:11px;color:#6b7280;margin-left:auto">${new Date(item.due_date).toLocaleDateString()}</div>`:''}
-    </div>`).join('');
-}
 
 async function toggleMAP(id, done, boardId, el) {
   el.className = `map-check ${done?'done':''}`;
