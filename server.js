@@ -407,6 +407,99 @@ app.post('/api/boards', requireAuth, async (req, res) => {
 });
 
 // ── RESEND follow-up email to prospect ───────────────────────────────────────
+// ── GET one board (detail modal + edit prefill) ──────────────────────────────
+// This route was missing entirely: the detail modal fetched it, got the SPA's
+// HTML from the catch-all, and res.json() threw — so the modal span forever.
+app.get('/api/boards/:id', requireAuth, async (req, res) => {
+  try {
+    await ensureBoardTables();
+    const [board] = await sql`
+      SELECT * FROM boards WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
+    if (!board) return res.status(404).json({ error: 'Board not found' });
+
+    const recipients = await sql`
+      SELECT * FROM recipients WHERE board_id = ${board.id} ORDER BY created_at ASC`.catch(() => []);
+    const videos = await sql`
+      SELECT v.* FROM videos v
+      JOIN board_videos bv ON bv.video_id = v.id
+      WHERE bv.board_id = ${board.id}
+      ORDER BY bv.sort_order ASC NULLS LAST, v.created_at ASC`.catch(() => []);
+    const viewLog = await sql`
+      SELECT viewer_ip, created_at FROM board_view_log
+      WHERE board_id = ${board.id} ORDER BY created_at DESC LIMIT 100`.catch(() => []);
+
+    // Shape the detail modal expects. Per-video watch events aren't recorded
+    // yet, so these come back empty rather than undefined.
+    res.json({
+      board,
+      recipients: recipients.map(r => ({ ...r, ratings: {}, videoStats: [] })),
+      videos,
+      events: [],
+      timeline: viewLog.map(v => ({
+        type: 'play', recipientName: 'Viewer', videoTitle: board.title || 'Demo',
+        pct: 0, time: v.created_at,
+      })),
+    });
+  } catch (err) {
+    console.error('GET /api/boards/:id error:', err);
+    res.status(500).json({ error: 'Failed to load board: ' + (err.message || String(err)) });
+  }
+});
+
+// ── EDIT an existing board ───────────────────────────────────────────────────
+app.patch('/api/boards/:id', requireAuth, async (req, res) => {
+  const { title, prospectOrg, prospectColor, personalizedIntro, expiresAt,
+          videoIds, resources, introVideoUrl, prospectLogoUrl, bookingUrl } = req.body || {};
+  try {
+    await ensureBoardTables();
+    const [existing] = await sql`
+      SELECT * FROM boards WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
+    if (!existing) return res.status(404).json({ error: 'Board not found' });
+
+    // Only overwrite what was actually sent; undefined leaves the value alone.
+    const pick = (next, cur) => (next === undefined ? cur : next);
+    // jsonb comes back from the driver already parsed, so re-serialise either way.
+    const resourcesJson = JSON.stringify(
+      resources === undefined ? (existing.resources || []) : (resources || [])
+    );
+    const [board] = await sql`
+      UPDATE boards SET
+        title              = ${pick(title, existing.title)},
+        prospect_org       = ${pick(prospectOrg, existing.prospect_org)},
+        prospect_color     = ${pick(prospectColor, existing.prospect_color)},
+        personalized_intro = ${pick(personalizedIntro, existing.personalized_intro)},
+        intro_video_url    = ${pick(introVideoUrl, existing.intro_video_url)},
+        prospect_logo_url  = ${pick(prospectLogoUrl, existing.prospect_logo_url)},
+        booking_url        = ${pick(bookingUrl, existing.booking_url)},
+        expires_at         = ${expiresAt === undefined ? existing.expires_at : (expiresAt || null)},
+        resources          = ${resourcesJson}::jsonb
+      WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}
+      RETURNING *`;
+
+    // Replace the video set only when the caller sent one.
+    let linked = null;
+    if (Array.isArray(videoIds)) {
+      await sql`DELETE FROM board_videos WHERE board_id = ${req.params.id}`;
+      linked = 0;
+      for (let i = 0; i < videoIds.length; i++) {
+        try {
+          await sql`INSERT INTO board_videos (board_id, video_id, sort_order)
+                    VALUES (${req.params.id}, ${videoIds[i]}, ${i})
+                    ON CONFLICT (board_id, video_id) DO UPDATE SET sort_order = ${i}`;
+          linked++;
+        } catch (e) { console.error('relink video failed:', e.message); }
+      }
+      if (videoIds.length > 0 && linked === 0) {
+        return res.status(500).json({ error: 'Board updated but videos could not be attached' });
+      }
+    }
+    res.json({ board, videosLinked: linked });
+  } catch (err) {
+    console.error('PATCH /api/boards/:id error:', err);
+    res.status(500).json({ error: 'Failed to update board: ' + (err.message || String(err)) });
+  }
+});
+
 app.post('/api/boards/:id/resend', requireAuth, async (req, res) => {
   try {
     const [board] = await sql`
@@ -1280,6 +1373,12 @@ app.patch('/api/org/settings', requireAuth, async (req, res) => {
     await sql`UPDATE organizations SET settings = ${JSON.stringify(merged)}::jsonb WHERE id = ${req.user.orgId}`;
     res.json({ ok: true, settings: merged });
   } catch (e) { console.error(e); res.status(500).json({ error: 'Failed to save settings' }); }
+});
+
+// Unmatched /api routes must return JSON. Falling through to the SPA's HTML
+// makes res.json() throw on the client, which hides the real problem.
+app.use('/api', (req, res) => {
+  res.status(404).json({ error: `No such API route: ${req.method} ${req.originalUrl}` });
 });
 
 app.get('*', (req, res) => {
