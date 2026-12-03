@@ -247,6 +247,36 @@ app.get('/api/boards', requireAuth, async (req, res) => {
       LEFT JOIN LATERAL (SELECT name, email FROM recipients WHERE board_id = b.id LIMIT 1) r ON true
       WHERE b.org_id = ${req.user.orgId}
       ORDER BY COALESCE(bs.last_activity_at, b.created_at) DESC`;
+
+    // Attach each board's best engagement score + stakeholder count.
+    await ensureViewerTables().catch(() => {});
+    const ids = boards.map(b => String(b.id));
+    if (ids.length) {
+      const watch = await sql`
+        SELECT board_id, viewer_id, video_id, MAX(seconds) AS seconds
+        FROM watch_events WHERE board_id = ANY(${ids})
+        GROUP BY board_id, viewer_id, video_id`.catch(() => []);
+      const durations = await sql`
+        SELECT bv.board_id, SUM(v.duration)::int AS total FROM videos v
+        JOIN board_videos bv ON bv.video_id::text = v.id::text
+        WHERE bv.board_id::text = ANY(${ids}) GROUP BY bv.board_id`.catch(() => []);
+      const viewers = await sql`
+        SELECT board_id, COUNT(*)::int AS n FROM board_viewers
+        WHERE board_id = ANY(${ids}) GROUP BY board_id`.catch(() => []);
+      boards.forEach(b => {
+        const bid = String(b.id);
+        const avail = (durations.find(d => String(d.board_id) === bid) || {}).total || 0;
+        const mine = watch.filter(w => w.board_id === bid);
+        const byViewer = {};
+        mine.forEach(w => {
+          byViewer[w.viewer_id] = (byViewer[w.viewer_id] || 0) + (Number(w.seconds) || 0);
+        });
+        const scores = Object.values(byViewer).map(secs => engagementScore(secs, avail));
+        b.engagement = scores.length ? Math.max(...scores) : 0;
+        b.engagement_band = engagementBand(b.engagement);
+        b.stakeholders = (viewers.find(v => v.board_id === bid) || {}).n || 0;
+      });
+    }
     res.json(boards);
   } catch (err) {
     console.error('boards error:', err);
@@ -817,7 +847,68 @@ app.get('/api/share/:token', async (req, res) => {
         tour = { ...t, steps };
       }
     }
-    res.json({ board, videos, tour, recipient: recipient || {}, ratings: (recipient && recipient.ratings) || {} });
+    // Viewer context: their own picks, their own score, and who else is here.
+    await ensureViewerTables().catch(() => {});
+    const viewerKey = req.query.vk || null;
+    const fwd = req.query.fwd || null;
+    const viewer = viewerKey ? await resolveViewer(board.id, { viewerKey, fwd }) : null;
+
+    // If the champion curated a subset for this person, show only that.
+    let curatedBy = null;
+    if (fwd) {
+      const [f] = await sql`SELECT * FROM board_forwards WHERE forward_token = ${fwd}`.catch(() => []);
+      if (f) {
+        curatedBy = { name: f.forwarded_by_email || null, note: f.note || null, role: f.role || null };
+        const picked = Array.isArray(f.video_ids) ? f.video_ids.map(String) : [];
+        if (picked.length) {
+          const subset = videos.filter(v => picked.includes(String(v.id)));
+          if (subset.length) videos = subset;
+        }
+      }
+    }
+
+    let ratings = (recipient && recipient.ratings) || {};
+    let engagement = { score: 0, band: engagementBand(0) };
+    if (viewer) {
+      const own = await sql`SELECT video_id, signal FROM viewer_ratings WHERE viewer_id = ${viewer.id}`.catch(() => []);
+      if (own.length) {
+        ratings = {};
+        own.forEach(r => { ratings[r.video_id] = r.signal; });
+      } else if (viewer.source === 'forward') {
+        ratings = {};   // a forwarded colleague starts with their own blank slate
+      }
+      const rows = await sql`
+        SELECT video_id, MAX(seconds) AS seconds FROM watch_events
+        WHERE board_id = ${String(board.id)} AND viewer_id = ${viewer.id} GROUP BY video_id`.catch(() => []);
+      const watched = rows.reduce((t, r) => t + (Number(r.seconds) || 0), 0);
+      const available = videos.reduce((t, v) => t + (Number(v.duration) || 0), 0);
+      const score = engagementScore(watched, available);
+      engagement = { score, watched, available, band: engagementBand(score) };
+    }
+
+    // Committee: who has been brought in, who has engaged, which roles are missing.
+    const viewers = await sql`
+      SELECT id, name, email, role, source, first_seen, last_seen FROM board_viewers
+      WHERE board_id = ${String(board.id)} ORDER BY first_seen ASC`.catch(() => []);
+    const forwards = await sql`
+      SELECT forwarded_to_email, role, viewed_at, created_at FROM board_forwards
+      WHERE board_id = ${board.id} ORDER BY created_at ASC`.catch(() => []);
+    const watchRows = await boardWatchByViewer(board.id);
+    const availableAll = videos.reduce((t, v) => t + (Number(v.duration) || 0), 0);
+    const committee = viewers.map(v => {
+      const secs = watchRows.filter(w => w.viewer_id === v.id)
+                            .reduce((t, w) => t + (Number(w.seconds) || 0), 0);
+      const sc = engagementScore(secs, availableAll);
+      return { id: v.id, name: v.name, email: v.email, role: v.role, source: v.source,
+               score: sc, band: engagementBand(sc), you: viewer ? v.id === viewer.id : false };
+    });
+
+    res.json({
+      board, videos, tour, recipient: recipient || {}, ratings,
+      engagement, committee, curatedBy,
+      invited: forwards.map(f => ({ email: f.forwarded_to_email, role: f.role, viewed: !!f.viewed_at })),
+      viewerId: viewer ? viewer.id : null,
+    });
   } catch (err) {
     console.error('share load error:', err);
     res.status(500).json({ error: 'Failed to load demo' });
@@ -1109,16 +1200,231 @@ setTimeout(checkUnviewedBoards, 5 * 60 * 1000);
 
 // ── Watch time tracking ──
 app.post('/api/share/:token/watch', async (req, res) => {
-  res.json({ ok: true });
   try {
-    const { videoId, seconds } = req.body;
-    if (!videoId || !seconds) return;
+    const { videoId, seconds, duration, viewerKey, fwd } = req.body || {};
+    if (!videoId) return res.json({ ok: true });
     const [board] = await sql`SELECT id FROM boards WHERE share_token = ${req.params.token}`;
-    if (!board) return;
-    // Update avg_watch_seconds on the video
-    await sql`ALTER TABLE videos ADD COLUMN IF NOT EXISTS avg_watch_seconds INT DEFAULT 0`.catch(()=>{});
-    await sql`UPDATE videos SET avg_watch_seconds = ${Math.round(seconds)} WHERE id = ${videoId}`.catch(()=>{});
-  } catch (e) { console.error('watch track error', e); }
+    if (!board) return res.json({ ok: true });
+
+    await ensureViewerTables();
+    const viewer = await resolveViewer(board.id, { viewerKey, fwd });
+    const secs = Math.max(0, Math.round(Number(seconds) || 0));
+    const dur = Math.max(0, Math.round(Number(duration) || 0));
+    const pct = dur > 0 ? Math.max(0, Math.min(100, Math.round((secs / dur) * 100))) : 0;
+
+    await sql`INSERT INTO watch_events (board_id, viewer_id, video_id, seconds, duration, pct)
+              VALUES (${String(board.id)}, ${viewer ? viewer.id : null}, ${String(videoId)}, ${secs}, ${dur}, ${pct})`
+      .catch((e) => console.error('watch insert failed:', e.message));
+
+    // Hand the viewer's own score back so the meter can update live.
+    let score = 0, watched = 0, available = 0;
+    if (viewer) {
+      const rows = await sql`
+        SELECT video_id, MAX(seconds) AS seconds FROM watch_events
+        WHERE board_id = ${String(board.id)} AND viewer_id = ${viewer.id}
+        GROUP BY video_id`.catch(() => []);
+      watched = rows.reduce((t, r) => t + (Number(r.seconds) || 0), 0);
+      const vids = await sql`
+        SELECT v.duration FROM videos v JOIN board_videos bv ON bv.video_id::text = v.id::text
+        WHERE bv.board_id::text = ${String(board.id)}`.catch(() => []);
+      available = vids.reduce((t, v) => t + (Number(v.duration) || 0), 0);
+      score = engagementScore(watched, available);
+    }
+    res.json({ ok: true, score, watched, available, band: engagementBand(score) });
+  } catch (e) {
+    console.error('watch track error', e);
+    res.json({ ok: true });
+  }
+});
+
+// ── CONSENSUS MAP ─────────────────────────────────────────────────────────────
+// Every stakeholder's traffic lights for one board, side by side, so the rep can
+// see where the buying committee agrees, splits, or hasn't shown up at all.
+app.get('/api/boards/:id/consensus', requireAuth, async (req, res) => {
+  try {
+    await ensureViewerTables();
+    const [board] = await sql`SELECT * FROM boards WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
+    if (!board) return res.status(404).json({ error: 'Board not found' });
+
+    const videos = await sql`
+      SELECT v.id, v.title, v.duration FROM videos v
+      JOIN board_videos bv ON bv.video_id::text = v.id::text
+      WHERE bv.board_id::text = ${String(board.id)}`.catch(() => []);
+    const viewers = await sql`
+      SELECT * FROM board_viewers WHERE board_id = ${String(board.id)} ORDER BY first_seen ASC`.catch(() => []);
+    const ratings = await sql`
+      SELECT vr.viewer_id, vr.video_id, vr.signal FROM viewer_ratings vr
+      JOIN board_viewers bv ON bv.id = vr.viewer_id
+      WHERE bv.board_id = ${String(board.id)}`.catch(() => []);
+    const watch = await boardWatchByViewer(board.id);
+    const available = videos.reduce((t, v) => t + (Number(v.duration) || 0), 0);
+
+    const people = viewers.map(v => {
+      const secs = watch.filter(w => w.viewer_id === v.id).reduce((t, w) => t + (Number(w.seconds) || 0), 0);
+      const score = engagementScore(secs, available);
+      const mine = {};
+      ratings.filter(r => r.viewer_id === v.id).forEach(r => { mine[r.video_id] = r.signal; });
+      return {
+        id: v.id, name: v.name, email: v.email, role: v.role, source: v.source,
+        score, band: engagementBand(score), ratings: mine,
+        ratedCount: Object.keys(mine).length,
+      };
+    });
+
+    // Per video: where does the committee agree, and where does it split?
+    const rows = videos.map(v => {
+      const signals = people.map(p => p.ratings[String(v.id)]).filter(Boolean);
+      const g = signals.filter(x => x === 'green').length;
+      const y = signals.filter(x => x === 'yellow').length;
+      const r = signals.filter(x => x === 'red').length;
+      let verdict = 'no-signal';
+      if (signals.length) {
+        if (g && r) verdict = 'split';
+        else if (g && g === signals.length) verdict = 'agreed-important';
+        else if (r && r === signals.length) verdict = 'agreed-irrelevant';
+        else verdict = 'mixed';
+      }
+      return { videoId: v.id, title: v.title, green: g, yellow: y, red: r, verdict };
+    });
+
+    const roles = ['boss', 'it', 'finance', 'colleague'];
+    const present = new Set(people.map(p => p.role).filter(Boolean));
+    res.json({
+      board: { id: board.id, title: board.title, prospect_org: board.prospect_org },
+      videos, people, rows,
+      missingRoles: roles.filter(r => !present.has(r)),
+      splits: rows.filter(x => x.verdict === 'split').length,
+    });
+  } catch (err) {
+    console.error('consensus error:', err);
+    res.status(500).json({ error: 'Failed to build consensus map: ' + (err.message || String(err)) });
+  }
+});
+
+// ── SIGNAL LIBRARY ────────────────────────────────────────────────────────────
+// What actually lands, aggregated across every board this org has ever sent.
+app.get('/api/analytics/signal-library', requireAuth, async (req, res) => {
+  try {
+    await ensureViewerTables();
+    const videos = await sql`SELECT id, title, tag, duration FROM videos WHERE org_id = ${req.user.orgId}`.catch(() => []);
+    const boards = await sql`SELECT id FROM boards WHERE org_id = ${req.user.orgId}`.catch(() => []);
+    const boardIds = boards.map(b => String(b.id));
+    if (!videos.length || !boardIds.length) return res.json({ videos: [], byRole: [], totals: {} });
+
+    const ratings = await sql`
+      SELECT vr.video_id, vr.signal, bv.role FROM viewer_ratings vr
+      JOIN board_viewers bv ON bv.id = vr.viewer_id
+      WHERE bv.board_id = ANY(${boardIds})`.catch(() => []);
+    const watch = await sql`
+      SELECT video_id, AVG(pct)::int AS avg_pct, COUNT(*)::int AS plays
+      FROM watch_events WHERE board_id = ANY(${boardIds}) GROUP BY video_id`.catch(() => []);
+
+    const rows = videos.map(v => {
+      const id = String(v.id);
+      const mine = ratings.filter(r => String(r.video_id) === id);
+      const g = mine.filter(r => r.signal === 'green').length;
+      const y = mine.filter(r => r.signal === 'yellow').length;
+      const red = mine.filter(r => r.signal === 'red').length;
+      const total = mine.length;
+      const w = watch.find(x => String(x.video_id) === id);
+      return {
+        id: v.id, title: v.title, tag: v.tag || 'other',
+        green: g, yellow: y, red: red, rated: total,
+        greenRate: total ? Math.round((g / total) * 100) : null,
+        skipRate: total ? Math.round((red / total) * 100) : null,
+        avgWatchPct: w ? w.avg_pct : null,
+        plays: w ? w.plays : 0,
+      };
+    }).sort((a, b) => (b.greenRate ?? -1) - (a.greenRate ?? -1));
+
+    // Same thing cut by who was doing the rating.
+    const roles = [...new Set(ratings.map(r => r.role).filter(Boolean))];
+    const byRole = roles.map(role => {
+      const mine = ratings.filter(r => r.role === role);
+      const counts = {};
+      mine.forEach(r => {
+        const k = String(r.video_id);
+        counts[k] = counts[k] || { green: 0, total: 0 };
+        counts[k].total++;
+        if (r.signal === 'green') counts[k].green++;
+      });
+      const ranked = Object.entries(counts)
+        .map(([vid, c]) => ({
+          videoId: vid,
+          title: (videos.find(v => String(v.id) === vid) || {}).title || 'Unknown',
+          greenRate: c.total ? Math.round((c.green / c.total) * 100) : 0,
+          rated: c.total,
+        }))
+        .sort((a, b) => b.greenRate - a.greenRate);
+      return { role, top: ranked.slice(0, 3), bottom: ranked.slice(-3).reverse() };
+    });
+
+    res.json({
+      videos: rows, byRole,
+      totals: {
+        ratedVideos: rows.filter(r => r.rated > 0).length,
+        totalRatings: ratings.length,
+        boards: boardIds.length,
+      },
+    });
+  } catch (err) {
+    console.error('signal library error:', err);
+    res.status(500).json({ error: 'Failed to build signal library: ' + (err.message || String(err)) });
+  }
+});
+
+// ── BUYER GROUPS (the panel existed; this endpoint never did) ─────────────────
+app.get('/api/analytics/buyer-group', requireAuth, async (req, res) => {
+  try {
+    await ensureViewerTables();
+    const boards = await sql`
+      SELECT id, title, prospect_org FROM boards WHERE org_id = ${req.user.orgId}
+      ORDER BY created_at DESC LIMIT 50`.catch(() => []);
+    if (!boards.length) return res.json({ buyerGroups: [], summary: { totalStakeholders: 0, totalOrganic: 0, avgDiscoveryRate: 0 } });
+    const ids = boards.map(b => String(b.id));
+
+    const viewers = await sql`SELECT * FROM board_viewers WHERE board_id = ANY(${ids})`.catch(() => []);
+    const watch = await sql`
+      SELECT board_id, viewer_id, video_id, MAX(seconds) AS seconds
+      FROM watch_events WHERE board_id = ANY(${ids})
+      GROUP BY board_id, viewer_id, video_id`.catch(() => []);
+    const durations = await sql`
+      SELECT bv.board_id, SUM(v.duration)::int AS total FROM videos v
+      JOIN board_videos bv ON bv.video_id::text = v.id::text
+      WHERE bv.board_id::text = ANY(${ids}) GROUP BY bv.board_id`.catch(() => []);
+
+    const buyerGroups = boards.map(b => {
+      const bid = String(b.id);
+      const mine = viewers.filter(v => v.board_id === bid);
+      const avail = (durations.find(d => String(d.board_id) === bid) || {}).total || 0;
+      const members = mine.map(v => {
+        const secs = watch.filter(w => w.viewer_id === v.id).reduce((t, w) => t + (Number(w.seconds) || 0), 0);
+        const score = engagementScore(secs, avail);
+        return { id: v.id, name: v.name, email: v.email, role: v.role, source: v.source,
+                 score, band: engagementBand(score), lastSeen: v.last_seen };
+      });
+      const organic = members.filter(m => m.source === 'forward').length;
+      return {
+        boardId: b.id, title: b.title, prospectOrg: b.prospect_org,
+        members, stakeholders: members.length, organic,
+        discoveryRate: members.length ? Math.round((organic / members.length) * 100) : 0,
+        engaged: members.filter(m => m.score >= 35).length,
+      };
+    }).filter(g => g.stakeholders > 0);
+
+    const totalStakeholders = buyerGroups.reduce((t, g) => t + g.stakeholders, 0);
+    const totalOrganic = buyerGroups.reduce((t, g) => t + g.organic, 0);
+    res.json({
+      buyerGroups,
+      summary: {
+        totalStakeholders, totalOrganic,
+        avgDiscoveryRate: totalStakeholders ? Math.round((totalOrganic / totalStakeholders) * 100) : 0,
+      },
+    });
+  } catch (err) {
+    console.error('buyer-group error:', err);
+    res.status(500).json({ error: 'Failed to build buyer groups: ' + (err.message || String(err)) });
+  }
 });
 
 // ── TOURS ─────────────────────────────────────────────────────────────────────
@@ -1349,14 +1655,119 @@ app.get('/api/public/tours/:id', async (req, res) => {
   }
 });
 
+// ── PER-VIEWER TRACKING ───────────────────────────────────────────────────────
+// Everything below (engagement meter, consensus map, signal library, buyer
+// groups) needs to know WHO did WHAT. Ratings used to be stored once per board
+// and watch time was a single global number per video, so neither was possible.
+async function ensureViewerTables() {
+  await sql`CREATE TABLE IF NOT EXISTS board_viewers (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    board_id TEXT NOT NULL,
+    viewer_key TEXT NOT NULL,
+    name TEXT,
+    email TEXT,
+    role TEXT,
+    source TEXT DEFAULT 'direct',
+    forwarded_by TEXT,
+    first_seen TIMESTAMPTZ DEFAULT NOW(),
+    last_seen TIMESTAMPTZ DEFAULT NOW()
+  )`.catch(() => {});
+  await sql`CREATE UNIQUE INDEX IF NOT EXISTS board_viewers_key_uniq
+            ON board_viewers (board_id, viewer_key)`.catch(() => {});
+  await sql`CREATE TABLE IF NOT EXISTS viewer_ratings (
+    viewer_id UUID NOT NULL,
+    video_id TEXT NOT NULL,
+    signal TEXT NOT NULL,
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+  )`.catch(() => {});
+  await sql`CREATE UNIQUE INDEX IF NOT EXISTS viewer_ratings_uniq
+            ON viewer_ratings (viewer_id, video_id)`.catch(() => {});
+  await sql`CREATE TABLE IF NOT EXISTS watch_events (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    board_id TEXT NOT NULL,
+    viewer_id UUID,
+    video_id TEXT NOT NULL,
+    seconds INT DEFAULT 0,
+    duration INT DEFAULT 0,
+    pct INT DEFAULT 0,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+  )`.catch(() => {});
+  await sql`CREATE INDEX IF NOT EXISTS watch_events_board_idx ON watch_events (board_id)`.catch(() => {});
+  await sql`ALTER TABLE board_forwards ADD COLUMN IF NOT EXISTS forward_token TEXT`.catch(() => {});
+  await sql`ALTER TABLE board_forwards ADD COLUMN IF NOT EXISTS video_ids JSONB DEFAULT '[]'::jsonb`.catch(() => {});
+}
+
+// Resolve (or create) the viewer behind a request. viewerKey is a random id the
+// share page keeps in localStorage; fwd is the token from a forwarded link.
+async function resolveViewer(boardId, { viewerKey, fwd, name, email, role }) {
+  if (!viewerKey) return null;
+  await ensureViewerTables();
+  const bid = String(boardId);
+
+  let fwdRow = null;
+  if (fwd) {
+    const [f] = await sql`SELECT * FROM board_forwards WHERE forward_token = ${fwd}`.catch(() => []);
+    if (f) {
+      fwdRow = f;
+      // First open of a forwarded link — stamp it so the rep sees it landed.
+      if (!f.viewed_at) {
+        await sql`UPDATE board_forwards SET viewed_at = NOW() WHERE id = ${f.id}`.catch(() => {});
+      }
+    }
+  }
+
+  const [existing] = await sql`
+    SELECT * FROM board_viewers WHERE board_id = ${bid} AND viewer_key = ${viewerKey}`.catch(() => []);
+  if (existing) {
+    await sql`UPDATE board_viewers SET last_seen = NOW(),
+      name  = COALESCE(${name || null}, name),
+      email = COALESCE(${email || null}, email),
+      role  = COALESCE(${role || null}, role)
+      WHERE id = ${existing.id}`.catch(() => {});
+    return existing;
+  }
+
+  const [created] = await sql`
+    INSERT INTO board_viewers (board_id, viewer_key, name, email, role, source, forwarded_by)
+    VALUES (${bid}, ${viewerKey},
+            ${name || (fwdRow ? null : null)},
+            ${email || (fwdRow ? fwdRow.forwarded_to_email : null)},
+            ${role || (fwdRow ? fwdRow.role : null)},
+            ${fwdRow ? 'forward' : 'direct'},
+            ${fwdRow ? fwdRow.forwarded_by_email : null})
+    RETURNING *`.catch(() => []);
+  return created || null;
+}
+
+// Engagement = how much of the board this viewer actually watched, 0-100.
+// Deliberately simple so the number is explainable to a rep and to a buyer.
+function engagementScore(watchedSeconds, availableSeconds) {
+  if (!availableSeconds || availableSeconds <= 0) return 0;
+  return Math.max(0, Math.min(100, Math.round((watchedSeconds / availableSeconds) * 100)));
+}
+
+function engagementBand(score) {
+  if (score >= 70) return { label: 'Highly engaged', color: '#22c55e' };
+  if (score >= 35) return { label: 'Warming up',     color: '#f59e0b' };
+  if (score > 0)   return { label: 'Just started',   color: '#f97316' };
+  return { label: 'Not started', color: '#6b7280' };
+}
+
+// Per-viewer watch totals for a board: best pct seen per video, summed.
+async function boardWatchByViewer(boardId) {
+  return await sql`
+    SELECT viewer_id, video_id, MAX(seconds) AS seconds, MAX(pct) AS pct
+    FROM watch_events WHERE board_id = ${String(boardId)}
+    GROUP BY viewer_id, video_id`.catch(() => []);
+}
+
 // ── TRAFFIC LIGHTS: prospect marks each video green / yellow / red ───────────
 app.post('/api/share/:token/ratings', async (req, res) => {
   try {
-    const { ratings } = req.body || {};
+    const { ratings, viewerKey, fwd } = req.body || {};
     if (!ratings || typeof ratings !== 'object') {
       return res.status(400).json({ error: 'ratings object required' });
     }
-    // Only keep the three valid signals.
     const clean = {};
     for (const [videoId, signal] of Object.entries(ratings)) {
       if (['green', 'yellow', 'red'].includes(signal)) clean[String(videoId)] = signal;
@@ -1365,14 +1776,20 @@ app.post('/api/share/:token/ratings', async (req, res) => {
     const [board] = await sql`SELECT id FROM boards WHERE share_token = ${req.params.token}`;
     if (!board) return res.status(404).json({ error: 'Demo not found' });
 
+    const viewer = await resolveViewer(board.id, { viewerKey, fwd });
+    if (viewer) {
+      // Replace this viewer's picks only — never anyone else's.
+      await sql`DELETE FROM viewer_ratings WHERE viewer_id = ${viewer.id}`.catch(() => {});
+      for (const [videoId, signal] of Object.entries(clean)) {
+        await sql`INSERT INTO viewer_ratings (viewer_id, video_id, signal)
+                  VALUES (${viewer.id}, ${videoId}, ${signal})`.catch(() => {});
+      }
+    }
+    // Keep the legacy board-level copy in step for the first/primary recipient.
     const [recipient] = await sql`
-      SELECT id FROM recipients WHERE board_id = ${board.id} ORDER BY created_at ASC LIMIT 1`;
-    if (recipient) {
-      await sql`UPDATE recipients SET ratings = ${JSON.stringify(clean)}::jsonb WHERE id = ${recipient.id}`;
-    } else {
-      // Forwarded viewer with no recipient row — keep their picks against the board.
-      await sql`INSERT INTO recipients (board_id, name, email, role, ratings)
-                VALUES (${board.id}, 'Viewer', '', '', ${JSON.stringify(clean)}::jsonb)`.catch(() => {});
+      SELECT id FROM recipients WHERE board_id = ${board.id} ORDER BY created_at ASC LIMIT 1`.catch(() => []);
+    if (recipient && (!viewer || viewer.source !== 'forward')) {
+      await sql`UPDATE recipients SET ratings = ${JSON.stringify(clean)}::jsonb WHERE id = ${recipient.id}`.catch(() => {});
     }
     res.json({ ok: true, saved: Object.keys(clean).length });
   } catch (err) {
@@ -1385,8 +1802,10 @@ app.post('/api/share/:token/ratings', async (req, res) => {
 app.post('/api/share/:token/forward', async (req, res) => {
   res.json({ ok: true }); // respond immediately
   try {
-    const { email, role, note } = req.body;
+    const { email, role, note, videoIds, fromName, fromEmail } = req.body;
     if (!email) return;
+    await ensureViewerTables().catch(() => {});
+    const forwardToken = crypto.randomBytes(9).toString('hex');
 
     const [board] = await sql`
       SELECT b.*, u.email as rep_email, u.full_name as rep_name, o.name as org_name
@@ -1409,13 +1828,15 @@ app.post('/api/share/:token/forward', async (req, res) => {
       created_at TIMESTAMPTZ DEFAULT NOW()
     )`.catch(()=>{});
 
-    await sql`INSERT INTO board_forwards (board_id, forwarded_by_email, forwarded_to_email, role, note)
-      VALUES (${board.id}, ${board.recipient_email || null}, ${email}, ${role || null}, ${note || null})
-    `.catch(()=>{});
+    await sql`INSERT INTO board_forwards (board_id, forwarded_by_email, forwarded_to_email, role, note, forward_token, video_ids)
+      VALUES (${board.id}, ${fromEmail || null}, ${email}, ${role || null}, ${note || null},
+              ${forwardToken}, ${JSON.stringify(Array.isArray(videoIds) ? videoIds : [])}::jsonb)
+    `.catch((e)=>console.error('forward insert failed:', e.message));
 
-    const shareUrl = `${process.env.APP_URL || 'https://app.demoflow.io'}/share/${board.share_token}`;
+    // Carries the forward token so we know who this is and what they were sent.
+    const shareUrl = `${process.env.APP_URL || 'https://demoflow.onrender.com'}/share/${board.share_token}?fwd=${forwardToken}`;
     const roleLabel = {boss:'your boss',it:'your IT / Security team',finance:'your finance team',colleague:'a colleague'}[role] || 'a colleague';
-    const senderName = board.recipient_name || 'Your colleague';
+    const senderName = fromName || board.recipient_name || 'Your colleague';
     const noteHtml = note ? `<p style="background:#f9f9f9;border-left:3px solid #6C63FF;padding:10px 14px;border-radius:0 8px 8px 0;font-style:italic;">${note}</p>` : '';
 
     // Email the forwarded-to person
