@@ -471,8 +471,8 @@ app.get('/api/boards/:id', requireAuth, async (req, res) => {
     const videos = await sql`
       SELECT v.* FROM videos v
       JOIN board_videos bv ON bv.video_id = v.id::text
-      WHERE bv.board_id = ${String(board.id)}
-      ORDER BY v.created_at ASC`.catch(() => []);
+      WHERE bv.board_id = ${String(board.id)}`
+      .catch((e) => { console.error('board detail: video lookup failed:', e.message); return []; });
     const viewLog = await sql`
       SELECT viewer_ip, created_at FROM board_view_log
       WHERE board_id = ${board.id} ORDER BY created_at DESC LIMIT 100`.catch(() => []);
@@ -779,12 +779,18 @@ app.get('/api/share/:token', async (req, res) => {
     `;
     if (!board) return res.status(404).json({ error: 'Demo not found' });
 
-    const videos = await sql`
+    // No ORDER BY on a board_videos column: the table's shape varies by age and
+    // a missing column here throws, which the catch would turn into "no videos".
+    let videos = await sql`
+      SELECT v.*, bv.sort_order AS _ord FROM videos v
+      JOIN board_videos bv ON bv.video_id = v.id::text
+      WHERE bv.board_id = ${String(board.id)}
+    `.catch(async () => await sql`
       SELECT v.* FROM videos v
       JOIN board_videos bv ON bv.video_id = v.id::text
       WHERE bv.board_id = ${String(board.id)}
-      ORDER BY bv.created_at ASC
-    `.catch(() => []);
+    `.catch((e) => { console.error('share: video lookup failed:', e.message); return []; }));
+    videos = (videos || []).sort((a, b) => (a._ord ?? 0) - (b._ord ?? 0));
 
     const [recipient] = await sql`
       SELECT * FROM recipients WHERE board_id = ${board.id} ORDER BY created_at ASC LIMIT 1
