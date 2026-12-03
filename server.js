@@ -965,8 +965,11 @@ app.get('/api/share/:token', async (req, res) => {
     } catch (e) { console.error('journey lookup failed (non-fatal):', e.message); }
 
     const host = await boardHost(board);
+    const dp = await domainPolicy(board).catch(() => ({ on: false, allowed: [] }));
+    const sharing = { domainLock: !!dp.on, allowed: dp.allowed || [] };
 
     res.json({
+      sharing,
       board, videos, tour, recipient: recipient || {}, ratings,
       engagement, committee, curatedBy, journey, upNext, host,
       invited: forwards.map(f => ({ email: f.forwarded_to_email, role: f.role, viewed: !!f.viewed_at })),
@@ -1678,6 +1681,7 @@ app.post('/api/tours/:id/steps', requireAuth, async (req, res) => {
 app.patch('/api/tours/:id/steps/:stepId', requireAuth, async (req, res) => {
   const { title, description, hotspots } = req.body || {};
   try {
+    if (!(await ownsTour(req.user.orgId, req.params.id))) return res.status(404).json(DENY);
     await ensureTourTables();
     const [existing] = await sql`SELECT * FROM tour_steps WHERE id = ${req.params.stepId} AND tour_id = ${req.params.id}`;
     if (!existing) return res.status(404).json({ error: 'Step not found' });
@@ -1697,6 +1701,7 @@ app.patch('/api/tours/:id/steps/:stepId', requireAuth, async (req, res) => {
 
 app.delete('/api/tours/:id/steps/:stepId', requireAuth, async (req, res) => {
   try {
+    if (!(await ownsTour(req.user.orgId, req.params.id))) return res.status(404).json(DENY);
     await sql`DELETE FROM tour_steps WHERE id = ${req.params.stepId} AND tour_id = ${req.params.id}`;
     res.json({ ok: true });
   } catch (err) {
@@ -1708,6 +1713,7 @@ app.delete('/api/tours/:id/steps/:stepId', requireAuth, async (req, res) => {
 // Writes a caption for a screenshot. Uses Anthropic when a key is present.
 app.post('/api/tours/:id/steps/:stepId/ai-describe', requireAuth, async (req, res) => {
   try {
+    if (!(await ownsTour(req.user.orgId, req.params.id))) return res.status(404).json(DENY);
     await ensureTourTables();
     const [step] = await sql`SELECT * FROM tour_steps WHERE id = ${req.params.stepId} AND tour_id = ${req.params.id}`;
     if (!step) return res.status(404).json({ error: 'Step not found' });
@@ -1931,6 +1937,7 @@ app.post('/api/boards/:id/plan', requireAuth, async (req, res) => {
   if (!title) return res.status(400).json({ error: 'title required' });
   try {
     await ensurePlanTables();
+    if (!(await ownsBoard(req.user.orgId, req.params.id))) return res.status(404).json(DENY);
     const planKey = await planKeyFor(req.params.id);
     const [{ next }] = await sql`
       SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM partner_plan
@@ -1966,6 +1973,7 @@ async function patchPlanItem(id, body) {
 
 app.patch('/api/boards/:id/plan/:itemId', requireAuth, async (req, res) => {
   try {
+    if (!(await ownsPlanItem(req.user.orgId, req.params.itemId))) return res.status(404).json(DENY);
     const item = await patchPlanItem(req.params.itemId, req.body);
     if (!item) return res.status(404).json({ error: 'Step not found' });
     res.json(item);
@@ -1977,8 +1985,11 @@ app.patch('/api/boards/:id/plan/:itemId', requireAuth, async (req, res) => {
 
 app.delete('/api/boards/:id/plan/:itemId', requireAuth, async (req, res) => {
   try {
-    await sql`DELETE FROM partner_plan WHERE parent_id = ${req.params.itemId}`.catch(() => {});
-    await sql`DELETE FROM partner_plan WHERE id = ${req.params.itemId} AND board_id = ${await planKeyFor(req.params.id)}`;
+    if (!(await ownsPlanItem(req.user.orgId, req.params.itemId))) return res.status(404).json(DENY);
+    const key = await planKeyFor(req.params.id);
+    // Scope the child delete too: parent_id alone reaches into any organisation.
+    await sql`DELETE FROM partner_plan WHERE parent_id = ${req.params.itemId} AND board_id = ${key}`.catch(() => {});
+    await sql`DELETE FROM partner_plan WHERE id = ${req.params.itemId} AND board_id = ${key}`;
     res.json({ ok: true });
   } catch (err) {
     res.status(500).json({ error: 'Failed to remove step' });
@@ -2157,9 +2168,24 @@ app.post('/api/share/:token/identify', async (req, res) => {
   try {
     const { viewerKey, fwd, name, email, role, claimViewerId } = req.body || {};
     if (!viewerKey) return res.status(400).json({ error: 'viewerKey required' });
-    const [board] = await sql`SELECT id FROM boards WHERE share_token = ${req.params.token}`;
+    const [board] = await sql`SELECT * FROM boards WHERE share_token = ${req.params.token}`;
     if (!board) return res.status(404).json({ error: 'Demo not found' });
     await ensureViewerTables();
+
+    // Someone typing their own address into "I'm new here" is the other way
+    // into a demo, so the same rule applies. A colleague who arrived through a
+    // forward was already checked when that forward was sent.
+    if (email && !fwd) {
+      const policy = await domainPolicy(board);
+      const verdict = domainAllows(policy, email);
+      if (!verdict.ok) {
+        await logActivity({ boardId: board.id, kind: 'access_blocked',
+          title: `Access from outside ${policy.anchor || 'the company'} blocked`,
+          body: `${email} tried to open this demo.`,
+          payload: { email, domain: verdict.domain || '' } }).catch(() => {});
+        return res.status(403).json({ error: verdict.error, blocked: true, allowed: policy.allowed });
+      }
+    }
 
     // "That's me" — claim an existing person on this board rather than duplicating them.
     if (claimViewerId) {
@@ -2242,21 +2268,43 @@ app.post('/api/share/:token/ratings', async (req, res) => {
 
 // ── FORWARD (internal sharing) ──
 app.post('/api/share/:token/forward', async (req, res) => {
-  res.json({ ok: true }); // respond immediately
-  try {
-    const { email, role, note, videoIds, fromName, fromEmail } = req.body;
-    if (!email) return;
-    await ensureViewerTables().catch(() => {});
-    const forwardToken = crypto.randomBytes(9).toString('hex');
+  // Validate before answering. The old version replied "ok" immediately, so a
+  // rejected or failed forward still looked like a success to the sender.
+  const { email, role, note, videoIds, fromName, fromEmail } = req.body || {};
+  if (!email) return res.status(400).json({ error: 'An email address is needed' });
 
-    const [board] = await sql`
+  let board;
+  try {
+    await ensureViewerTables().catch(() => {});
+    const [b] = await sql`
       SELECT b.*, u.email as rep_email, u.full_name as rep_name, o.name as org_name
       FROM boards b
       JOIN users u ON u.id = b.created_by
       JOIN organizations o ON o.id = b.org_id
       WHERE b.share_token = ${req.params.token}
     `;
-    if (!board) return;
+    if (!b) return res.status(404).json({ error: 'Demo not found' });
+    board = b;
+
+    // The domain rule, enforced here rather than hinted at in the UI.
+    const policy = await domainPolicy(board);
+    const verdict = domainAllows(policy, email);
+    if (!verdict.ok) {
+      await logActivity({ boardId: board.id, kind: 'share_blocked',
+        title: `Share outside ${policy.anchor || 'the company'} blocked`,
+        body: `${fromEmail || 'Someone'} tried to forward this to ${email}.`,
+        payload: { to: email, from: fromEmail || '', domain: verdict.domain || '' } }).catch(() => {});
+      return res.status(403).json({ error: verdict.error, blocked: true, allowed: policy.allowed });
+    }
+  } catch (err) {
+    console.error('forward validation error:', err);
+    return res.status(500).json({ error: 'Could not send that right now' });
+  }
+
+  res.json({ ok: true });   // accepted — the email itself goes out behind this
+
+  try {
+    const forwardToken = crypto.randomBytes(9).toString('hex');
 
     // Track the forward
     await sql`CREATE TABLE IF NOT EXISTS board_forwards (
@@ -2316,6 +2364,7 @@ app.post('/api/share/:token/forward', async (req, res) => {
 // Get forwards for a board (for dashboard analytics)
 app.get('/api/boards/:id/forwards', requireAuth, async (req, res) => {
   try {
+    if (!(await ownsBoard(req.user.orgId, req.params.id))) return res.status(404).json(DENY);
     await sql`CREATE TABLE IF NOT EXISTS board_forwards (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       board_id UUID NOT NULL,
@@ -2398,6 +2447,7 @@ app.post('/api/boards/:id/qa/:qid/answer', requireAuth, async (req, res) => {
   const { answer } = req.body;
   if (!answer) return res.status(400).json({ error: 'answer required' });
   try {
+    if (!(await ownsBoard(req.user.orgId, req.params.id))) return res.status(404).json(DENY);
     const [qa] = await sql`
       UPDATE board_qa SET answer = ${answer}, answered_at = NOW()
       WHERE id = ${req.params.qid} AND board_id = ${req.params.id}
@@ -2436,6 +2486,7 @@ app.post('/api/boards/:id/qa/:qid/answer', requireAuth, async (req, res) => {
 
 app.get('/api/boards/:id/map', async (req, res) => {
   try {
+    if (!(await ownsBoard(req.user.orgId, req.params.id))) return res.status(404).json(DENY);
     await sql`CREATE TABLE IF NOT EXISTS board_map (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       board_id UUID NOT NULL, title TEXT NOT NULL,
@@ -2451,6 +2502,7 @@ app.get('/api/boards/:id/map', async (req, res) => {
 app.post('/api/boards/:id/map', requireAuth, async (req, res) => {
   const { title, owner, dueDate } = req.body;
   try {
+    if (!(await ownsBoard(req.user.orgId, req.params.id))) return res.status(404).json(DENY);
     const [item] = await sql`
       INSERT INTO board_map (board_id, title, owner, due_date)
       VALUES (${req.params.id}, ${title}, ${owner||'both'}, ${dueDate||null})
@@ -2463,16 +2515,19 @@ app.post('/api/boards/:id/map', requireAuth, async (req, res) => {
 app.patch('/api/boards/:id/map/:mid', async (req, res) => {
   const { done, title } = req.body;
   try {
+    if (!(await ownsBoard(req.user.orgId, req.params.id))) return res.status(404).json(DENY);
     const updates = [];
     if (done !== undefined) updates.push(sql`done = ${done}`);
     if (title !== undefined) updates.push(sql`title = ${title}`);
-    const [item] = await sql`UPDATE board_map SET done = ${done??false} WHERE id = ${req.params.mid} RETURNING *`;
+    const [item] = await sql`UPDATE board_map SET done = ${done??false}
+      WHERE id = ${req.params.mid} AND board_id = ${req.params.id} RETURNING *`;
     res.json(item);
   } catch (err) { res.status(500).json({ error: 'Failed to update MAP item' }); }
 });
 
 app.delete('/api/boards/:id/map/:mid', requireAuth, async (req, res) => {
   try {
+    if (!(await ownsBoard(req.user.orgId, req.params.id))) return res.status(404).json(DENY);
     await sql`DELETE FROM board_map WHERE id = ${req.params.mid} AND board_id = ${req.params.id}`;
     res.json({ ok: true });
   } catch (err) { res.status(500).json({ error: 'Failed to delete MAP item' }); }
@@ -3031,7 +3086,10 @@ app.patch('/api/deals/:id/plan/:itemId', requireAuth, async (req, res) => {
     await ensureDealTables();
     const [deal] = await sql`SELECT id, name FROM deals WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
     if (!deal) return res.status(404).json({ error: 'Deal not found' });
-    const [before] = await sql`SELECT title, status FROM partner_plan WHERE id = ${req.params.itemId}`.catch(() => []);
+    const [before] = await sql`
+      SELECT title, status FROM partner_plan
+      WHERE id = ${req.params.itemId} AND board_id = ${String(deal.id)}`.catch(() => []);
+    if (!before) return res.status(404).json(DENY);
     const item = await patchPlanItem(req.params.itemId, req.body);
     if (!item) return res.status(404).json({ error: 'Step not found' });
     if (before && req.body && req.body.status && req.body.status !== before.status) {
@@ -3050,7 +3108,8 @@ app.delete('/api/deals/:id/plan/:itemId', requireAuth, async (req, res) => {
     await ensureDealTables();
     const [deal] = await sql`SELECT id FROM deals WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
     if (!deal) return res.status(404).json({ error: 'Deal not found' });
-    await sql`DELETE FROM partner_plan WHERE parent_id = ${req.params.itemId}`.catch(() => {});
+    await sql`DELETE FROM partner_plan
+              WHERE parent_id = ${req.params.itemId} AND board_id = ${String(deal.id)}`.catch(() => {});
     await sql`DELETE FROM partner_plan WHERE id = ${req.params.itemId} AND board_id = ${String(deal.id)}`;
     res.json({ ok: true });
   } catch (err) {
@@ -4844,6 +4903,208 @@ app.patch('/api/admin/accounts/:orgId', requireAuth, requireSuperAdmin, async (r
     res.json(updated);
   } catch (err) {
     res.status(500).json({ error: 'Failed to update: ' + (err.message || String(err)) });
+  }
+});
+
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  TENANT ISOLATION
+//  Every route that takes an id from the URL must prove that id belongs to the
+//  caller's organisation before touching it. Without this, knowing a UUID is
+//  the same as having permission, across organisations.
+// ══════════════════════════════════════════════════════════════════════════════
+
+// Both sides cast: these tables predate this file and their id types vary.
+async function ownsBoard(orgId, boardId) {
+  if (!orgId || !boardId) return false;
+  const [b] = await sql`
+    SELECT 1 AS ok FROM boards
+    WHERE id::text = ${String(boardId)} AND org_id::text = ${String(orgId)}`.catch(() => []);
+  return !!b;
+}
+
+async function ownsDeal(orgId, dealId) {
+  if (!orgId || !dealId) return false;
+  const [d] = await sql`
+    SELECT 1 AS ok FROM deals
+    WHERE id::text = ${String(dealId)} AND org_id::text = ${String(orgId)}`.catch(() => []);
+  return !!d;
+}
+
+async function ownsTour(orgId, tourId) {
+  if (!orgId || !tourId) return false;
+  const [t] = await sql`
+    SELECT 1 AS ok FROM tours
+    WHERE id::text = ${String(tourId)} AND org_id::text = ${String(orgId)}`.catch(() => []);
+  return !!t;
+}
+
+// partner_plan.board_id holds a board id for a standalone board, or a deal id
+// once the board joins a journey. Either has to resolve inside the org.
+async function planKeyInOrg(orgId, key) {
+  if (!orgId || !key) return false;
+  if (await ownsBoard(orgId, key)) return true;
+  return ownsDeal(orgId, key);
+}
+
+async function ownsPlanItem(orgId, itemId) {
+  if (!orgId || !itemId) return false;
+  const [row] = await sql`SELECT board_id FROM partner_plan WHERE id = ${itemId}`.catch(() => []);
+  if (!row) return false;
+  return planKeyInOrg(orgId, row.board_id);
+}
+
+const DENY = { error: 'Not found' };   // never confirm that someone else's id exists
+
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  DOMAIN LOCK: a demo sent to @gong.io stays inside @gong.io
+// ══════════════════════════════════════════════════════════════════════════════
+
+// Locking to a free mailbox provider would mean locking to nothing, so these
+// never anchor a lock. A board sent to a gmail address stays open unless the
+// rep names the domains by hand.
+const FREE_EMAIL_DOMAINS = new Set([
+  'gmail.com', 'googlemail.com', 'yahoo.com', 'yahoo.co.uk', 'hotmail.com', 'hotmail.co.uk',
+  'outlook.com', 'live.com', 'msn.com', 'icloud.com', 'me.com', 'mac.com', 'aol.com',
+  'proton.me', 'protonmail.com', 'pm.me', 'gmx.com', 'gmx.de', 'mail.com', 'zoho.com',
+  'yandex.com', 'fastmail.com', 'hey.com', 'tutanota.com', 'qq.com', '163.com', '126.com',
+]);
+
+function emailDomain(email) {
+  const m = String(email || '').trim().toLowerCase().match(/^[^@\s]+@([^@\s]+)$/);
+  return m ? m[1] : '';
+}
+
+function isFreeDomain(d) { return FREE_EMAIL_DOMAINS.has(String(d || '').toLowerCase()); }
+
+// gong.io and mail.gong.io are the same company; gong.io and notgong.io are not.
+function domainMatches(candidate, allowed) {
+  const c = String(candidate || '').toLowerCase();
+  const a = String(allowed || '').toLowerCase();
+  if (!c || !a) return false;
+  return c === a || c.endsWith('.' + a);
+}
+
+async function ensureDomainColumns() {
+  await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS domain_lock BOOLEAN`.catch(() => {});
+  await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS locked_domain TEXT`.catch(() => {});
+  await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS allowed_domains JSONB DEFAULT '[]'::jsonb`.catch(() => {});
+  await sql`ALTER TABLE org_settings ADD COLUMN IF NOT EXISTS domain_lock_default BOOLEAN DEFAULT TRUE`.catch(() => {});
+
+  // A board with no explicit choice falls back to the org default, which is on.
+  // Applying that to boards that already exist would start refusing forwards on
+  // demos that are live right now, so those are pinned off exactly once. Boards
+  // created from here on keep NULL and follow the org default.
+  await sql`CREATE TABLE IF NOT EXISTS schema_migrations (
+    key TEXT PRIMARY KEY, applied_at TIMESTAMPTZ DEFAULT NOW())`.catch(() => {});
+  const first = await sql`
+    INSERT INTO schema_migrations (key) VALUES ('domain_lock_backfill_v1')
+    ON CONFLICT (key) DO NOTHING RETURNING key`.catch(() => []);
+  if (first && first.length) {
+    const r = await sql`UPDATE boards SET domain_lock = FALSE WHERE domain_lock IS NULL`.catch(() => null);
+    console.log('domain lock: existing boards left unlocked', r ? '' : '(backfill skipped)');
+  }
+}
+
+// Work out the policy for one board: is the lock on, and which domains pass.
+// Returns { on, anchor, allowed[], reason } — `reason` explains an off state so
+// the rep is never left wondering why nothing is being blocked.
+async function domainPolicy(board) {
+  await ensureDomainColumns();
+  const extra = Array.isArray(board.allowed_domains)
+    ? board.allowed_domains.map(d => String(d).toLowerCase().trim()).filter(Boolean)
+    : [];
+
+  // Org default applies when the board has made no explicit choice.
+  let on = board.domain_lock;
+  if (on === null || on === undefined) {
+    const [s] = await sql`SELECT domain_lock_default FROM org_settings WHERE org_id::text = ${String(board.org_id)}`.catch(() => []);
+    on = s && s.domain_lock_default !== null && s.domain_lock_default !== undefined ? !!s.domain_lock_default : true;
+  }
+  if (!on) return { on: false, anchor: '', allowed: extra, reason: 'turned off for this demo' };
+
+  // The anchor is whatever was stored, else the first recipient's domain.
+  let anchor = (board.locked_domain || '').toLowerCase().trim();
+  if (!anchor) {
+    const [r] = await sql`
+      SELECT email FROM recipients WHERE board_id = ${board.id}
+      ORDER BY created_at ASC LIMIT 1`.catch(() => []);
+    anchor = emailDomain(r && r.email);
+    if (anchor && !isFreeDomain(anchor)) {
+      await sql`UPDATE boards SET locked_domain = ${anchor} WHERE id = ${board.id}`.catch(() => {});
+    }
+  }
+
+  if (!anchor) return { on: false, anchor: '', allowed: extra, reason: 'no recipient to lock to yet' };
+  if (isFreeDomain(anchor) && !extra.length) {
+    return { on: false, anchor, allowed: extra, reason: `${anchor} is a personal email provider` };
+  }
+  const allowed = [...new Set([anchor, ...extra].filter(d => d && !isFreeDomain(d) || extra.includes(d)))];
+  return { on: true, anchor, allowed, reason: '' };
+}
+
+// The one place that answers "may this address see this demo?".
+function domainAllows(policy, email) {
+  if (!policy || !policy.on) return { ok: true };
+  const d = emailDomain(email);
+  if (!d) return { ok: false, error: 'That does not look like an email address.' };
+  const hit = policy.allowed.some(a => domainMatches(d, a));
+  if (hit) return { ok: true };
+  const list = policy.allowed.map(a => '@' + a).join(' or ');
+  return { ok: false, domain: d,
+    error: `This demo is limited to ${list} addresses. Ask ${'the person who sent it'} if someone outside needs access.` };
+}
+
+// Rep-side: read and change the policy for a board.
+app.get('/api/boards/:id/domain-lock', requireAuth, async (req, res) => {
+  try {
+    if (!(await ownsBoard(req.user.orgId, req.params.id))) return res.status(404).json(DENY);
+    const [board] = await sql`SELECT * FROM boards WHERE id = ${req.params.id}`;
+    const policy = await domainPolicy(board);
+    res.json({ ...policy, explicit: board.domain_lock, extra: Array.isArray(board.allowed_domains) ? board.allowed_domains : [] });
+  } catch (err) {
+    console.error('domain lock read error:', err);
+    res.status(500).json({ error: 'Failed to load the sharing rule: ' + (err.message || String(err)) });
+  }
+});
+
+app.patch('/api/boards/:id/domain-lock', requireAuth, async (req, res) => {
+  const { on, allowedDomains, lockedDomain } = req.body || {};
+  try {
+    if (!(await ownsBoard(req.user.orgId, req.params.id))) return res.status(404).json(DENY);
+    await ensureDomainColumns();
+    const clean = Array.isArray(allowedDomains)
+      ? [...new Set(allowedDomains.map(d => String(d).toLowerCase().replace(/^@/, '').trim()).filter(Boolean))]
+      : null;
+    await sql`
+      UPDATE boards SET
+        domain_lock = ${on === undefined ? null : (on === null ? null : !!on)},
+        allowed_domains = COALESCE(${clean === null ? null : JSON.stringify(clean)}::jsonb, allowed_domains),
+        locked_domain = COALESCE(${lockedDomain === undefined ? null : String(lockedDomain || '').toLowerCase().replace(/^@/, '').trim() || null}, locked_domain)
+      WHERE id = ${req.params.id}`;
+    const [board] = await sql`SELECT * FROM boards WHERE id = ${req.params.id}`;
+    const policy = await domainPolicy(board);
+    res.json({ ...policy, explicit: board.domain_lock, extra: Array.isArray(board.allowed_domains) ? board.allowed_domains : [] });
+  } catch (err) {
+    console.error('domain lock save error:', err);
+    res.status(500).json({ error: 'Failed to save the sharing rule: ' + (err.message || String(err)) });
+  }
+});
+
+// Org-wide default, so the policy is set once rather than per board.
+app.patch('/api/settings/domain-lock', requireAuth, async (req, res) => {
+  const { on } = req.body || {};
+  try {
+    await ensureRoiTables();
+    await ensureDomainColumns();
+    await sql`
+      INSERT INTO org_settings (org_id, domain_lock_default, updated_at)
+      VALUES (${req.user.orgId}, ${!!on}, NOW())
+      ON CONFLICT (org_id) DO UPDATE SET domain_lock_default = EXCLUDED.domain_lock_default, updated_at = NOW()`;
+    res.json({ ok: true, on: !!on });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to save: ' + (err.message || String(err)) });
   }
 });
 
