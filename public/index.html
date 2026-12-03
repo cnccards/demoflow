@@ -2440,6 +2440,149 @@ function ProfilePanel({toast,onSaved}){
   );
 }
 
+// ── ADMIN: who gets in ──
+const ACC_STATUS={pending:{label:'Waiting',color:'#f59e0b'},active:{label:'Active',color:'#22c55e'},
+  declined:{label:'Declined',color:'#ef4444'},suspended:{label:'Suspended',color:'#6B7280'}};
+
+function AdminPanel({toast}){
+  const say=toast||(m=>alert(m));
+  const[d,setD]=useState(null);const[err,setErr]=useState('');
+  const[filter,setFilter]=useState('pending');const[busy,setBusy]=useState('');
+  const[declining,setDeclining]=useState(null);const[reason,setReason]=useState('');
+
+  const load=()=>api('/admin/accounts').then(r=>{
+    if(r&&r.error)setErr(r.error);else{setD(r);setErr('');}
+  }).catch(e=>setErr(e.message));
+  useEffect(()=>{load();},[]);
+
+  const approve=async(id,tier)=>{
+    setBusy(id);
+    try{const r=await api(`/admin/accounts/${id}/approve`,{method:'POST',body:JSON.stringify({tier,trialDays:30})});
+      if(r&&r.error)say('⚠️ '+r.error);
+      else say(r.emailed?'✅ Approved — they have been emailed':'✅ Approved (no email went out — check email settings)');
+      load();}
+    catch(e){say('⚠️ '+e.message);}
+    setBusy('');
+  };
+  const decline=async(id)=>{
+    setBusy(id);
+    try{await api(`/admin/accounts/${id}/decline`,{method:'POST',body:JSON.stringify({reason})});
+      setDeclining(null);setReason('');say('Declined');load();}
+    catch(e){say('⚠️ '+e.message);}
+    setBusy('');
+  };
+  const setTier=async(id,tier)=>{
+    try{await api(`/admin/accounts/${id}`,{method:'PATCH',body:JSON.stringify({tier})});load();}
+    catch(e){say('⚠️ '+e.message);}
+  };
+  const setStatus=async(id,status)=>{
+    try{await api(`/admin/accounts/${id}`,{method:'PATCH',body:JSON.stringify({status})});load();}
+    catch(e){say('⚠️ '+e.message);}
+  };
+
+  if(err)return<div style={{color:C.muted,fontSize:12,padding:20}}>{err}</div>;
+  if(!d)return<div style={{color:C.muted,fontSize:12,padding:20}}>Loading accounts…</div>;
+
+  const accounts=d.accounts||[];
+  const pending=accounts.filter(a=>a.status==='pending');
+  const rows=filter==='all'?accounts:accounts.filter(a=>a.status===filter);
+  const FILTERS=[['pending',`Waiting (${pending.length})`],['active','Active'],['declined','Declined'],['all','All']];
+
+  return(
+    <div style={{maxWidth:980}}>
+      <div style={{fontSize:12,color:C.muted,lineHeight:1.65,marginBottom:16,maxWidth:600}}>
+        Nobody gets in until you let them. Approving as <b style={{color:C.text}}>Sandbox</b> gives them the
+        demo product only — boards, videos, tours and their profile. <b style={{color:C.text}}>Full</b> opens
+        up deals, inspection, leadership and CRM sync.
+      </div>
+
+      <div style={{display:'flex',gap:6,marginBottom:14,flexWrap:'wrap'}}>
+        {FILTERS.map(([id,label])=>(
+          <div key={id} onClick={()=>setFilter(id)}
+            style={{fontSize:11,fontWeight:600,padding:'5px 11px',borderRadius:20,cursor:'pointer',
+              border:`1px solid ${filter===id?C.accent:C.border}`,
+              background:filter===id?`${C.accent}22`:'transparent',color:filter===id?C.accent:C.muted}}>{label}</div>))}
+      </div>
+
+      {!rows.length&&(
+        <div style={{textAlign:'center',padding:'44px 20px',color:C.muted}}>
+          <div style={{fontSize:30,marginBottom:9}}>{filter==='pending'?'✓':'—'}</div>
+          <div style={{fontSize:12.5,color:C.text,fontWeight:600}}>
+            {filter==='pending'?'Nothing waiting':'Nothing here'}</div>
+        </div>)}
+
+      <div style={{display:'grid',gap:9}}>
+        {rows.map(a=>{
+          const st=ACC_STATUS[a.status]||ACC_STATUS.active;
+          return(
+            <div key={a.id} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,
+              padding:'14px 16px',borderLeft:`3px solid ${st.color}`}}>
+              <div style={{display:'flex',alignItems:'flex-start',gap:12,flexWrap:'wrap'}}>
+                <div style={{flex:1,minWidth:200}}>
+                  <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:3,flexWrap:'wrap'}}>
+                    <span style={{fontSize:13.5,fontWeight:700,color:C.text}}>{a.name}</span>
+                    <Tag color={st.color}>{st.label}</Tag>
+                    <Tag color={a.tier==='full'?C.accent:C.muted}>{a.tier==='full'?'Full':'Sandbox'}</Tag>
+                  </div>
+                  <div style={{fontSize:11,color:C.muted}}>
+                    {a.ownerName?a.ownerName+' · ':''}{a.ownerEmail||'no owner'}
+                    {' · '}{a.members} member{a.members===1?'':'s'} · {a.boards} board{a.boards===1?'':'s'}
+                    {a.requested_at?` · asked ${new Date(a.requested_at).toLocaleDateString()}`:''}
+                  </div>
+                  {a.signup_note?<div style={{fontSize:11.5,color:'#9CA3AF',marginTop:7,lineHeight:1.55,
+                    borderLeft:`2px solid ${C.border}`,paddingLeft:9}}>{a.signup_note}</div>:null}
+                  {a.decline_reason?<div style={{fontSize:11,color:'#ef4444',marginTop:6}}>Declined: {a.decline_reason}</div>:null}
+                </div>
+
+                <div style={{display:'flex',gap:7,alignItems:'center',flexWrap:'wrap',flexShrink:0}}>
+                  {a.status==='pending'?(
+                    <>
+                      <Btn color={C.accent} onClick={()=>approve(a.id,'sandbox')} disabled={busy===a.id}
+                        style={{fontSize:11,padding:'7px 13px'}}>
+                        {busy===a.id?'…':'Approve — Sandbox'}</Btn>
+                      <Btn variant="ghost" onClick={()=>approve(a.id,'full')} disabled={busy===a.id}
+                        style={{fontSize:11,padding:'7px 13px'}}>Approve — Full</Btn>
+                      <Btn variant="ghost" onClick={()=>setDeclining(declining===a.id?null:a.id)}
+                        style={{fontSize:11,padding:'7px 11px',color:'#ef4444'}}>Decline</Btn>
+                    </>
+                  ):(
+                    <>
+                      <select value={a.tier||'sandbox'} onChange={e=>setTier(a.id,e.target.value)}
+                        style={{background:C.bg,border:`1px solid ${C.border}`,borderRadius:7,padding:'6px 9px',
+                          color:C.text,fontSize:11,outline:'none',cursor:'pointer'}}>
+                        <option value="sandbox">Sandbox</option><option value="full">Full</option>
+                      </select>
+                      <select value={a.status||'active'} onChange={e=>setStatus(a.id,e.target.value)}
+                        style={{background:C.bg,border:`1px solid ${C.border}`,borderRadius:7,padding:'6px 9px',
+                          color:C.text,fontSize:11,outline:'none',cursor:'pointer'}}>
+                        <option value="active">Active</option><option value="suspended">Suspended</option>
+                        <option value="declined">Declined</option>
+                      </select>
+                    </>)}
+                </div>
+              </div>
+
+              {declining===a.id&&(
+                <div style={{marginTop:12,paddingTop:12,borderTop:`1px solid ${C.border}`,display:'flex',gap:8}}>
+                  <input value={reason} onChange={e=>setReason(e.target.value)}
+                    placeholder="Reason — goes in the email to them (optional)"
+                    style={{flex:1,background:C.bg,border:`1px solid ${C.border}`,borderRadius:7,
+                      padding:'8px 11px',color:C.text,fontSize:12,outline:'none'}}/>
+                  <Btn color="#ef4444" onClick={()=>decline(a.id)} style={{fontSize:11,padding:'7px 13px'}}>Confirm decline</Btn>
+                  <Btn variant="ghost" onClick={()=>{setDeclining(null);setReason('');}} style={{fontSize:11,padding:'7px 11px'}}>Cancel</Btn>
+                </div>)}
+            </div>);
+        })}
+      </div>
+
+      <div style={{fontSize:10.5,color:C.muted,marginTop:18,lineHeight:1.65}}>
+        Administrators: {(d.admins||[]).join(', ')}. Change this with the <code style={{color:C.text}}>SUPER_ADMINS</code> environment
+        variable in Render — a comma-separated list of emails. Administrators skip the approval queue themselves.
+      </div>
+    </div>
+  );
+}
+
 // ── PARTNER PLAN (rep side) ──
 function PartnerPlanPanel({boardId,dealId}){
   // Same rows either way: the server keys a journey's plan to the deal, so a
@@ -4199,6 +4342,8 @@ function MAPModal({boardId,onClose,toast}){
 // ── DASHBOARD ──
 function Dashboard(){
   const[user,setUser]=useState(null);const[org,setOrg]=useState(null);
+  const[tier,setTier]=useState('full');const[isAdmin,setIsAdmin]=useState(false);
+  const[sandboxTabs,setSandboxTabs]=useState(['boards','videos','tours','profile']);
   const[boards,setBoards]=useState([]);const[rooms,setRooms]=useState([]);const[videos,setVideos]=useState([]);const[loading,setLoading]=useState(true);
   const[tab,setTab]=useState('boards');const[sendModal,setSendModal]=useState(false);const[createRoom,setCreateRoom]=useState(false);
   const[modal,setModal]=useState(null);const[roomModal,setRoomModal]=useState(null);const[notif,setNotif]=useState(null);const[search,setSearch]=useState('');
@@ -4206,6 +4351,13 @@ function Dashboard(){
   const[boardHeat,setBoardHeat]=useState({});const[qaModal,setQaModal]=useState(null);const[mapModal,setMapModal]=useState(null);const[editBoard,setEditBoard]=useState(null);
 
   const toast=msg=>{setNotif(msg);setTimeout(()=>setNotif(null),4000);};
+  // If the account is moved to sandbox while someone is on a hidden tab,
+  // send them somewhere that still exists rather than a blank pane.
+  useEffect(()=>{
+    if(tier!=='sandbox')return;
+    const ok=sandboxTabs.concat(isAdmin?['admin']:[]);
+    if(!ok.includes(tab))setTab(ok[0]||'boards');
+  },[tier,sandboxTabs,isAdmin,tab]);
   const resendBoard=async(id)=>{
     try{
       const r=await api(`/boards/${id}/resend`,{method:'POST'});
@@ -4220,6 +4372,8 @@ function Dashboard(){
     api('/auth/me').then(data=>{
       if(!data||data.error){window.location.href='/login.html';return;}
       setUser(data.user);setOrg(data.org);
+      setTier(data.tier||'full');setIsAdmin(!!data.isAdmin);
+      setSandboxTabs(Array.isArray(data.sandboxTabs)&&data.sandboxTabs.length?data.sandboxTabs:['boards','videos','tours','profile']);
       Promise.all([api('/boards'),api('/rooms').catch(()=>[]),api('/videos').catch(()=>[])]).then(([b,r,v])=>{setBoards(b||[]);setRooms(r||[]);setVideos(v||[]);setLoading(false);}).catch(()=>setLoading(false));
     });
   },[]);
@@ -4241,6 +4395,10 @@ function Dashboard(){
   if(loading)return <div style={{height:'100vh',display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:16}}><Spinner/><div style={{color:C.muted,fontSize:13}}>Loading DemoFlow…</div></div>;
 
   const NAV=[{id:'leadership',icon:'📈',label:'Leadership'},{id:'inspect',icon:'🔍',label:'Deal Inspection'},{id:'deals',icon:'🧭',label:'Deals'},{id:'boards',icon:'⊞',label:'DemoBoards'},{id:'rooms',icon:'🏛',label:'Deal Rooms'},{id:'videos',icon:'▶',label:'Video Library'},{id:'tours',icon:'🗺',label:'Tours'},{id:'overview',icon:'▦',label:'Overview'},{id:'nerve',icon:'⚡',label:'Nerve Centre'},{id:'analytics',icon:'〜',label:'Demolytics'},{id:'team',icon:'👥',label:'Team Perf'},{id:'demos',icon:'📊',label:'Demo Perf'},{id:'buyers',icon:'🫂',label:'Buyer Groups'},{id:'signals',icon:'📡',label:'Signal Library'},{id:'integrations',icon:'🔗',label:'Integrations'},{id:'crm',icon:'⇄',label:'CRM Sync'},{id:'docs',icon:'🗂',label:'Trust Pack'},{id:'profile',icon:'🙂',label:'Your Profile'},{id:'api',icon:'⚡',label:'Open API'},{id:'leads',icon:'🎬',label:'Tour Leads'}];
+  // A sandbox account meets the demo product only. Administrators get the
+  // review queue appended wherever they sign in from.
+  const VISIBLE_NAV=(tier==='sandbox'?NAV.filter(n=>sandboxTabs.includes(n.id)):NAV)
+    .concat(isAdmin?[{id:'admin',icon:'🔑',label:'Admin'}]:[]);
 
   return(
     <div style={{display:'flex',height:'100vh',background:C.bg,overflow:'hidden'}}>
@@ -4250,7 +4408,7 @@ function Dashboard(){
           <img src="/logo.svg" alt="DemoFlow" style={{height:28,display:'block'}}/>
         </div>
         <div style={{flex:1,padding:'0 7px'}}>
-          {NAV.map(n=>(
+          {VISIBLE_NAV.map(n=>(
             <button key={n.id} onClick={()=>setTab(n.id)} style={{width:'100%',display:'flex',alignItems:'center',gap:9,padding:'9px 11px',borderRadius:8,border:'none',background:tab===n.id?`${C.accent}22`:'none',color:tab===n.id?C.accent:C.muted,cursor:'pointer',fontSize:12,fontWeight:tab===n.id?700:400,marginBottom:2,textAlign:'left'}}>
               <span style={{fontSize:14}}>{n.icon}</span>{n.label}
             </button>
@@ -4281,11 +4439,11 @@ function Dashboard(){
       <div style={{flex:1,display:'flex',flexDirection:'column',overflow:'hidden'}}>
         <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'14px 24px',borderBottom:`1px solid ${C.border}`,background:C.surf,flexShrink:0}}>
           <div>
-            <div style={{fontSize:16,fontWeight:700}}>{tab==='profile'?'Your Profile':tab==='leadership'?'Leadership':tab==='inspect'?'Deal Inspection':tab==='docs'?'Trust Pack':tab==='deals'?'Deals':tab==='crm'?'CRM Sync':tab==='boards'?'DemoBoards':tab==='rooms'?'Deal Rooms':tab==='videos'?'Video Library':tab==='tours'?'Interactive Tours':tab==='overview'?'Overview':tab==='api'?'Open API':tab==='team'?'Team Performance':tab==='demos'?'Demo Performance':tab==='signals'?'Signal Library':tab==='buyers'?'Buyer Groups':tab==='integrations'?'Integrations':tab==='nerve'?'Nerve Centre':tab==='leads'?'Tour Leads':'Demolytics'}</div>
-            <div style={{color:C.muted,fontSize:11,marginTop:1}}>{tab==='profile'?'Your name and face on every demo you send — buyers engage with a person':tab==='leadership'?'Pipeline, coverage, committee health and quantified ROI in one place':tab==='inspect'?'Every flag is something the buyer did or didn\u2019t do — not a rep\u2019s opinion':tab==='docs'?'Security, legal and privacy docs your champion can pull without chasing you':tab==='deals'?'Group demos into one journey — shared partner plan, notes and pipeline in one place':tab==='crm'?'Works with any CRM — webhook or REST, with your own field names':tab==='rooms'?'Champion enablement — build the internal business case':tab==='videos'?'Upload, record and manage your demo videos':tab==='tours'?'No-code product tours — upload screenshots, add hotspots, attach to boards':tab==='api'?'Integrate DemoFlow with your CRM, Slack, or any tool':tab==='team'?'Per-rep boards sent, views, and engagement rates':tab==='demos'?'Per-video performance across all boards and deals':tab==='buyers'?'All stakeholders per deal with organic viewer discovery':tab==='integrations'?'Connect DemoFlow to Slack, HubSpot, Zapier, Google Tag Manager, and more':tab==='nerve'?'AI engagement scores and deal signals — your hottest deals, ranked':'AI-powered demo automation with real-time engagement'}</div>
+            <div style={{fontSize:16,fontWeight:700}}>{tab==='admin'?'Admin':tab==='profile'?'Your Profile':tab==='leadership'?'Leadership':tab==='inspect'?'Deal Inspection':tab==='docs'?'Trust Pack':tab==='deals'?'Deals':tab==='crm'?'CRM Sync':tab==='boards'?'DemoBoards':tab==='rooms'?'Deal Rooms':tab==='videos'?'Video Library':tab==='tours'?'Interactive Tours':tab==='overview'?'Overview':tab==='api'?'Open API':tab==='team'?'Team Performance':tab==='demos'?'Demo Performance':tab==='signals'?'Signal Library':tab==='buyers'?'Buyer Groups':tab==='integrations'?'Integrations':tab==='nerve'?'Nerve Centre':tab==='leads'?'Tour Leads':'Demolytics'}</div>
+            <div style={{color:C.muted,fontSize:11,marginTop:1}}>{tab==='admin'?'Approve trials, and choose what each account can see':tab==='profile'?'Your name and face on every demo you send — buyers engage with a person':tab==='leadership'?'Pipeline, coverage, committee health and quantified ROI in one place':tab==='inspect'?'Every flag is something the buyer did or didn\u2019t do — not a rep\u2019s opinion':tab==='docs'?'Security, legal and privacy docs your champion can pull without chasing you':tab==='deals'?'Group demos into one journey — shared partner plan, notes and pipeline in one place':tab==='crm'?'Works with any CRM — webhook or REST, with your own field names':tab==='rooms'?'Champion enablement — build the internal business case':tab==='videos'?'Upload, record and manage your demo videos':tab==='tours'?'No-code product tours — upload screenshots, add hotspots, attach to boards':tab==='api'?'Integrate DemoFlow with your CRM, Slack, or any tool':tab==='team'?'Per-rep boards sent, views, and engagement rates':tab==='demos'?'Per-video performance across all boards and deals':tab==='buyers'?'All stakeholders per deal with organic viewer discovery':tab==='integrations'?'Connect DemoFlow to Slack, HubSpot, Zapier, Google Tag Manager, and more':tab==='nerve'?'AI engagement scores and deal signals — your hottest deals, ranked':'AI-powered demo automation with real-time engagement'}</div>
           </div>
           <div style={{display:'flex',gap:9,alignItems:'center'}}>
-            {tab==='rooms'?<Btn onClick={()=>setCreateRoom(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>+ New Deal Room</Btn>:tab==='videos'?<Btn onClick={()=>setUploadModal(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>⬆ Upload Video</Btn>:(tab==='api'||tab==='team'||tab==='demos'||tab==='buyers'||tab==='analytics'||tab==='integrations'||tab==='nerve'||tab==='tours'||tab==='deals'||tab==='crm'||tab==='inspect'||tab==='docs'||tab==='leadership'||tab==='profile')?null:<><a href='/tour' target='_blank' rel='noopener' style={{color:C.muted,fontSize:12,textDecoration:'none',marginRight:12,opacity:0.75}}>🎬 See how it works</a><Btn onClick={()=>{navigator.clipboard?.writeText(`${window.location.origin}/tour`).then(()=>toast('🔗 Tour link copied!'));}} color={C.border} style={{fontSize:11,padding:'7px 13px',color:C.text,marginRight:6}} title="Copy shareable tour link">🗺 Tour Link</Btn><Btn onClick={()=>setSendModal(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>+ Create New Demo</Btn></>}
+            {tab==='rooms'?<Btn onClick={()=>setCreateRoom(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>+ New Deal Room</Btn>:tab==='videos'?<Btn onClick={()=>setUploadModal(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>⬆ Upload Video</Btn>:(tab==='api'||tab==='team'||tab==='demos'||tab==='buyers'||tab==='analytics'||tab==='integrations'||tab==='nerve'||tab==='tours'||tab==='deals'||tab==='crm'||tab==='inspect'||tab==='docs'||tab==='leadership'||tab==='profile'||tab==='admin')?null:<><a href='/tour' target='_blank' rel='noopener' style={{color:C.muted,fontSize:12,textDecoration:'none',marginRight:12,opacity:0.75}}>🎬 See how it works</a><Btn onClick={()=>{navigator.clipboard?.writeText(`${window.location.origin}/tour`).then(()=>toast('🔗 Tour link copied!'));}} color={C.border} style={{fontSize:11,padding:'7px 13px',color:C.text,marginRight:6}} title="Copy shareable tour link">🗺 Tour Link</Btn><Btn onClick={()=>setSendModal(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>+ Create New Demo</Btn></>}
           </div>
         </div>
         <div style={{flex:1,overflowY:'auto',padding:22}}>
@@ -4524,6 +4682,7 @@ function Dashboard(){
           {tab==='team'&&<TeamPerformancePanel/>}
           {tab==='demos'&&<DemoPerformancePanel/>}
           {tab==='buyers'&&<BuyerGroupPanel/>}
+          {tab==='admin'&&<AdminPanel toast={toast}/>}
           {tab==='profile'&&<ProfilePanel toast={toast} onSaved={p=>setUser(u=>({...(u||{}),...p}))}/>}
           {tab==='leadership'&&<LeadershipPanel toast={toast}/>}
           {tab==='inspect'&&<InspectionPanel toast={toast}/>}
