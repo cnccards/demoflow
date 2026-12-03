@@ -766,6 +766,7 @@ function EditBoardModal({boardId,onClose,onSaved,toast}){
   const[allVideos,setAllVideos]=useState([]);const[selVids,setSelVids]=useState([]);
   const[videoFilter,setVideoFilter]=useState('all');
   const[aiLoading,setAiLoading]=useState(false);
+  const[loadedVidCount,setLoadedVidCount]=useState(0);const[diag,setDiag]=useState('');
 
   useEffect(()=>{
     Promise.all([
@@ -780,6 +781,7 @@ function EditBoardModal({boardId,onClose,onSaved,toast}){
       setBookingUrl(b.booking_url||'');
       setExpiresAt(b.expires_at?String(b.expires_at).slice(0,10):'');
       setSelVids((d.videos||[]).map(v=>v.id));
+      setLoadedVidCount((d.videos||[]).length);
       setLoading(false);
     });
   },[boardId]);
@@ -788,6 +790,7 @@ function EditBoardModal({boardId,onClose,onSaved,toast}){
 
   const save=async()=>{
     if(!title.trim()||!prospect.trim())return alert('Board title and company are required.');
+    if(selVids.length===0&&!confirm('No videos are selected. Saving will leave this board with no videos for the prospect. Continue?'))return;
     setSaving(true);
     let d=null;
     try{
@@ -799,7 +802,9 @@ function EditBoardModal({boardId,onClose,onSaved,toast}){
     }catch(e){d={error:e.message};}
     setSaving(false);
     if(!d||d.error||!d.board){alert('Could not save: '+((d&&d.error)||'unknown error'));return;}
-    onSaved(d.board);toast&&toast('✅ Board updated');onClose();
+    onSaved(d.board);
+    toast&&toast(typeof d.videosLinked==='number'?`✅ Board updated — ${d.videosLinked} video${d.videosLinked!==1?'s':''} attached`:'✅ Board updated');
+    onClose();
   };
 
   const wrap={position:'fixed',inset:0,background:'rgba(0,0,0,.85)',zIndex:60,display:'flex',alignItems:'center',justifyContent:'center',padding:20};
@@ -855,7 +860,16 @@ function EditBoardModal({boardId,onClose,onSaved,toast}){
             <input value={bookingUrl} onChange={e=>setBookingUrl(e.target.value)} placeholder="https://calendly.com/…" style={inp}/></div>
         </div>
 
-        <label style={lbl}>Demo Videos ({selVids.length} selected)</label>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
+          <label style={lbl}>Demo Videos ({selVids.length} selected · {loadedVidCount} currently attached)</label>
+          <button onClick={async()=>{
+            setDiag('Checking…');
+            let r=null;
+            try{r=await api(`/debug/board-videos/${boardId}`);}catch(e){r={fatal:e.message};}
+            setDiag(JSON.stringify(r,null,1));
+          }} style={{fontSize:10,padding:'3px 9px',borderRadius:5,border:`1px solid ${C.border}`,background:'none',color:C.muted,cursor:'pointer',marginBottom:5}}>🔍 Diagnose</button>
+        </div>
+        {diag&&<pre style={{background:C.bg,border:`1px solid ${C.border}`,borderRadius:8,padding:10,fontSize:9.5,color:C.mutedL||C.muted,maxHeight:190,overflow:'auto',marginBottom:10,whiteSpace:'pre-wrap',wordBreak:'break-all'}}>{diag}</pre>}
         <div style={{display:'flex',gap:6,marginBottom:8,flexWrap:'wrap'}}>
           {['all','demo','product','intro','training','other'].map(tag=>(
             <button key={tag} onClick={()=>setVideoFilter(tag)} style={{padding:'4px 10px',borderRadius:20,border:`1px solid ${videoFilter===tag?C.accent:C.border}`,background:videoFilter===tag?C.accent+'22':'none',color:videoFilter===tag?C.accent:C.muted,fontSize:10,fontWeight:600,cursor:'pointer',textTransform:'capitalize'}}>{tag}</button>
