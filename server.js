@@ -337,6 +337,8 @@ Rules:
 async function ensureBoardTables() {
   await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS share_token TEXT`.catch(() => {});
   await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS personalized_intro TEXT`.catch(() => {});
+  await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS first_view_notified TIMESTAMPTZ`.catch(() => {});
+  await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS no_view_notified TIMESTAMPTZ`.catch(() => {});
   await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS booking_url TEXT`.catch(() => {});
   await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS prospect_logo_url TEXT`.catch(() => {});
   await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS intro_video_url TEXT`.catch(() => {});
@@ -470,8 +472,8 @@ app.get('/api/boards/:id', requireAuth, async (req, res) => {
       SELECT * FROM recipients WHERE board_id = ${board.id} ORDER BY created_at ASC`.catch(() => []);
     const videos = await sql`
       SELECT v.* FROM videos v
-      JOIN board_videos bv ON bv.video_id = v.id::text
-      WHERE bv.board_id = ${String(board.id)}`
+      JOIN board_videos bv ON bv.video_id::text = v.id::text
+      WHERE bv.board_id::text = ${String(board.id)}`
       .catch((e) => { console.error('board detail: video lookup failed:', e.message); return []; });
     const viewLog = await sql`
       SELECT viewer_ip, created_at FROM board_view_log
@@ -506,14 +508,14 @@ app.get('/api/debug/board-videos/:id', requireAuth, async (req, res) => {
       SELECT column_name, data_type FROM information_schema.columns
       WHERE table_name = 'videos' AND column_name = 'id'`;
     out.rows_for_this_board = await sql`
-      SELECT * FROM board_videos WHERE board_id = ${String(req.params.id)}`;
+      SELECT * FROM board_videos WHERE board_id::text = ${String(req.params.id)}`;
     out.total_board_videos_rows = (await sql`SELECT COUNT(*)::int AS c FROM board_videos`)[0].c;
     out.videos_in_library = (await sql`
       SELECT COUNT(*)::int AS c FROM videos WHERE org_id = ${req.user.orgId}`)[0].c;
     out.joined_videos = await sql`
       SELECT v.id, v.title FROM videos v
-      JOIN board_videos bv ON bv.video_id = v.id::text
-      WHERE bv.board_id = ${String(req.params.id)}`;
+      JOIN board_videos bv ON bv.video_id::text = v.id::text
+      WHERE bv.board_id::text = ${String(req.params.id)}`;
 
     // Try a real insert-and-rollback so the actual error surfaces.
     const [sample] = await sql`SELECT id FROM videos WHERE org_id = ${req.user.orgId} LIMIT 1`;
@@ -521,9 +523,9 @@ app.get('/api/debug/board-videos/:id', requireAuth, async (req, res) => {
       const probeErr = await linkBoardVideo(req.params.id, sample.id, 999);
       out.test_insert = probeErr ? { ok: false, error: probeErr } : { ok: true };
       if (!probeErr) {
-        await sql`DELETE FROM board_videos WHERE board_id = ${req.params.id} AND video_id = ${sample.id} AND sort_order = 999`
+        await sql`DELETE FROM board_videos WHERE board_id = ${req.params.id} AND video_id::text = ${String(sample.id)} AND sort_order = 999`
           .catch(async () => {
-            await sql`DELETE FROM board_videos WHERE board_id = ${req.params.id} AND video_id = ${sample.id}`.catch(() => {});
+            await sql`DELETE FROM board_videos WHERE board_id = ${req.params.id} AND video_id::text = ${String(sample.id)}`.catch(() => {});
           });
       }
     } else {
@@ -569,7 +571,7 @@ app.patch('/api/boards/:id', requireAuth, async (req, res) => {
     // Replace the video set only when the caller sent one.
     let linked = null;
     if (Array.isArray(videoIds)) {
-      await sql`DELETE FROM board_videos WHERE board_id = ${String(req.params.id)}`;
+      await sql`DELETE FROM board_videos WHERE board_id::text = ${String(req.params.id)}`;
       linked = 0;
       const linkErrors = [];
       for (let i = 0; i < videoIds.length; i++) {
@@ -744,6 +746,7 @@ app.patch('/api/videos/:id/chapters', requireAuth, async (req, res) => {
 app.patch('/api/videos/:id/tag', requireAuth, async (req, res) => {
   const { tag } = req.body;
   try {
+    await sql`ALTER TABLE videos ADD COLUMN IF NOT EXISTS tag TEXT DEFAULT 'other'`.catch(() => {});
     const [video] = await sql`
       UPDATE videos SET tag = ${tag}
       WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}
@@ -771,6 +774,9 @@ app.delete('/api/videos/:id', requireAuth, async (req, res) => {
 
 app.get('/api/share/:token', async (req, res) => {
   try {
+    // The share page is often the first thing hit after a deploy, so run the
+    // schema migration here too — otherwise board_videos is never converted.
+    await ensureBoardTables().catch(() => {});
     const [board] = await sql`
       SELECT b.*, o.name as org_name
       FROM boards b
@@ -783,12 +789,12 @@ app.get('/api/share/:token', async (req, res) => {
     // a missing column here throws, which the catch would turn into "no videos".
     let videos = await sql`
       SELECT v.*, bv.sort_order AS _ord FROM videos v
-      JOIN board_videos bv ON bv.video_id = v.id::text
-      WHERE bv.board_id = ${String(board.id)}
+      JOIN board_videos bv ON bv.video_id::text = v.id::text
+      WHERE bv.board_id::text = ${String(board.id)}
     `.catch(async () => await sql`
       SELECT v.* FROM videos v
-      JOIN board_videos bv ON bv.video_id = v.id::text
-      WHERE bv.board_id = ${String(board.id)}
+      JOIN board_videos bv ON bv.video_id::text = v.id::text
+      WHERE bv.board_id::text = ${String(board.id)}
     `.catch((e) => { console.error('share: video lookup failed:', e.message); return []; }));
     videos = (videos || []).sort((a, b) => (a._ord ?? 0) - (b._ord ?? 0));
 
@@ -968,7 +974,7 @@ app.post('/api/tour-leads', async (req, res) => {
       JOIN memberships m ON m.org_id = o.id
       JOIN users u ON u.id = m.user_id
       WHERE m.role = 'owner'
-      ORDER BY o.created_at ASC
+      ORDER BY o.id ASC
       LIMIT 1
     `.catch(() => [null]);
 
@@ -987,6 +993,7 @@ app.post('/api/tour-leads', async (req, res) => {
 
       shareUrl = `${process.env.APP_URL || 'https://demoflow.onrender.com'}/share/${board.share_token}`;
 
+      await sql`ALTER TABLE tour_leads ADD COLUMN IF NOT EXISTS board_id UUID`.catch(() => {});
       await sql`UPDATE tour_leads SET board_id = ${boardId} WHERE email = ${email.toLowerCase()}`.catch(()=>{});
 
       sendEmail({
@@ -1395,7 +1402,7 @@ app.post('/api/demo-request', async (req, res) => {
     const [ownerOrg] = await sql`
       SELECT o.id as org_id, u.id as user_id, u.email as rep_email, u.full_name as rep_name
       FROM organizations o JOIN memberships m ON m.org_id = o.id JOIN users u ON u.id = m.user_id
-      WHERE m.role = 'owner' ORDER BY o.created_at ASC LIMIT 1
+      WHERE m.role = 'owner' ORDER BY o.id ASC LIMIT 1
     `.catch(() => [null]);
 
     let shareUrl = null;
