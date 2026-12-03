@@ -67,6 +67,33 @@ body{background:#0a0a12;color:#f0f0ff;font-family:-apple-system,BlinkMacSystemFo
 .curate-tick{width:15px;height:15px;border-radius:4px;border:1.5px solid #2a2a3e;display:flex;align-items:center;justify-content:center;font-size:9px;color:#07070c;flex-shrink:0;}
 .curate-row.on .curate-tick{background:#7C3AED;border-color:#7C3AED;color:#fff;}
 .curated-banner{background:#7C3AED14;border:1px solid #7C3AED44;border-radius:12px;padding:13px 18px;margin-bottom:18px;font-size:12.5px;color:#c9cbd6;line-height:1.55;}
+/* ── Stepped flow ── */
+.stage{display:flex;flex-direction:column;justify-content:flex-start;padding:26px 0 60px;}
+.step-dots{display:flex;gap:7px;justify-content:center;margin-bottom:26px;}
+.step-dot{width:28px;height:3px;border-radius:20px;background:#22223a;transition:background .3s;}
+.step-dot.on{background:#7C3AED;}
+.step-dot.done{background:#7C3AED66;}
+.gate{background:#111118;border:1px solid #1c1c2e;border-radius:18px;padding:34px 34px 30px;}
+.gate-eyebrow{font-size:10.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:#7C3AED;margin-bottom:10px;}
+.gate-h{font-size:25px;font-weight:800;letter-spacing:-.4px;margin-bottom:10px;line-height:1.2;}
+.gate-sub{color:#9ca3af;font-size:13.5px;line-height:1.65;margin-bottom:24px;}
+.who-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;}
+@media(max-width:560px){.who-grid{grid-template-columns:1fr;}}
+.who{display:flex;align-items:center;gap:12px;padding:14px 16px;border:1px solid #242436;border-radius:12px;background:#0c0c14;cursor:pointer;transition:all .15s;text-align:left;width:100%;font-family:inherit;}
+.who:hover{border-color:#7C3AED;background:#7C3AED12;transform:translateY(-1px);}
+.who-av{width:36px;height:36px;border-radius:50%;background:#1f1f30;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:#a78bfa;flex-shrink:0;}
+.who-name{font-size:13.5px;font-weight:600;color:#e8edf8;}
+.who-role{font-size:10.5px;color:#6b7280;text-transform:uppercase;letter-spacing:.4px;margin-top:2px;}
+.who-new{border-style:dashed;}
+.gate-form{margin-top:4px;}
+.gate-form input,.gate-form select{width:100%;box-sizing:border-box;background:#0c0c14;border:1px solid #242436;border-radius:10px;padding:12px 14px;color:#e8edf8;font-size:13.5px;margin-bottom:10px;font-family:inherit;outline:none;}
+.gate-form input:focus,.gate-form select:focus{border-color:#7C3AED;}
+.gate-btn{width:100%;background:#7C3AED;border:none;border-radius:11px;padding:14px;color:#fff;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit;transition:filter .15s;}
+.gate-btn:hover{filter:brightness(1.1);}
+.gate-btn.ghost{background:none;border:1px solid #242436;color:#9ca3af;font-weight:600;}
+.gate-foot{margin-top:14px;text-align:center;}
+.gate-link{background:none;border:none;color:#7C3AED;font-size:12.5px;cursor:pointer;font-family:inherit;text-decoration:underline;padding:6px;}
+.gate-back{background:none;border:none;color:#6b7280;font-size:12px;cursor:pointer;font-family:inherit;padding:8px 0;margin-bottom:4px;}
 .tour-card{background:#111118;border:1px solid #1c1c2e;border-radius:16px;overflow:hidden;margin-bottom:20px;}
 .tour-head{padding:16px 20px;display:flex;align-items:center;gap:10px;border-bottom:1px solid #1a1a28;}
 .tour-badge{background:#7C3AED22;border:1px solid #7C3AED55;color:#a78bfa;font-size:9.5px;font-weight:700;letter-spacing:.4px;padding:3px 8px;border-radius:20px;}
@@ -190,6 +217,9 @@ let watchedVideos = new Set();
 let selectedRole = '';
 let ratings = {};          // { videoId: 'green' | 'yellow' | 'red' }
 let showSkipped = false;   // reveal the reds
+// Three steps: who are you → what matters → the demo itself.
+let step = 'welcome';
+const STEP_KEY = 'df_step_' + token;
 const SIGNAL_RANK = { green: 0, yellow: 1, undefined: 2, red: 3 };
 
 async function loadBoard() {
@@ -206,7 +236,11 @@ async function loadBoard() {
       renderExpired(data.board); return;
     }
 
-    renderBoard(data);
+    // Returning viewers resume where they left off rather than re-answering.
+    let saved = null;
+    try { saved = localStorage.getItem(STEP_KEY); } catch (e) {}
+    step = (saved === 'triage' || saved === 'demo') ? saved : 'welcome';
+    paint();
     fetch(`/api/share/${token}/view`, { method: 'POST' }).catch(() => {});
   } catch (e) { renderError('Could not load demo.'); }
 }
@@ -344,14 +378,14 @@ function renderCurate(videos) {
     </div>`;
 }
 
-function renderTriage(videos) {
+function renderTriageRows(videos) {
   if (!videos.length) return '';
   const picked = videos.filter(v => ratings[v.id]).length;
   const greens = videos.filter(v => ratings[v.id] === 'green').length;
   const reds = videos.filter(v => ratings[v.id] === 'red').length;
   let status;
   if (picked === 0) {
-    status = 'Takes about 10 seconds and saves you watching things that don\u2019t apply.';
+    status = 'Nothing marked yet \u2014 you can skip this and see everything.';
   } else if (picked < videos.length) {
     status = `${picked} of ${videos.length} marked \u2014 the rest stay in the middle.`;
   } else {
@@ -360,27 +394,38 @@ function renderTriage(videos) {
              (watched ? ` ${watched} of ${videos.length} watched.` : '');
   }
   return `
-    <div class="triage">
-      <div class="triage-head">\u{1F6A6} What matters to you?</div>
-      <div class="triage-sub">Mark each one and the demo reorders itself \u2014 what you care about first, the rest out of your way.</div>
-      ${videos.map(v => {
-        const r = ratings[v.id];
-        return `
-        <div class="triage-row" id="trow-${v.id}">
-          <div class="triage-check ${watchedVideos.has(v.id) ? 'done' : ''}" id="tcheck-${v.id}">${watchedVideos.has(v.id) ? '\u2713' : ''}</div>
-          <div class="triage-name">${escHtml(v.title || 'Untitled video')}</div>
-          ${v.duration > 0 ? `<div class="triage-dur">${fmtDur(v.duration)}</div>` : ''}
-          <div class="tl">
-            <button class="g ${r === 'green' ? 'on' : ''}"  title="Show me this first"  onclick="setRating('${v.id}','green')">\u{1F7E2}</button>
-            <button class="y ${r === 'yellow' ? 'on' : ''}" title="Maybe \u2014 if there's time" onclick="setRating('${v.id}','yellow')">\u{1F7E1}</button>
-            <button class="r ${r === 'red' ? 'on' : ''}"    title="Not relevant to me"   onclick="setRating('${v.id}','red')">\u{1F534}</button>
-          </div>
-        </div>`;
-      }).join('')}
-      <div class="triage-done">
-        <div class="triage-status" id="triage-status">${status}</div>
-        ${picked ? `<button class="skipped-bar-btn" style="background:none;border:1px solid #242436;color:#9ca3af;border-radius:7px;padding:5px 11px;font-size:11px;cursor:pointer" onclick="clearRatings()">Reset</button>` : ''}
-      </div>
+    ${videos.map(v => {
+      const r = ratings[v.id];
+      return `
+      <div class="triage-row" id="trow-${v.id}">
+        <div class="triage-check ${watchedVideos.has(v.id) ? 'done' : ''}" id="tcheck-${v.id}">${watchedVideos.has(v.id) ? '\u2713' : ''}</div>
+        <div class="triage-name">${escHtml(v.title || 'Untitled video')}</div>
+        ${v.duration > 0 ? `<div class="triage-dur">${fmtDur(v.duration)}</div>` : ''}
+        <div class="tl">
+          <button class="g ${r === 'green' ? 'on' : ''}"  title="Show me this first"  onclick="setRating('${v.id}','green')">\u{1F7E2}</button>
+          <button class="y ${r === 'yellow' ? 'on' : ''}" title="Maybe \u2014 if there's time" onclick="setRating('${v.id}','yellow')">\u{1F7E1}</button>
+          <button class="r ${r === 'red' ? 'on' : ''}"    title="Not relevant to me"   onclick="setRating('${v.id}','red')">\u{1F534}</button>
+        </div>
+      </div>`;
+    }).join('')}
+    <div class="triage-done">
+      <div class="triage-status" id="triage-status">${status}</div>
+      ${picked ? `<button style="background:none;border:1px solid #242436;color:#9ca3af;border-radius:7px;padding:5px 11px;font-size:11px;cursor:pointer;font-family:inherit" onclick="clearRatings()">Reset</button>` : ''}
+    </div>`;
+}
+
+// Compact recap on the demo step — one line, with a way back to step 2.
+function renderPriorityBar(videos) {
+  if (!videos.length) return '';
+  const g = videos.filter(v => ratings[v.id] === 'green').length;
+  const r = videos.filter(v => ratings[v.id] === 'red').length;
+  const txt = (g || r)
+    ? `Sorted for you \u2014 ${g} first${r ? `, ${r} set aside` : ''}`
+    : 'Showing everything in the original order';
+  return `
+    <div class="skipped-bar" style="border-style:solid">
+      <span>\u{1F6A6} ${txt}</span>
+      <button onclick="skipToStep('triage')">Adjust</button>
     </div>`;
 }
 
@@ -409,10 +454,19 @@ function renderVideoList(videos) {
 function refreshPriority() {
   if (!boardData) return;
   const vids = boardData.videos || [];
+  // On the triage step only the rows redraw; on the demo step the list does.
+  const slot = document.getElementById('triage-slot');
+  if (slot) {
+    slot.innerHTML = renderTriageRows(vids);
+    const btn = slot.parentElement && slot.parentElement.querySelector('.gate-btn');
+    if (btn) {
+      const picked = vids.filter(v => ratings[v.id]).length;
+      btn.textContent = picked ? 'Show me the demo \u2192' : 'Skip \u2014 show me everything \u2192';
+    }
+    return;
+  }
   const listEl = document.getElementById('videos-list');
-  const triageEl = document.querySelector('.triage');
   if (listEl) listEl.innerHTML = renderVideoList(vids);
-  if (triageEl) triageEl.outerHTML = renderTriage(vids);
   sortByPriority(vids).forEach((v, i) => attachVideoEvents(v, i, boardData.board, vids));
 }
 
@@ -493,6 +547,159 @@ function tourGo(i) {
   if (el) el.outerHTML = renderTour(boardData.tour);
 }
 
+// ── STEP 1: who's watching ───────────────────────────────────────────────────
+function renderStepDots(current) {
+  const order = ['welcome', 'triage', 'demo'];
+  const i = order.indexOf(current);
+  return `<div class="step-dots">${order.map((_, n) =>
+    `<div class="step-dot ${n === i ? 'on' : n < i ? 'done' : ''}"></div>`).join('')}</div>`;
+}
+
+function renderHeader(board) {
+  return `
+    <div class="header">
+      <div class="logo">\u25B6</div>
+      <div>
+        <div class="company-name">${escHtml(board.prospect_org || 'Your Demo')}</div>
+        <div class="board-title">${escHtml(board.title || '')}</div>
+      </div>
+    </div>`;
+}
+
+let showNewForm = false;
+
+function renderGateWelcome() {
+  const { board, recipient, committee } = boardData;
+  // Everyone already known on this board, so a returning viewer just taps their name.
+  const known = [];
+  if (recipient && (recipient.name || recipient.email)) {
+    known.push({ id: null, name: recipient.name || recipient.email, role: recipient.role || '', primary: true });
+  }
+  (committee || []).forEach(p => {
+    const label = p.name || p.email;
+    if (!label) return;
+    if (known.some(k => (k.name || '').toLowerCase() === label.toLowerCase())) return;
+    known.push({ id: p.id, name: label, role: p.role || '', primary: false });
+  });
+
+  const first = (recipient && recipient.name || '').trim().split(/\s+/)[0];
+  const intro = (board.personalized_intro || '').trim();
+
+  return `
+    ${renderHeader(board)}
+    <div class="stage">
+      ${renderStepDots('welcome')}
+      <div class="gate">
+        <div class="gate-eyebrow">A demo built for ${escHtml(board.prospect_org || 'your team')}</div>
+        <div class="gate-h">${first ? `Welcome, ${escHtml(first)}` : 'Welcome'}</div>
+        <div class="gate-sub">${intro
+          ? escHtml(intro.split('\n').filter(Boolean).slice(1).join(' ') || intro)
+          : `This walkthrough was put together for ${escHtml(board.prospect_org || 'your team')}. Tell us who you are and we\u2019ll shape it around what you care about.`}</div>
+
+        ${showNewForm ? `
+          <button class="gate-back" onclick="showNewForm=false;paint()">\u2190 Back</button>
+          <div class="gate-form">
+            <input id="nv-name" type="text" placeholder="Your name" autocomplete="name"/>
+            <input id="nv-email" type="email" placeholder="Work email" autocomplete="email"/>
+            <select id="nv-role">
+              <option value="">What\u2019s your role here?</option>
+              <option value="boss">Executive / decision maker</option>
+              <option value="it">IT / Security</option>
+              <option value="finance">Finance / procurement</option>
+              <option value="colleague">Team member</option>
+            </select>
+            <button class="gate-btn" onclick="submitNewViewer()">Continue \u2192</button>
+          </div>
+        ` : `
+          ${known.length ? `
+            <div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.07em;margin-bottom:10px">Who\u2019s watching?</div>
+            <div class="who-grid">
+              ${known.map(k => `
+                <button class="who" onclick="claimViewer(${k.id ? `'${k.id}'` : 'null'}, ${JSON.stringify(k.name).replace(/"/g, '&quot;')})">
+                  <div class="who-av">${escHtml((k.name || '?').trim().slice(0, 2).toUpperCase())}</div>
+                  <div style="min-width:0">
+                    <div class="who-name">${escHtml(k.name)}</div>
+                    <div class="who-role">${escHtml(ROLE_LABEL[k.role] || (k.primary ? 'Invited by your rep' : 'Already here'))}</div>
+                  </div>
+                </button>`).join('')}
+              <button class="who who-new" onclick="showNewForm=true;paint()">
+                <div class="who-av">+</div>
+                <div><div class="who-name">I\u2019m new here</div><div class="who-role">Add me</div></div>
+              </button>
+            </div>
+          ` : `
+            <button class="gate-btn" onclick="showNewForm=true;paint()">Get started \u2192</button>
+          `}
+          <div class="gate-foot">
+            <button class="gate-link" onclick="skipToStep('triage')">Skip \u2014 just show me the demo</button>
+          </div>
+        `}
+      </div>
+    </div>`;
+}
+
+// ── STEP 2: what matters to you ──────────────────────────────────────────────
+function renderGateTriage() {
+  const { board, videos } = boardData;
+  const picked = videos.filter(v => ratings[v.id]).length;
+  return `
+    ${renderHeader(board)}
+    <div class="stage">
+      ${renderStepDots('triage')}
+      <div class="gate">
+        <div class="gate-eyebrow">Step 2 of 3</div>
+        <div class="gate-h">\u{1F6A6} What matters to you?</div>
+        <div class="gate-sub">Mark each one and the demo reorders itself \u2014 what you care about first, the rest out of your way. Takes about 10 seconds.</div>
+        <div id="triage-slot">${renderTriageRows(videos)}</div>
+        <button class="gate-btn" style="margin-top:18px" onclick="skipToStep('demo')">
+          ${picked ? 'Show me the demo \u2192' : 'Skip \u2014 show me everything \u2192'}
+        </button>
+      </div>
+    </div>`;
+}
+
+function claimViewer(viewerId, name) {
+  fetch(`/api/share/${token}/identify`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(viewerBody({ claimViewerId: viewerId, name })),
+  }).catch(() => {});
+  viewerName = name || viewerName;
+  skipToStep('triage');
+}
+
+function submitNewViewer() {
+  const name = (document.getElementById('nv-name') || {}).value || '';
+  const email = (document.getElementById('nv-email') || {}).value || '';
+  const role = (document.getElementById('nv-role') || {}).value || '';
+  if (!name.trim()) {
+    const el = document.getElementById('nv-name');
+    if (el) el.style.borderColor = '#ef4444';
+    return;
+  }
+  viewerName = name.trim();
+  viewerEmail = email.trim();
+  fetch(`/api/share/${token}/identify`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(viewerBody({ name: name.trim(), email: email.trim() || undefined, role: role || undefined })),
+  }).catch(() => {});
+  skipToStep('triage');
+}
+
+function skipToStep(next) {
+  step = next;
+  try { localStorage.setItem(STEP_KEY, next); } catch (e) {}
+  window.scrollTo(0, 0);
+  paint();
+}
+
+// Single entry point for drawing whichever step we're on.
+function paint() {
+  if (!boardData) return;
+  if (step === 'welcome') { document.getElementById('app').innerHTML = renderGateWelcome(); return; }
+  if (step === 'triage')  { document.getElementById('app').innerHTML = renderGateTriage();  return; }
+  renderBoard(boardData);
+}
+
 function renderBoard({ board, videos, recipient }) {
   const expiry = board.expires_at ? new Date(board.expires_at) : null;
   const daysLeft = expiry ? Math.ceil((expiry - new Date()) / (1000*60*60*24)) : null;
@@ -524,7 +731,7 @@ function renderBoard({ board, videos, recipient }) {
       </div>
     </div>` : ''}
 
-    ${renderTriage(videos)}
+    ${renderPriorityBar(videos)}
 
     <div id="videos-list">${renderVideoList(videos)}</div>
 
