@@ -24,6 +24,8 @@ body{background:#0a0a12;color:#f0f0ff;font-family:-apple-system,BlinkMacSystemFo
 .triage-sub{color:#9ca3af;font-size:12px;margin-bottom:16px;line-height:1.5;}
 .triage-row{display:flex;align-items:center;gap:12px;padding:10px 0;}
 .triage-row + .triage-row{border-top:1px solid #1a1a28;}
+.triage-check{width:17px;height:17px;border-radius:50%;border:1.5px solid #2a2a3e;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:10px;color:#07070c;transition:all .2s;}
+.triage-check.done{background:#22c55e;border-color:#22c55e;}
 .triage-name{flex:1;min-width:0;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .triage-dur{color:#6b7280;font-size:11px;flex-shrink:0;}
 .tl{display:flex;gap:5px;flex-shrink:0;}
@@ -41,6 +43,30 @@ body{background:#0a0a12;color:#f0f0ff;font-family:-apple-system,BlinkMacSystemFo
 .skipped-bar{background:#0e0e16;border:1px dashed #242436;border-radius:12px;padding:13px 18px;margin-bottom:16px;color:#6b7280;font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:12px;}
 .skipped-bar button{background:none;border:1px solid #242436;color:#9ca3af;border-radius:7px;padding:5px 11px;font-size:11px;cursor:pointer;}
 .video-card.dimmed{opacity:.5;}
+/* Engagement meter */
+.meter-wrap{background:#111118;border:1px solid #1c1c2e;border-radius:14px;padding:16px 20px;margin-bottom:20px;display:flex;align-items:center;gap:16px;}
+.meter-track{flex:1;height:9px;background:#1a1a28;border-radius:20px;overflow:hidden;}
+.meter-fill{height:100%;width:0;border-radius:20px;transition:width .7s cubic-bezier(.4,0,.2,1),background .7s;}
+.meter-label{font-size:12px;font-weight:700;flex-shrink:0;min-width:104px;}
+.meter-pct{font-size:19px;font-weight:800;flex-shrink:0;min-width:48px;text-align:right;}
+/* Committee */
+.committee{background:#111118;border:1px solid #1c1c2e;border-radius:16px;padding:20px 22px;margin-bottom:20px;}
+.cm-row{display:flex;align-items:center;gap:11px;padding:9px 0;}
+.cm-row + .cm-row{border-top:1px solid #1a1a28;}
+.cm-av{width:30px;height:30px;border-radius:50%;background:#1f1f30;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:#9ca3af;flex-shrink:0;}
+.cm-name{flex:1;min-width:0;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.cm-role{font-size:10px;color:#6b7280;text-transform:uppercase;letter-spacing:.4px;}
+.cm-score{font-size:11px;font-weight:700;flex-shrink:0;}
+.cm-gap{margin-top:12px;padding-top:12px;border-top:1px solid #1a1a28;font-size:11.5px;color:#9ca3af;line-height:1.5;}
+.cm-you{background:#7C3AED22;border:1px solid #7C3AED55;color:#a78bfa;font-size:9px;font-weight:700;padding:2px 6px;border-radius:20px;}
+/* Curation */
+.curate{margin:12px 0;}
+.curate-head{font-size:11px;color:#9ca3af;margin-bottom:7px;}
+.curate-row{display:flex;align-items:center;gap:9px;padding:6px 9px;border:1px solid #242436;border-radius:8px;margin-bottom:5px;cursor:pointer;font-size:12px;}
+.curate-row.on{border-color:#7C3AED;background:#7C3AED14;}
+.curate-tick{width:15px;height:15px;border-radius:4px;border:1.5px solid #2a2a3e;display:flex;align-items:center;justify-content:center;font-size:9px;color:#07070c;flex-shrink:0;}
+.curate-row.on .curate-tick{background:#7C3AED;border-color:#7C3AED;color:#fff;}
+.curated-banner{background:#7C3AED14;border:1px solid #7C3AED44;border-radius:12px;padding:13px 18px;margin-bottom:18px;font-size:12.5px;color:#c9cbd6;line-height:1.55;}
 .tour-card{background:#111118;border:1px solid #1c1c2e;border-radius:16px;overflow:hidden;margin-bottom:20px;}
 .tour-head{padding:16px 20px;display:flex;align-items:center;gap:10px;border-bottom:1px solid #1a1a28;}
 .tour-badge{background:#7C3AED22;border:1px solid #7C3AED55;color:#a78bfa;font-size:9.5px;font-weight:700;letter-spacing:.4px;padding:3px 8px;border-radius:20px;}
@@ -127,12 +153,6 @@ body{background:#0a0a12;color:#f0f0ff;font-family:-apple-system,BlinkMacSystemFo
 .book-btn{background:#10b981;color:#fff;border:none;padding:12px 28px;border-radius:9px;font-weight:700;font-size:14px;cursor:pointer;transition:opacity .15s;margin-top:12px;}
 .book-btn:hover{opacity:.88;}
 
-/* Pre-call checklist */
-.checklist-panel{background:#111118;border:1px solid #1c1c2e;border-radius:14px;padding:20px;margin-bottom:20px;}
-.check-item{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #0d0d1a;}
-.check-item:last-child{border-bottom:none;}
-.check-dot{width:14px;height:14px;border-radius:50%;border:2px solid #374151;flex-shrink:0;}
-.check-dot.done{background:#6C63FF;border-color:#6C63FF;}
 
 .modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;z-index:999;padding:20px;}
 .modal{background:#111118;border:1px solid #1c1c2e;border-radius:16px;padding:28px;width:100%;max-width:400px;}
@@ -153,6 +173,16 @@ body{background:#0a0a12;color:#f0f0ff;font-family:-apple-system,BlinkMacSystemFo
 
 <script>
 const token = location.pathname.split('/share/')[1]?.split('/')[0];
+// Stable per-browser id so the board can tell its stakeholders apart.
+const fwdToken = new URLSearchParams(location.search).get('fwd') || '';
+const viewerKey = (() => {
+  try {
+    let k = localStorage.getItem('df_viewer_key');
+    if (!k) { k = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()); localStorage.setItem('df_viewer_key', k); }
+    return k;
+  } catch (e) { return 'anon-' + Date.now(); }   // private browsing
+})();
+function viewerBody(extra) { return Object.assign({ viewerKey, fwd: fwdToken || undefined }, extra || {}); }
 let boardData = null;
 let viewerName = '';
 let viewerEmail = '';
@@ -164,7 +194,9 @@ const SIGNAL_RANK = { green: 0, yellow: 1, undefined: 2, red: 3 };
 
 async function loadBoard() {
   try {
-    const res = await fetch(`/api/share/${token}`);
+    const qs = new URLSearchParams({ vk: viewerKey });
+    if (fwdToken) qs.set('fwd', fwdToken);
+    const res = await fetch(`/api/share/${token}?` + qs.toString());
     const data = await res.json();
     if (!data.board) { renderError('Demo not found.'); return; }
     boardData = data;
@@ -213,6 +245,105 @@ function sortByPriority(videos) {
   });
 }
 
+function renderMeter(engagement) {
+  const e = engagement || { score: 0, band: { label: 'Not started', color: '#6b7280' } };
+  const band = e.band || { label: 'Not started', color: '#6b7280' };
+  return `
+    <div class="meter-wrap">
+      <div class="meter-label" id="meter-label" style="color:${band.color}">${band.label}</div>
+      <div class="meter-track"><div class="meter-fill" id="meter-fill" style="width:${e.score}%;background:${band.color}"></div></div>
+      <div class="meter-pct" id="meter-pct" style="color:${band.color}">${e.score}%</div>
+    </div>`;
+}
+
+// Live update as videos play, without re-rendering the page.
+function updateMeter(score) {
+  const fill = document.getElementById('meter-fill');
+  const pct = document.getElementById('meter-pct');
+  const label = document.getElementById('meter-label');
+  if (!fill) return;
+  const band = score >= 70 ? { label: 'Highly engaged', color: '#22c55e' }
+             : score >= 35 ? { label: 'Warming up', color: '#f59e0b' }
+             : score > 0   ? { label: 'Just started', color: '#f97316' }
+             : { label: 'Not started', color: '#6b7280' };
+  fill.style.width = score + '%';
+  fill.style.background = band.color;
+  if (pct) { pct.textContent = score + '%'; pct.style.color = band.color; }
+  if (label) { label.textContent = band.label; label.style.color = band.color; }
+  if (boardData && boardData.engagement) boardData.engagement.score = score;
+}
+
+const ROLE_LABEL = { boss: 'Exec', it: 'IT / Security', finance: 'Finance', colleague: 'Colleague' };
+
+function renderCommittee(committee, invited) {
+  const people = committee || [];
+  const inv = invited || [];
+  if (!people.length && !inv.length) return '';
+  // People invited but who haven't opened it yet.
+  const seenEmails = new Set(people.map(p => (p.email || '').toLowerCase()).filter(Boolean));
+  const pending = inv.filter(i => i.email && !seenEmails.has(i.email.toLowerCase()));
+  const missing = ['boss', 'it', 'finance']
+    .filter(r => !people.some(p => p.role === r) && !inv.some(i => i.role === r));
+  return `
+    <div class="committee">
+      <div class="triage-head" style="margin-bottom:12px">\u{1F465} Who else is looking at this</div>
+      ${people.map(p => {
+        const initials = (p.name || p.email || '?').trim().slice(0, 2).toUpperCase();
+        return `
+        <div class="cm-row">
+          <div class="cm-av">${escHtml(initials)}</div>
+          <div class="cm-name">${escHtml(p.name || p.email || 'Someone')} ${p.you ? '<span class="cm-you">YOU</span>' : ''}
+            <div class="cm-role">${escHtml(ROLE_LABEL[p.role] || (p.source === 'forward' ? 'Invited' : 'Primary'))}</div>
+          </div>
+          <div class="cm-score" style="color:${p.band ? p.band.color : '#6b7280'}">${p.score}%</div>
+        </div>`;
+      }).join('')}
+      ${pending.map(i => `
+        <div class="cm-row" style="opacity:.55">
+          <div class="cm-av">\u2709</div>
+          <div class="cm-name">${escHtml(i.email)}<div class="cm-role">${escHtml(ROLE_LABEL[i.role] || 'Invited')} \u00b7 not opened yet</div></div>
+          <div class="cm-score" style="color:#6b7280">\u2014</div>
+        </div>`).join('')}
+      ${missing.length ? `<div class="cm-gap">\u{1F4A1} No one from <strong>${missing.map(m => escHtml(ROLE_LABEL[m])).join(' or ')}</strong> has seen this yet \u2014 they usually need to before anything moves.</div>` : ''}
+    </div>`;
+}
+
+function renderCuratedBanner(curatedBy) {
+  if (!curatedBy) return '';
+  const who = curatedBy.name || 'A colleague';
+  return `<div class="curated-banner">\u{1F4CC} <strong>${escHtml(who)}</strong> picked these out for you${curatedBy.note ? ` and said: \u201c${escHtml(curatedBy.note)}\u201d` : '.'}</div>`;
+}
+
+// Champion chooses what their colleague receives.
+let curated = {};
+function curatedIds() {
+  const all = (boardData && boardData.videos) || [];
+  const picked = all.filter(v => curated[v.id]).map(v => v.id);
+  return picked.length === all.length ? [] : picked;   // all = send everything
+}
+function toggleCurate(id) {
+  curated[id] = !curated[id];
+  const row = document.getElementById('cur-' + id);
+  if (row) row.className = 'curate-row' + (curated[id] ? ' on' : '');
+  const n = document.getElementById('curate-count');
+  const total = ((boardData && boardData.videos) || []).length;
+  const sel = Object.values(curated).filter(Boolean).length;
+  if (n) n.textContent = sel === 0 || sel === total ? 'all ' + total : sel + ' of ' + total;
+}
+function renderCurate(videos) {
+  if (!videos.length) return '';
+  return `
+    <div class="curate">
+      <div class="curate-head">Send them <strong id="curate-count">all ${videos.length}</strong> \u2014 or pick just what they need:</div>
+      ${videos.map(v => `
+        <div class="curate-row ${curated[v.id] ? 'on' : ''}" id="cur-${v.id}" onclick="toggleCurate('${v.id}')">
+          <div class="curate-tick">\u2713</div>
+          <div style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(v.title || 'Untitled')}</div>
+          ${ratings[v.id] === 'green' ? '<span style="color:#22c55e;font-size:10px">\u25cf</span>' : ''}
+        </div>`).join('')}
+    </div>`;
+}
+
 function renderTriage(videos) {
   if (!videos.length) return '';
   const picked = videos.filter(v => ratings[v.id]).length;
@@ -224,7 +355,9 @@ function renderTriage(videos) {
   } else if (picked < videos.length) {
     status = `${picked} of ${videos.length} marked \u2014 the rest stay in the middle.`;
   } else {
-    status = `Sorted: ${greens} first${reds ? `, ${reds} set aside` : ''}.`;
+    const watched = videos.filter(v => watchedVideos.has(v.id)).length;
+    status = `Sorted: ${greens} first${reds ? `, ${reds} set aside` : ''}.` +
+             (watched ? ` ${watched} of ${videos.length} watched.` : '');
   }
   return `
     <div class="triage">
@@ -233,7 +366,8 @@ function renderTriage(videos) {
       ${videos.map(v => {
         const r = ratings[v.id];
         return `
-        <div class="triage-row">
+        <div class="triage-row" id="trow-${v.id}">
+          <div class="triage-check ${watchedVideos.has(v.id) ? 'done' : ''}" id="tcheck-${v.id}">${watchedVideos.has(v.id) ? '\u2713' : ''}</div>
           <div class="triage-name">${escHtml(v.title || 'Untitled video')}</div>
           ${v.duration > 0 ? `<div class="triage-dur">${fmtDur(v.duration)}</div>` : ''}
           <div class="tl">
@@ -279,8 +413,6 @@ function refreshPriority() {
   const triageEl = document.querySelector('.triage');
   if (listEl) listEl.innerHTML = renderVideoList(vids);
   if (triageEl) triageEl.outerHTML = renderTriage(vids);
-  const checklist = document.getElementById('checklist-slot');
-  if (checklist) checklist.innerHTML = renderChecklist(boardData.board, sortByPriority(vids).filter(v => ratings[v.id] !== 'red'));
   sortByPriority(vids).forEach((v, i) => attachVideoEvents(v, i, boardData.board, vids));
 }
 
@@ -310,7 +442,7 @@ function saveRatings() {
     fetch(`/api/share/${token}/ratings`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ratings }),
+      body: JSON.stringify(viewerBody({ ratings })),
     }).catch(() => {});
   }, 600);
 }
@@ -377,7 +509,11 @@ function renderBoard({ board, videos, recipient }) {
       </div>
     </div>
 
+    ${renderCuratedBanner(boardData && boardData.curatedBy)}
+
     ${renderWelcome(board, videos, recipient)}
+
+    ${renderMeter(boardData && boardData.engagement)}
 
     ${board.intro_video_url ? `
     <div class="intro-banner">
@@ -390,11 +526,11 @@ function renderBoard({ board, videos, recipient }) {
 
     ${renderTriage(videos)}
 
-    <div id="checklist-slot">${renderChecklist(board, sortByPriority(videos).filter(v => ratings[v.id] !== 'red'))}</div>
-
     <div id="videos-list">${renderVideoList(videos)}</div>
 
     ${renderTour(boardData && boardData.tour)}
+
+    ${renderCommittee(boardData && boardData.committee, boardData && boardData.invited)}
 
     ${renderPricingCTA(videos)}
     ${renderSharePanel(board, videos)}
@@ -406,20 +542,6 @@ function renderBoard({ board, videos, recipient }) {
   sortByPriority(videos).forEach((v, i) => attachVideoEvents(v, i, board, videos));
   loadMAP(board.id);
   loadQA(board.id);
-}
-
-function renderChecklist(board, videos) {
-  if (!videos.length) return '';
-  const items = videos.slice(0, 3).map(v => `
-    <div class="check-item" id="ci-${v.id}">
-      <div class="check-dot" id="cd-${v.id}"></div>
-      <div style="font-size:12px;color:#d1d5db">Watch: <strong>${escHtml(v.title)}</strong></div>
-    </div>`).join('');
-  return `
-    <div class="checklist-panel">
-      <div style="font-size:12px;font-weight:700;color:#9ca3af;text-transform:uppercase;letter-spacing:.06em;margin-bottom:12px">📋 Before the call</div>
-      ${items}
-    </div>`;
 }
 
 function renderVideoCard(v, i) {
@@ -490,6 +612,7 @@ Happy to sync after you've had a chance to watch.`;
       <!-- Email input -->
       <input class="share-input" id="forward-email" type="email" placeholder="Colleague's email address"/>
       <textarea class="share-note" id="forward-note" placeholder="Add a quick note (optional) — 'I think this solves our X problem…'"></textarea>
+          ${renderCurate(videos)}
       <button class="share-send-btn" id="share-send-btn" onclick="sendForward()">Send them the demo →</button>
       <div id="share-success" style="display:none;text-align:center;padding:16px 0;">
         <div style="font-size:28px;margin-bottom:8px">✅</div>
@@ -598,13 +721,13 @@ function attachVideoEvents(v, i, board, allVideos) {
     // Report watch time
     fetch(`/api/share/${token}/watch`, {
       method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ videoId: v.id, seconds: Math.round(totalWatched) })
-    }).catch(()=>{});
+      body: JSON.stringify(viewerBody({ videoId: v.id, seconds: Math.round(totalWatched), duration: Math.round(vid.duration || v.duration || 0) }))
+    }).then(r=>r.json()).then(d=>{ if (d && typeof d.score === 'number') updateMeter(d.score); }).catch(()=>{});
 
-    // Mark checklist item done
+    // Mark this video watched in the triage panel
     watchedVideos.add(v.id);
-    const dot = document.getElementById(`cd-${v.id}`);
-    if (dot) dot.className = 'check-dot done';
+    const chk = document.getElementById(`tcheck-${v.id}`);
+    if (chk) { chk.className = 'triage-check done'; chk.textContent = '\u2713'; }
 
     // Show pricing CTA if key video
     if (v.important) {
@@ -710,7 +833,12 @@ async function sendForward() {
 
   await fetch(`/api/share/${token}/forward`, {
     method: 'POST', headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({ email, role: selectedRole, note })
+    body: JSON.stringify({
+      email, role: selectedRole, note,
+      videoIds: curatedIds(),
+      fromName: (boardData && boardData.recipient && boardData.recipient.name) || null,
+      fromEmail: (boardData && boardData.recipient && boardData.recipient.email) || null,
+    })
   }).catch(() => {});
 
   document.getElementById('forward-email').style.display = 'none';
