@@ -2077,7 +2077,7 @@ function Dashboard(){
     api('/auth/me').then(data=>{
       if(!data||data.error){window.location.href='/login.html';return;}
       setUser(data.user);setOrg(data.org);
-      Promise.all([api('/boards'),api('/rooms'),api('/videos')]).then(([b,r,v])=>{setBoards(b||[]);setRooms(r||[]);setVideos(v||[]);setLoading(false);});
+      Promise.all([api('/boards'),api('/rooms').catch(()=>[]),api('/videos').catch(()=>[])]).then(([b,r,v])=>{setBoards(b||[]);setRooms(r||[]);setVideos(v||[]);setLoading(false);}).catch(()=>setLoading(false));
     });
   },[]);
 
