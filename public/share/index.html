@@ -14,6 +14,11 @@ body{background:#0a0a12;color:#f0f0ff;font-family:-apple-system,BlinkMacSystemFo
 .board-title{color:#9ca3af;font-size:13px;margin-top:1px;}
 .intro-banner{background:#111118;border:1px solid #1c1c2e;border-radius:14px;padding:20px 24px;margin-bottom:20px;display:flex;align-items:center;gap:16px;}
 .intro-avatar{width:48px;height:48px;border-radius:50%;background:#7C3AED;display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0;}
+.welcome{background:linear-gradient(180deg,#14101f 0%,#111118 100%);border:1px solid #2a2140;border-radius:16px;padding:28px 30px;margin-bottom:22px;}
+.welcome-greet{font-size:20px;font-weight:800;margin-bottom:10px;letter-spacing:-.2px;}
+.welcome-msg{color:#c9cbd6;font-size:14px;line-height:1.65;white-space:pre-wrap;}
+.welcome-meta{color:#8b8fa3;font-size:12px;margin-top:14px;padding-top:14px;border-top:1px solid #241d36;}
+.empty-videos{background:#111118;border:1px dashed #2a2a3e;border-radius:14px;padding:38px 24px;text-align:center;color:#9ca3af;margin-bottom:20px;}
 .video-card{background:#111118;border:1px solid #1c1c2e;border-radius:14px;overflow:hidden;margin-bottom:16px;transition:border-color .2s;}
 .video-card:hover{border-color:#2d2d4e;}
 .video-thumb{width:100%;aspect-ratio:16/9;background:#0d0d1a;display:flex;align-items:center;justify-content:center;position:relative;cursor:pointer;overflow:hidden;}
@@ -131,6 +136,29 @@ async function loadBoard() {
   } catch (e) { renderError('Could not load demo.'); }
 }
 
+function renderWelcome(board, videos, recipient) {
+  const first = (recipient?.name || '').trim().split(/\s+/)[0];
+  const msg = (board.personalized_intro || '').trim();
+  // Don't stack two greetings — the rep's message usually opens with one.
+  const msgOpensWithGreeting = /^(hi|hey|hello|dear)\b/i.test(msg);
+  const greet = msgOpensWithGreeting
+    ? 'Your personalized demo'
+    : (first ? `Welcome, ${escHtml(first)}` : 'Welcome');
+  const count = videos.length;
+  const secs = videos.reduce((t, v) => t + (Number(v.duration) || 0), 0);
+  const mins = Math.max(1, Math.round(secs / 60));
+  const meta = count
+    ? `${count} video${count !== 1 ? 's' : ''} \u00b7 about ${mins} min total \u00b7 watch in any order`
+    : '';
+  return `
+    <div class="welcome">
+      <div class="welcome-greet">${greet}</div>
+      ${msg ? `<div class="welcome-msg">${escHtml(msg)}</div>`
+            : `<div class="welcome-msg">This walkthrough was put together for ${escHtml(board.prospect_org || 'your team')}. Watch the parts that matter to you \u2014 you can skip anything that doesn\u2019t.</div>`}
+      ${meta ? `<div class="welcome-meta">${meta}</div>` : ''}
+    </div>`;
+}
+
 function renderBoard({ board, videos, recipient }) {
   const expiry = board.expires_at ? new Date(board.expires_at) : null;
   const daysLeft = expiry ? Math.ceil((expiry - new Date()) / (1000*60*60*24)) : null;
@@ -147,6 +175,8 @@ function renderBoard({ board, videos, recipient }) {
       </div>
     </div>
 
+    ${renderWelcome(board, videos, recipient)}
+
     ${board.intro_video_url ? `
     <div class="intro-banner">
       <div class="intro-avatar">🎙️</div>
@@ -159,7 +189,13 @@ function renderBoard({ board, videos, recipient }) {
     ${renderChecklist(board, videos)}
 
     <div id="videos-list">
-      ${videos.map((v, i) => renderVideoCard(v, i, board)).join('')}
+      ${videos.length
+        ? videos.map((v, i) => renderVideoCard(v, i, board)).join('')
+        : `<div class="empty-videos">
+             <div style="font-size:30px;margin-bottom:10px">\u{1F3AC}</div>
+             <div style="font-size:14px;color:#e8edf8;font-weight:600;margin-bottom:4px">The videos aren\u2019t attached yet</div>
+             <div style="font-size:12px">Your rep is still putting this together. Try again shortly, or reply to their email.</div>
+           </div>`}
     </div>
 
     ${renderPricingCTA(videos)}
