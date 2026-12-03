@@ -212,7 +212,7 @@ function SendBoardModal({onClose,onSent}){
       <div style={{background:C.surf,border:`1px solid ${C.border}`,borderRadius:18,width:'100%',maxWidth:560,maxHeight:'90vh',overflowY:'auto',padding:28,position:'relative'}}>
         <button onClick={onClose} style={{position:'absolute',top:16,right:16,background:'none',border:'none',color:C.muted,cursor:'pointer',fontSize:19}}>✕</button>
         <div style={{fontSize:17,fontWeight:800,marginBottom:4}}>Send a DemoBoard</div>
-        <div style={{color:C.muted,fontSize:12,marginBottom:20}}>Prospect picks 🟢🟡🔴 for each video — greens autoplay, yellows prompt, reds removed.</div>
+        <div style={{color:C.muted,fontSize:12,marginBottom:20}}>Prospect picks ✅⭐🛑 for each video — greens autoplay, yellows prompt, reds removed.</div>
         <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:11,marginBottom:14}}>
           {[['Prospect Name *',name,setName,'text'],['Work Email *',email,setEmail,'email'],['Title / Role',role,setRole,'text'],['Company *',prospect,setProspect,'text']].map(([lbl,val,fn,type])=>(
             <div key={lbl}><label style={{fontSize:11,color:C.muted,display:'block',marginBottom:5}}>{lbl}</label>
@@ -291,7 +291,7 @@ function SendBoardModal({onClose,onSent}){
                 style={{flex:1,display:'flex',gap:9,alignItems:'center',padding:'12px 14px',background:C.card,border:`1.5px dashed ${C.border}`,borderRadius:9,cursor:'pointer',color:C.text,transition:'border-color .15s'}}
                 onMouseEnter={e=>e.currentTarget.style.borderColor='#DC2626'}
                 onMouseLeave={e=>e.currentTarget.style.borderColor=C.border}>
-                <span style={{fontSize:20}}>🔴</span>
+                <span style={{fontSize:20}}>🛑</span>
                 <div style={{textAlign:'left'}}>
                   <div style={{fontSize:12,fontWeight:700,marginBottom:1}}>Record Now</div>
                   <div style={{fontSize:10,color:C.muted}}>Camera on — 3-2-1 and go</div>
@@ -421,7 +421,7 @@ function SendBoardModal({onClose,onSent}){
 }
 
 // ── DEMOLYTICS MODAL ──
-const TL={green:{e:'🟢',c:'#10B981'},yellow:{e:'🟡',c:'#F59E0B'},red:{e:'🔴',c:'#EF4444'}};
+const TL={green:{e:'✅',c:'#10B981'},yellow:{e:'⭐',c:'#F59E0B'},red:{e:'🛑',c:'#EF4444'}};
 
 function WatchBar({pct,h=6,color}){const c=color||(pct>=80?C.green:pct>=50?C.accent:pct>0?C.amber:C.border);return <div style={{height:h,borderRadius:3,background:C.border,overflow:'hidden',flex:1}}><div style={{height:'100%',width:`${pct}%`,background:c,transition:'width .4s'}}/></div>;}
 
@@ -464,7 +464,7 @@ function BoardModal({boardId,onClose,toast}){
   const insightText=()=>{
     if(score>=80)return'🔥 Champion is highly engaged. Strike now — follow up within 24h with a custom proposal.';
     if(score>=60)return'💪 Strong interest. Share the ROI calculator and book a technical deep-dive.';
-    if(score>=40){const skipped=recipients.flatMap(r=>Object.entries(r.ratings||{}).filter(([,v])=>v==='red').map(([k])=>videos.find(v=>v.id===k)?.title).filter(Boolean));return `📊 Moderate engagement${skipped.length?`. They skipped: ${skipped.slice(0,2).join(', ')} — focus on what they marked 🟢.`:'.'}`;}
+    if(score>=40){const skipped=recipients.flatMap(r=>Object.entries(r.ratings||{}).filter(([,v])=>v==='red').map(([k])=>videos.find(v=>v.id===k)?.title).filter(Boolean));return `📊 Moderate engagement${skipped.length?`. They skipped: ${skipped.slice(0,2).join(', ')} — focus on what they marked ✅.`:'.'}`;}
     if(score>0)return'🌱 Early stage. Send a personalized video message directly addressing their pain points.';
     return'📬 Board not yet viewed. Consider a follow-up email with a teaser clip.';
   };
@@ -496,7 +496,7 @@ function BoardModal({boardId,onClose,toast}){
 
         {/* Tabs */}
         <div style={{display:'flex',borderBottom:`1px solid ${C.border}`,flexShrink:0}}>
-          {[['overview','📊 Overview'],['committee','🫂 Committee'],['plan','🤝 Partner Plan'],['consensus','🗳 Consensus'],['recipients','👤 Recipients'],['videos','🎬 Videos'],['timeline','⏱ Timeline'],['sharing','🔗 Sharing']].map(([t,l])=>(
+          {[['overview','📊 Overview'],['committee','🫂 Committee'],['plan','🤝 Partner Plan'],['alignment','🗳 Alignment'],['recipients','👤 Recipients'],['videos','🎬 Videos'],['timeline','⏱ Timeline'],['sharing','🔗 Sharing']].map(([t,l])=>(
             <button key={t} onClick={()=>setMTab(t)} style={{padding:'10px 16px',border:'none',cursor:'pointer',fontSize:11,fontWeight:600,background:mTab===t?`${accent}18`:'transparent',color:mTab===t?accent:C.muted,borderBottom:`2px solid ${mTab===t?accent:'transparent'}`}}>{l}</button>
           ))}
           <div style={{marginLeft:'auto',padding:'8px 16px',display:'flex',gap:7}}>
@@ -586,8 +586,8 @@ function BoardModal({boardId,onClose,toast}){
                       <div style={{color:C.muted,fontSize:11}}>{r.role||r.email}</div>
                       {Object.keys(r.ratings||{}).length>0&&(
                         <div style={{display:'flex',gap:6,marginTop:5}}>
-                          {greenCount>0&&<span style={{fontSize:10,color:'#10B981'}}>🟢 {greenCount} must-see</span>}
-                          {redCount>0&&<span style={{fontSize:10,color:'#EF4444'}}>🔴 {redCount} skipped</span>}
+                          {greenCount>0&&<span style={{fontSize:10,color:'#10B981'}}>✅ {greenCount} must-see</span>}
+                          {redCount>0&&<span style={{fontSize:10,color:'#EF4444'}}>🛑 {redCount} skipped</span>}
                         </div>
                       )}
                     </div>
@@ -658,7 +658,7 @@ function BoardModal({boardId,onClose,toast}){
               </div>
               {/* Stats row */}
               <div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:9,marginBottom:13}}>
-                {[{l:'Completed',v:`${(v.videoStats||events.filter(e=>e.video_id===v.id&&e.event_type==='complete')).length}`,c:C.green},{l:'Rewatched',v:`${v.rewatched}`,c:C.amber},{l:'Skipped (🔴)',v:`${recipients.filter(r=>r.ratings?.[v.id]==='red').length}`,c:'#EF4444'}].map(s=>(
+                {[{l:'Completed',v:`${(v.videoStats||events.filter(e=>e.video_id===v.id&&e.event_type==='complete')).length}`,c:C.green},{l:'Rewatched',v:`${v.rewatched}`,c:C.amber},{l:'Skipped (🛑)',v:`${recipients.filter(r=>r.ratings?.[v.id]==='red').length}`,c:'#EF4444'}].map(s=>(
                   <div key={s.l} style={{background:C.bg,borderRadius:8,padding:'9px 11px',textAlign:'center'}}>
                     <div style={{fontSize:17,fontWeight:700,color:s.c}}>{s.v}</div>
                     <div style={{fontSize:9,color:C.muted,marginTop:2}}>{s.l}</div>
@@ -723,7 +723,7 @@ function BoardModal({boardId,onClose,toast}){
 
           {mTab==='plan'&&<PartnerPlanPanel boardId={boardId}/>}
 
-          {mTab==='consensus'&&<ConsensusMap boardId={boardId}/>}
+          {mTab==='alignment'&&<AlignmentMap boardId={boardId}/>}
 
           {/* ── SHARING / FORWARDING ── */}
           {mTab==='sharing'&&(
@@ -1012,6 +1012,200 @@ function EmailStatusCard(){
           <div style={{fontSize:11,color:C.muted,lineHeight:1.6}}>
             {result.ok?'Check your inbox (and spam). If it arrived, board emails will work too.':result.error}
           </div>
+        </div>)}
+    </div>
+  );
+}
+
+function LoadError({msg,onRetry}){
+  return(
+    <div style={{textAlign:'center',padding:'56px 20px',color:C.muted}}>
+      <div style={{fontSize:30,marginBottom:10}}>⚠️</div>
+      <div style={{fontSize:13,color:C.text,fontWeight:600,marginBottom:5}}>Couldn't load this</div>
+      <div style={{fontSize:11.5,maxWidth:380,margin:'0 auto 16px',lineHeight:1.6}}>{msg||'Something went wrong.'}</div>
+      {onRetry?<Btn color={C.accent} onClick={onRetry} style={{fontSize:11,padding:'7px 15px'}}>Try again</Btn>:null}
+    </div>);
+}
+
+// ── SELF-GUIDED DEMO: settings, branching and the drop-off ──
+function TourStudio({tourId,onClose,toast}){
+  const say=toast||(m=>alert(m));
+  const[tab,setTab]=useState('settings');
+  const[t,setT]=useState(null);const[steps,setSteps]=useState([]);const[err,setErr]=useState('');
+  const[f,setF]=useState({title:'',description:'',accent:'#2563EB',ctaLabel:'',ctaUrl:'',gateAfter:''});
+  const[funnel,setFunnel]=useState(null);const[saving,setSaving]=useState(false);
+  const[q,setQ]=useState({prompt:'',choices:[{label:'',persona:''},{label:'',persona:''}]});
+
+  const load=()=>api(`/tours/${tourId}`).then(r=>{
+    if(r&&r.error)return setErr(r.error);
+    const tour=r.tour||r; setT(tour); setSteps(r.steps||[]);
+    setF({title:tour.title||'',description:tour.description||'',accent:tour.accent||'#2563EB',
+      ctaLabel:tour.cta_label||'',ctaUrl:tour.cta_url||'',gateAfter:tour.gate_after||''});
+  }).catch(e=>setErr(e.message));
+  useEffect(()=>{load();},[tourId]);
+  useEffect(()=>{if(tab==='funnel')api(`/tours/${tourId}/funnel`).then(r=>{
+    if(r&&!r.error)setFunnel(r);}).catch(()=>{});},[tab,tourId]);
+
+  const save=async()=>{
+    setSaving(true);
+    try{const r=await api(`/tours/${tourId}`,{method:'PATCH',body:JSON.stringify(f)});
+      if(r&&r.error)say('⚠️ '+r.error);else{say('✅ Saved');load();}}
+    catch(e){say('⚠️ '+e.message);}
+    setSaving(false);
+  };
+  const addQuestion=async()=>{
+    const choices=q.choices.filter(c=>c.label.trim());
+    if(!q.prompt.trim()||choices.length<2)return say('⚠️ A question and at least two answers');
+    try{
+      const r=await api(`/tours/${tourId}/steps`,{method:'POST',body:JSON.stringify({
+        stepType:'question',prompt:q.prompt.trim(),choices,title:q.prompt.trim()})});
+      if(r&&r.error)return say('⚠️ '+r.error);
+      setQ({prompt:'',choices:[{label:'',persona:''},{label:'',persona:''}]});
+      say('✅ Question added — now tag your screens with the matching persona');load();
+    }catch(e){say('⚠️ '+e.message);}
+  };
+  const setPersona=async(stepId,persona)=>{
+    try{await api(`/tours/${tourId}/steps/${stepId}`,{method:'PATCH',body:JSON.stringify({persona})});load();}
+    catch(e){say('⚠️ '+e.message);}
+  };
+
+  if(err)return<LoadError msg={err} onRetry={load}/>;
+  if(!t)return<div style={{color:C.muted,fontSize:12,padding:20}}>Loading the tour…</div>;
+
+  const iCss={width:'100%',background:C.bg,border:`1px solid ${C.border}`,borderRadius:7,padding:'8px 11px',color:C.text,fontSize:12,outline:'none'};
+  const Lbl=({children})=><div style={{fontSize:9.5,color:C.muted,textTransform:'uppercase',letterSpacing:'.06em',marginBottom:4}}>{children}</div>;
+  // Every persona a question offers, so screens can be tagged to one.
+  const personas=[...new Set(steps.filter(s=>s.step_type==='question')
+    .flatMap(s=>(Array.isArray(s.choices)?s.choices:[]).map(c=>c.persona||c.label).filter(Boolean)))];
+
+  return(
+    <div>
+      <div style={{display:'flex',alignItems:'center',gap:10,marginBottom:14}}>
+        <Btn variant="ghost" onClick={onClose} style={{fontSize:11,padding:'6px 11px'}}>← Tours</Btn>
+        <div style={{flex:1,fontSize:15,fontWeight:700,color:C.text}}>{t.title||'Untitled tour'}</div>
+        <a href={`/embed/tour/${tourId}`} target="_blank" rel="noopener"
+          style={{color:C.muted,fontSize:11,textDecoration:'none',border:`1px solid ${C.border}`,borderRadius:8,padding:'6px 12px'}}>Preview ↗</a>
+      </div>
+      <div style={{display:'flex',gap:5,marginBottom:14,borderBottom:`1px solid ${C.border}`}}>
+        {[['settings','⚙️ Settings'],['branching','🔀 Branching'],['funnel','📉 Drop-off']].map(([id,l])=>(
+          <div key={id} onClick={()=>setTab(id)}
+            style={{padding:'8px 13px',fontSize:12,fontWeight:600,cursor:'pointer',
+              color:tab===id?C.text:C.muted,borderBottom:`2px solid ${tab===id?C.accent:'transparent'}`,marginBottom:-1}}>{l}</div>))}
+      </div>
+
+      {tab==='settings'&&(
+        <div style={{maxWidth:560}}>
+          <div style={{marginBottom:11}}><Lbl>Title</Lbl>
+            <input value={f.title} onChange={e=>setF(s=>({...s,title:e.target.value}))} style={iCss}/></div>
+          <div style={{marginBottom:11}}><Lbl>One line under it</Lbl>
+            <input value={f.description} onChange={e=>setF(s=>({...s,description:e.target.value}))}
+              placeholder="Three minutes, no sign-up" style={iCss}/></div>
+          <div style={{display:'flex',gap:11,marginBottom:11,flexWrap:'wrap'}}>
+            <div style={{flex:'1 1 150px'}}><Lbl>Button at the end</Lbl>
+              <input value={f.ctaLabel} onChange={e=>setF(s=>({...s,ctaLabel:e.target.value}))}
+                placeholder="Book 20 minutes" style={iCss}/></div>
+            <div style={{flex:'2 1 220px'}}><Lbl>Where it goes</Lbl>
+              <input value={f.ctaUrl} onChange={e=>setF(s=>({...s,ctaUrl:e.target.value}))}
+                placeholder="https://cal.com/you" style={iCss}/></div>
+          </div>
+          <div style={{display:'flex',gap:11,flexWrap:'wrap'}}>
+            <div style={{flex:'1 1 150px'}}><Lbl>Ask for an email after</Lbl>
+              <input type="number" value={f.gateAfter} onChange={e=>setF(s=>({...s,gateAfter:e.target.value}))}
+                placeholder="blank = never" style={iCss}/></div>
+            <div style={{flex:'1 1 120px'}}><Lbl>Accent</Lbl>
+              <input type="color" value={f.accent} onChange={e=>setF(s=>({...s,accent:e.target.value}))}
+                style={{...iCss,height:35,padding:3}}/></div>
+          </div>
+          <div style={{fontSize:10.5,color:C.muted,marginTop:9,lineHeight:1.6}}>
+            Gating early costs you views; gating late costs you leads. Three or four steps in is the usual trade.
+            Use <code style={{color:C.text}}>{'{{company}}'}</code> in any title or caption and it fills from the link.
+          </div>
+          <div style={{marginTop:14}}><Btn color={C.accent} onClick={save} disabled={saving}>{saving?'Saving…':'Save'}</Btn></div>
+        </div>)}
+
+      {tab==='branching'&&(
+        <div style={{maxWidth:620}}>
+          <div style={{fontSize:11.5,color:C.muted,lineHeight:1.6,marginBottom:14}}>
+            Ask who they are, then show only what that person cares about. Add the question, then tag each
+            screen with the persona it belongs to. Untagged screens are shown to everyone.
+          </div>
+          <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:15,marginBottom:14}}>
+            <div style={{fontSize:12,fontWeight:700,color:C.text,marginBottom:10}}>Add a question step</div>
+            <input value={q.prompt} onChange={e=>setQ(s=>({...s,prompt:e.target.value}))}
+              placeholder="What brings you here?" style={{...iCss,marginBottom:9}}/>
+            {q.choices.map((c,i)=>(
+              <div key={i} style={{display:'flex',gap:8,marginBottom:7}}>
+                <input value={c.label} placeholder={`Answer ${i+1} — e.g. I own security`}
+                  onChange={e=>setQ(s=>({...s,choices:s.choices.map((x,j)=>j===i?{...x,label:e.target.value}:x)}))}
+                  style={{...iCss,flex:2}}/>
+                <input value={c.persona} placeholder="tag — e.g. security"
+                  onChange={e=>setQ(s=>({...s,choices:s.choices.map((x,j)=>j===i?{...x,persona:e.target.value}:x)}))}
+                  style={{...iCss,flex:1}}/>
+              </div>))}
+            <div style={{display:'flex',gap:8,marginTop:4}}>
+              <Btn variant="ghost" onClick={()=>setQ(s=>({...s,choices:[...s.choices,{label:'',persona:''}]}))}
+                style={{fontSize:11,padding:'6px 11px'}}>+ Another answer</Btn>
+              <Btn color={C.accent} onClick={addQuestion} style={{fontSize:11,padding:'6px 13px'}}>Add question</Btn>
+            </div>
+          </div>
+
+          <div style={{fontSize:9.5,color:C.muted,textTransform:'uppercase',letterSpacing:'.06em',marginBottom:8}}>
+            Steps — tag each one
+          </div>
+          {!steps.length&&<div style={{fontSize:11.5,color:C.muted}}>No steps yet. Upload screenshots first.</div>}
+          {steps.map((s,i)=>(
+            <div key={s.id} style={{display:'flex',alignItems:'center',gap:11,borderTop:`1px solid ${C.border}`,padding:'9px 0'}}>
+              <span style={{fontSize:10,color:C.muted,width:18}}>{i+1}</span>
+              <Tag color={s.step_type==='question'?'#a78bfa':s.step_type==='end'?C.green:C.muted}>
+                {s.step_type||'screen'}</Tag>
+              <span style={{flex:1,fontSize:12,color:C.text,minWidth:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
+                {s.title||s.prompt||'Untitled'}</span>
+              {s.step_type==='screen'&&(
+                <select value={s.persona||''} onChange={e=>setPersona(s.id,e.target.value)}
+                  style={{background:C.bg,border:`1px solid ${C.border}`,borderRadius:7,padding:'5px 8px',
+                    color:s.persona?C.text:C.muted,fontSize:11,outline:'none',cursor:'pointer'}}>
+                  <option value="">Everyone</option>
+                  {personas.map(pn=><option key={pn} value={pn}>{pn}</option>)}
+                </select>)}
+            </div>))}
+        </div>)}
+
+      {tab==='funnel'&&(
+        !funnel?<div style={{color:C.muted,fontSize:12,padding:20}}>Loading…</div>:
+        <div style={{maxWidth:680}}>
+          <div style={{display:'flex',gap:20,flexWrap:'wrap',marginBottom:18}}>
+            {[['Started',funnel.totals.sessions],['Finished',funnel.totals.completed],
+              ['Gave an email',funnel.totals.identified],['Clicked the CTA',funnel.totals.cta]].map(([l,v])=>(
+              <div key={l}>
+                <div style={{fontSize:9.5,color:C.muted,textTransform:'uppercase',letterSpacing:'.06em',marginBottom:4}}>{l}</div>
+                <div style={{fontSize:22,fontWeight:800,color:C.text,lineHeight:1}}>{v||0}</div>
+              </div>))}
+          </div>
+          {!funnel.funnel.length&&<div style={{fontSize:11.5,color:C.muted}}>Nobody has been through it yet.</div>}
+          {funnel.funnel.map(s=>(
+            <div key={s.stepId} style={{marginBottom:11}}>
+              <div style={{display:'flex',justifyContent:'space-between',fontSize:11.5,marginBottom:4}}>
+                <span style={{color:C.text}}>{s.title}</span>
+                <span style={{color:C.muted}}>
+                  {s.viewers} viewer{s.viewers===1?'':'s'} · {s.pctOfStart}%
+                  {s.dropFromPrev>0?<span style={{color:s.dropFromPrev>40?'#ef4444':C.amber}}> · −{s.dropFromPrev}%</span>:null}
+                  {s.avgDwellMs>0?` · ${Math.round(s.avgDwellMs/1000)}s`:''}
+                </span>
+              </div>
+              <div style={{height:7,background:C.border,borderRadius:20,overflow:'hidden'}}>
+                <div style={{width:`${s.pctOfStart}%`,height:'100%',borderRadius:20,
+                  background:s.dropFromPrev>40?'#ef4444':C.accent,transition:'width .4s'}}/>
+              </div>
+            </div>))}
+          {funnel.answers&&funnel.answers.length>0&&(
+            <div style={{marginTop:20,paddingTop:14,borderTop:`1px solid ${C.border}`}}>
+              <div style={{fontSize:9.5,color:C.muted,textTransform:'uppercase',letterSpacing:'.06em',marginBottom:8}}>
+                Who they said they were
+              </div>
+              <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+                {funnel.answers.map(a=><Tag key={a.answer} color={C.accent}>{a.answer} · {a.n}</Tag>)}
+              </div>
+            </div>)}
         </div>)}
     </div>
   );
@@ -1379,6 +1573,7 @@ function CRMPanel({toast}){
   const setMap=(field,target)=>setF(v=>({...v,fieldMap:{...v.fieldMap,[field]:target}}));
 
   if(err)return<div style={{color:C.muted,fontSize:12,padding:20}}>{err}</div>;
+  if(err&&!cfg)return<LoadError msg={err}/>;
   if(!cfg)return<div style={{color:C.muted,fontSize:12,padding:20}}>Loading…</div>;
 
   const inputCss={width:'100%',background:C.bg,border:`1px solid ${C.border}`,borderRadius:7,padding:'8px 11px',color:C.text,fontSize:12,outline:'none'};
@@ -2816,7 +3011,7 @@ function SignalLibraryPanel(){
       <div style={{fontSize:40,marginBottom:12}}>📡</div>
       <div style={{fontSize:13,color:C.text,fontWeight:600}}>No signals yet</div>
       <div style={{fontSize:11,color:C.muted,marginTop:4,maxWidth:380,margin:'4px auto 0',lineHeight:1.6}}>
-        Once prospects start marking videos 🟢🟡🔴 on your boards, this shows which content actually lands — and with whom.
+        Once prospects start marking videos ✅⭐🛑 on your boards, this shows which content actually lands — and with whom.
       </div>
     </div>);
 
@@ -2840,7 +3035,7 @@ function SignalLibraryPanel(){
 
       <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:14,padding:18,marginBottom:18}}>
         <div style={{fontSize:13,fontWeight:700,marginBottom:3}}>What buyers actually want</div>
-        <div style={{fontSize:11,color:C.muted,marginBottom:14}}>Ranked by how often prospects marked it 🟢. Judged by buyers, not by us.</div>
+        <div style={{fontSize:11,color:C.muted,marginBottom:14}}>Ranked by how often prospects marked it ✅. Judged by buyers, not by us.</div>
         {rated.map(v=>(
           <div key={v.id} style={{display:'flex',alignItems:'center',gap:12,padding:'9px 0',borderTop:`1px solid ${C.border}`}}>
             <div style={{flex:1,minWidth:0,fontSize:12,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{v.title}</div>
@@ -2880,26 +3075,26 @@ function SignalLibraryPanel(){
   );
 }
 
-// ── CONSENSUS MAP ──
+// ── ALIGNMENT MAP ──
 // Where the buying committee agrees, splits, or hasn't shown up.
-function ConsensusMap({boardId}){
+function AlignmentMap({boardId}){
   const[d,setD]=useState(null);const[loading,setLoading]=useState(true);const[err,setErr]=useState('');
-  useEffect(()=>{api(`/boards/${boardId}/consensus`).then(r=>{
+  useEffect(()=>{api(`/boards/${boardId}/alignment`).then(r=>{
     if(r&&r.error)setErr(r.error);else setD(r);setLoading(false);
   }).catch(e=>{setErr(e.message);setLoading(false);});},[boardId]);
 
-  if(loading)return<div style={{color:C.muted,fontSize:12,padding:20}}>Building consensus map…</div>;
+  if(loading)return<div style={{color:C.muted,fontSize:12,padding:20}}>Reading the committee…</div>;
   if(err)return<div style={{color:C.muted,fontSize:12,padding:20}}>{err}</div>;
   if(!d||!d.people.length)return(
     <div style={{textAlign:'center',padding:'40px 20px',color:C.muted}}>
       <div style={{fontSize:34,marginBottom:10}}>🗳</div>
       <div style={{fontSize:13,color:C.text,fontWeight:600}}>No stakeholder signals yet</div>
       <div style={{fontSize:11,marginTop:4,maxWidth:340,margin:'4px auto 0',lineHeight:1.6}}>
-        Once people open this board and mark videos 🟢🟡🔴, you'll see where they agree and where they split.
+        Once people open this board and mark videos ✅⭐🛑, you'll see where they agree and where they split.
       </div>
     </div>);
 
-  const SIG={green:{e:'🟢',c:'#22c55e'},yellow:{e:'🟡',c:'#f59e0b'},red:{e:'🔴',c:'#ef4444'}};
+  const SIG={green:{e:'✅',c:'#22c55e'},yellow:{e:'⭐',c:'#f59e0b'},red:{e:'🛑',c:'#ef4444'}};
   const ROLE={boss:'Exec',it:'IT / Sec',finance:'Finance',colleague:'Colleague'};
   const VERDICT={
     'split':{t:'Split',c:'#f59e0b',note:'they disagree'},
@@ -3742,8 +3937,10 @@ function DemoDetail({data}){
 }
 // ── TEAM PERFORMANCE PANEL ──
 function TeamPerformancePanel(){
-  const[data,setData]=useState(null);const[loading,setLoading]=useState(true);
-  useEffect(()=>{api('/analytics/team').then(d=>{setData(d);setLoading(false);}).catch(()=>setLoading(false));},[]);
+  const[data,setData]=useState(null);const[loading,setLoading]=useState(true);const[err,setErr]=useState('');
+  const load=()=>{setErr('');setLoading(true);api('/analytics/team').then(d=>{if(d&&d.error)setErr(d.error);else setData(d);setLoading(false);}).catch(e=>{setErr(e.message);setLoading(false);});};
+  useEffect(()=>{load();},[]);
+  if(err)return<LoadError msg={err} onRetry={load}/>;
   if(loading)return<div style={{textAlign:'center',paddingTop:60,color:C.muted,fontSize:13}}>Loading team stats…</div>;
   if(!data||!data.reps||data.reps.length===0)return<div style={{textAlign:'center',paddingTop:60,color:C.muted}}><div style={{fontSize:40,marginBottom:12}}>👥</div><div style={{fontSize:13,color:C.text,fontWeight:600}}>No team data yet</div><div style={{fontSize:11,color:C.muted,marginTop:4}}>Send some DemoBoards to see rep performance</div></div>;
   const topRep=data.reps[0];
@@ -3792,8 +3989,10 @@ function TeamPerformancePanel(){
 
 // ── DEMO PERFORMANCE PANEL ──
 function DemoPerformancePanel(){
-  const[data,setData]=useState(null);const[loading,setLoading]=useState(true);
-  useEffect(()=>{api('/analytics/demos').then(d=>{setData(d);setLoading(false);}).catch(()=>setLoading(false));},[]);
+  const[data,setData]=useState(null);const[loading,setLoading]=useState(true);const[err,setErr]=useState('');
+  const load=()=>{setErr('');setLoading(true);api('/analytics/demos').then(d=>{if(d&&d.error)setErr(d.error);else setData(d);setLoading(false);}).catch(e=>{setErr(e.message);setLoading(false);});};
+  useEffect(()=>{load();},[]);
+  if(err)return<LoadError msg={err} onRetry={load}/>;
   if(loading)return<div style={{textAlign:'center',paddingTop:60,color:C.muted,fontSize:13}}>Loading demo stats…</div>;
   if(!data||!data.demoStats||data.demoStats.length===0)return<div style={{textAlign:'center',paddingTop:60,color:C.muted}}><div style={{fontSize:40,marginBottom:12}}>▶</div><div style={{fontSize:13,color:C.text,fontWeight:600}}>No demo data yet</div><div style={{fontSize:11,color:C.muted,marginTop:4}}>Send DemoBoards with videos to see performance</div></div>;
   const maxPlays=Math.max(...data.demoStats.map(d=>d.totalPlays),1);
@@ -3830,9 +4029,11 @@ function DemoPerformancePanel(){
 
 // ── BUYER GROUP PANEL ──
 function BuyerGroupPanel(){
-  const[data,setData]=useState(null);const[loading,setLoading]=useState(true);const[expanded,setExpanded]=useState({});
-  useEffect(()=>{api('/analytics/buyer-group').then(d=>{setData(d);setLoading(false);}).catch(()=>setLoading(false));},[]);
+  const[data,setData]=useState(null);const[loading,setLoading]=useState(true);const[expanded,setExpanded]=useState({});const[err,setErr]=useState('');
+  const load=()=>{setErr('');setLoading(true);api('/analytics/buyer-group').then(d=>{if(d&&d.error)setErr(d.error);else setData(d);setLoading(false);}).catch(e=>{setErr(e.message);setLoading(false);});};
+  useEffect(()=>{load();},[]);
   const toggle=id=>setExpanded(p=>({...p,[id]:!p[id]}));
+  if(err)return<LoadError msg={err} onRetry={load}/>;
   if(loading)return<div style={{textAlign:'center',paddingTop:60,color:C.muted,fontSize:13}}>Loading buyer groups…</div>;
   if(!data||!data.buyerGroups||data.buyerGroups.length===0)return<div style={{textAlign:'center',paddingTop:60,color:C.muted}}><div style={{fontSize:40,marginBottom:12}}>🫂</div><div style={{fontSize:13,color:C.text,fontWeight:600}}>No buyer group data yet</div><div style={{fontSize:11,color:C.muted,marginTop:4}}>Prospect engagement will appear here once your demos are viewed</div></div>;
   const{summary}=data;
@@ -3983,11 +4184,11 @@ function NerveCentrePanel(){
 }
 
 function DemolyticPanel(){
-  const[boards,setBoards]=useState([]);const[selected,setSelected]=useState(null);const[data,setData]=useState(null);const[loading,setLoading]=useState(false);
+  const[boards,setBoards]=useState([]);const[selected,setSelected]=useState(null);const[data,setData]=useState(null);const[loading,setLoading]=useState(false);const[err,setErr]=useState('');
   useEffect(()=>{api('/boards').then(d=>{if(Array.isArray(d))setBoards(d);}).catch(()=>{});},[]);
   const loadBoard=async(id)=>{
     setSelected(id);setData(null);setLoading(true);
-    try{const d=await api(`/boards/${id}/demolytics`);setData(d);}catch(e){}
+    try{const d=await api(`/boards/${id}/demolytics`);if(d&&d.error)setErr(d.error);else{setData(d);setErr('');}}catch(e){setErr(e.message);}
     setLoading(false);
   };
   return(
@@ -4007,7 +4208,8 @@ function DemolyticPanel(){
       </div>
       <div style={{flex:1,overflowY:'auto',padding:'18px 22px'}}>
         {!selected&&<div style={{textAlign:'center',paddingTop:60,color:C.muted}}><div style={{fontSize:40,marginBottom:12}}>📊</div><div style={{fontSize:13,fontWeight:600,color:C.text}}>Select a board to view Demolytics</div></div>}
-        {loading&&<div style={{textAlign:'center',paddingTop:60,color:C.muted,fontSize:13}}>Loading...</div>}
+        {err&&!loading&&<LoadError msg={err} onRetry={()=>loadBoard(selected)}/>}
+        {loading&&<div style={{textAlign:'center',paddingTop:60,color:C.muted,fontSize:13}}>Loading…</div>}
         {data&&!loading&&<DemoDetail data={data}/>}
       </div>
     </div>
@@ -4016,14 +4218,14 @@ function DemolyticPanel(){
 
 // ── INTEGRATIONS PANEL ──
 function IntegrationsPanel(){
-  const[cfg,setCfg]=useState(null);const[saving,setSaving]=useState(false);const[saved,setSaved]=useState(false);const[newWebhook,setNewWebhook]=useState('');
+  const[cfg,setCfg]=useState(null);const[err,setErr]=useState('');const[saving,setSaving]=useState(false);const[saved,setSaved]=useState(false);const[newWebhook,setNewWebhook]=useState('');
   const[notifEmail,setNotifEmail]=useState('');const[notifMode,setNotifMode]=useState('first_recipient');
   useEffect(()=>{api('/integrations').then(d=>{
     setCfg(d||{});
     const n=d?.emailNotifications||{};
     setNotifEmail(n.overrideEmail||'');
     setNotifMode(n.onView||'first_recipient');
-  }).catch(()=>setCfg({}));},[]);
+  }).catch(e=>{setCfg({});setErr(e.message||'Could not load your integration settings');});},[]);
   const save=async(patch)=>{
     setSaving(true);setSaved(false);
     const merged={...cfg,...patch};
@@ -4285,11 +4487,12 @@ function ApiPanel(){
 
 // ── TOUR LEADS PANEL ──
 function LeadsPanel(){
-  const[leads,setLeads]=React.useState([]);
+  const[leads,setLeads]=React.useState([]);const[err,setErr]=React.useState('');
   const[loading,setLoading]=React.useState(true);
   React.useEffect(()=>{
-    api('/tour-leads').then(d=>{ setLeads(Array.isArray(d)?d:[]); setLoading(false); }).catch(()=>setLoading(false));
+    api('/tour-leads').then(d=>{ if(d&&d.error)setErr(d.error); else setLeads(Array.isArray(d)?d:[]); setLoading(false); }).catch(e=>{setErr(e.message);setLoading(false);});
   },[]);
+  if(err)return<LoadError msg={err}/>;
   if(loading)return<div style={{padding:40,color:C.muted,textAlign:'center'}}>Loading leads…</div>;
   if(!leads.length)return(
     <div style={{padding:48,textAlign:'center',color:C.muted}}>
@@ -4479,11 +4682,44 @@ function Dashboard(){
 
   if(loading)return <div style={{height:'100vh',display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:16}}><Spinner/><div style={{color:C.muted,fontSize:13}}>Loading DemoFlow…</div></div>;
 
-  const NAV=[{id:'leadership',icon:'📈',label:'Leadership'},{id:'inspect',icon:'🔍',label:'Deal Inspection'},{id:'deals',icon:'🧭',label:'Deals'},{id:'boards',icon:'⊞',label:'DemoBoards'},{id:'rooms',icon:'🏛',label:'Deal Rooms'},{id:'videos',icon:'▶',label:'Video Library'},{id:'tours',icon:'🗺',label:'Tours'},{id:'overview',icon:'▦',label:'Overview'},{id:'nerve',icon:'⚡',label:'Nerve Centre'},{id:'analytics',icon:'〜',label:'Demolytics'},{id:'team',icon:'👥',label:'Team Perf'},{id:'demos',icon:'📊',label:'Demo Perf'},{id:'buyers',icon:'🫂',label:'Buyer Groups'},{id:'signals',icon:'📡',label:'Signal Library'},{id:'integrations',icon:'🔗',label:'Integrations'},{id:'crm',icon:'⇄',label:'CRM Sync'},{id:'docs',icon:'🗂',label:'Trust Pack'},{id:'profile',icon:'🙂',label:'Your Profile'},{id:'api',icon:'⚡',label:'Open API'},{id:'leads',icon:'🎬',label:'Tour Leads'}];
+  // Grouped, and the panels that duplicated Deals (Deal Rooms, Hub) are gone.
+  const NAV=[
+    {group:'Sell'},
+    {id:'boards',icon:'⊞',label:'DemoBoards'},
+    {id:'deals',icon:'🧭',label:'Deals'},
+    {id:'videos',icon:'▶',label:'Video Library'},
+    {id:'tours',icon:'🗺',label:'Tours'},
+    {group:'Intelligence'},
+    {id:'leadership',icon:'📈',label:'Leadership'},
+    {id:'inspect',icon:'🔍',label:'Deal Inspection'},
+    {id:'analytics',icon:'〜',label:'Demolytics'},
+    {id:'team',icon:'👥',label:'Team Perf'},
+    {id:'demos',icon:'📊',label:'Demo Perf'},
+    {id:'signals',icon:'📡',label:'Signal Library'},
+    {id:'buyers',icon:'🫂',label:'Buyer Groups'},
+    {group:'Setup'},
+    {id:'docs',icon:'🗂',label:'Trust Pack'},
+    {id:'crm',icon:'⇄',label:'CRM Sync'},
+    {id:'integrations',icon:'🔗',label:'Integrations'},
+    {id:'api',icon:'⚡',label:'Open API'},
+    {id:'leads',icon:'🎬',label:'Tour Leads'},
+    {id:'profile',icon:'🙂',label:'Your Profile'},
+  ];
   // A sandbox account meets the demo product only. Administrators get the
   // review queue appended wherever they sign in from.
-  const VISIBLE_NAV=(tier==='sandbox'?NAV.filter(n=>sandboxTabs.includes(n.id)):NAV)
-    .concat(isAdmin?[{id:'admin',icon:'🔑',label:'Admin'}]:[]);
+  const VISIBLE_NAV=(()=>{
+    const base=tier==='sandbox'?NAV.filter(n=>n.group||sandboxTabs.includes(n.id)):NAV.slice();
+    const rows=base.concat(isAdmin?[{group:'Admin'},{id:'admin',icon:'🔑',label:'Admin'}]:[]);
+    // A heading survives only if a real item follows it before the next heading.
+    return rows.filter((n,i)=>{
+      if(!n.group)return true;
+      for(let j=i+1;j<rows.length;j++){
+        if(rows[j].group)return false;
+        return true;
+      }
+      return false;
+    });
+  })();
 
   return(
     <div style={{display:'flex',height:'100vh',background:C.bg,overflow:'hidden'}}>
@@ -4493,7 +4729,10 @@ function Dashboard(){
           <img src="/logo.svg" alt="DemoFlow" style={{height:28,display:'block'}}/>
         </div>
         <div style={{flex:1,padding:'0 7px'}}>
-          {VISIBLE_NAV.map(n=>(
+          {VISIBLE_NAV.map(n=>n.group?(
+            <div key={'g-'+n.group} style={{fontSize:9,fontWeight:700,color:C.muted,textTransform:'uppercase',
+              letterSpacing:'.1em',padding:'14px 13px 5px'}}>{n.group}</div>
+          ):(
             <button key={n.id} onClick={()=>setTab(n.id)} style={{width:'100%',display:'flex',alignItems:'center',gap:9,padding:'9px 11px',borderRadius:8,border:'none',background:tab===n.id?`${C.accent}22`:'none',color:tab===n.id?C.accent:C.muted,cursor:'pointer',fontSize:12,fontWeight:tab===n.id?700:400,marginBottom:2,textAlign:'left'}}>
               <span style={{fontSize:14}}>{n.icon}</span>{n.label}
             </button>
@@ -4777,7 +5016,7 @@ function Dashboard(){
           {tab==='signals'&&<SignalLibraryPanel/>}
           {tab==='integrations'&&<IntegrationsPanel/>}{tab==='leads'&&<LeadsPanel/>}
           {tab==='api'&&<ApiPanel/>}
-          {tab==='tours'&&<ToursPanel/>}
+          {tab==='tours'&&<ToursPanel toast={toast}/>}
         </div>
       </div>
 
@@ -4909,9 +5148,10 @@ function HubPanel({tours}){
   );
 }
 
-function ToursPanel(){
+function ToursPanel({toast}){
+  const say=toast||(m=>alert(m));
   const[tours,setTours]=useState([]);const[loading,setLoading]=useState(true);
-  const[selected,setSelected]=useState(null);
+  const[selected,setSelected]=useState(null);const[studio,setStudio]=useState(null);
   const[creating,setCreating]=useState(false);const[newTitle,setNewTitle]=useState('');
   const[uploading,setUploading]=useState(false);
   const[editStep,setEditStep]=useState(null);
@@ -5028,6 +5268,11 @@ function ToursPanel(){
 
   return(
     <div style={{display:'flex',flexDirection:'column',height:'calc(100vh - 120px)',overflow:'hidden'}}>
+      {studio&&(
+        <div style={{position:'absolute',inset:0,background:C.bg,zIndex:30,overflowY:'auto',padding:'18px 22px'}}>
+          <TourStudio tourId={studio} toast={say} onClose={()=>setStudio(null)}/>
+        </div>)}
+
       {/* Sub-tabs */}
       <div style={{display:'flex',gap:0,borderBottom:`1px solid ${C.border}`,flexShrink:0}}>
         {[{id:'builder',label:'🗺 Tour Builder'},{id:'hub',label:'🏛 Demo Hubs'}].map(t=>(
@@ -5036,6 +5281,7 @@ function ToursPanel(){
         <div style={{flex:1}}/>
         {subTab==='builder'&&selected&&(
           <div style={{display:'flex',gap:8,padding:'6px 12px',alignItems:'center'}}>
+            <Btn variant='ghost' onClick={()=>setStudio(selected)} style={{fontSize:10,padding:'5px 11px'}}>⚙️ Studio</Btn>
             <Btn variant='ghost' onClick={getEmbed} style={{fontSize:10,padding:'5px 11px'}}>{'</>'} Embed</Btn>
           </div>
         )}
