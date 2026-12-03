@@ -99,7 +99,7 @@ function SendBoardModal({onClose,onSent}){
     }catch(e){alert('Logo upload failed.');}
     setLogoUploading(false);
   };
-  const[introVideoUrl,setIntroVideoUrl]=useState('');const[introUploading,setIntroUploading]=useState(false);const[introProgress,setIntroProgress]=useState(0);
+  const[expiresAt,setExpiresAt]=useState('');const[introVideoUrl,setIntroVideoUrl]=useState('');const[introUploading,setIntroUploading]=useState(false);const[introProgress,setIntroProgress]=useState(0);
   const[introRecording,setIntroRecording]=useState(false);const[introCountdown,setIntroCountdown]=useState(null);const[introRecordingPhase,setIntroRecordingPhase]=useState('idle'); // idle|countdown|recording|review
   const[introBlob,setIntroBlob]=useState(null);const[introPreviewUrl,setIntroPreviewUrl]=useState(null);
   const introMediaRef=useRef(null);const introRecorderRef=useRef(null);const introStreamRef=useRef(null);const introChunksRef=useRef([]);
@@ -190,7 +190,7 @@ function SendBoardModal({onClose,onSent}){
     const selectedVids=videos.filter(v=>selVids.includes(v.id));
     const data=await api('/boards',{
       method:'POST',
-      body:JSON.stringify({title:demoTitle||`${prospect} Demo`,prospectOrg:prospect,prospectColor:color,prospectLogoUrl:logoUrl||undefined,videoIds:selVids,demoPackage:selectedVids.map(v=>v.title).join(', '),recipientName:name,recipientEmail:email,recipientRole:role,personalizedIntro:intro,resources,introVideoUrl:introVideoUrl||undefined}),
+      body:JSON.stringify({title:demoTitle||`${prospect} Demo`,prospectOrg:prospect,prospectColor:color,prospectLogoUrl:logoUrl||undefined,videoIds:selVids,demoPackage:selectedVids.map(v=>v.title).join(', '),recipientName:name,recipientEmail:email,recipientRole:role,personalizedIntro:intro,resources,introVideoUrl:introVideoUrl||undefined,expiresAt:expiresAt||undefined}),
     });
     setLoading(false);
     if(data?.board){onSent(data.board);onClose();}
@@ -386,6 +386,13 @@ function SendBoardModal({onClose,onSent}){
               </div>
             </div>
           </div>
+        </div>
+        <div style={{marginBottom:14}}>
+          <label style={{fontSize:11,color:C.muted,display:'block',marginBottom:5}}>⏰ Link Expires (optional)</label>
+          <input type="date" value={expiresAt} onChange={e=>setExpiresAt(e.target.value)}
+            min={new Date(Date.now()+86400000).toISOString().split('T')[0]}
+            style={{background:C.bg,border:`1px solid ${C.border}`,borderRadius:8,color:C.text,padding:'8px 12px',fontSize:12,width:'100%'}}/>
+          <div style={{fontSize:10,color:C.muted,marginTop:4}}>After this date the prospect will see an "expired" message.</div>
         </div>
         <Btn color={C.accent} onClick={send} disabled={loading||!name||!email||!prospect} style={{width:'100%',padding:'13px 0',fontSize:13}}>
           {loading?'⟳ Creating Board…':'🚀 Send DemoBoard'}
@@ -1663,6 +1670,16 @@ function NerveCentrePanel(){
     }).catch(()=>setLoading(false));
   },[]);
 
+  // Compute deal heat scores from board stats
+  React.useEffect(()=>{
+    const heat={};
+    boards.forEach(b=>{
+      const v=b.views||0;const days=b.last_activity_at?(Date.now()-new Date(b.last_activity_at))/(1000*60*60*24):99;
+      heat[b.id]=v>=3&&days<3?'🔥':v>=1&&days<7?'🌡️':'❄️';
+    });
+    setBoardHeat(heat);
+  },[boards]);
+
   if(loading)return<div style={{textAlign:'center',paddingTop:60,color:C.muted,fontSize:13}}>Analysing deals…</div>;
   if(boards.length===0)return<div style={{textAlign:'center',paddingTop:60,color:C.muted}}><div style={{fontSize:40,marginBottom:12}}>⚡</div><div style={{fontSize:13,color:C.text,fontWeight:600}}>No deals yet</div></div>;
 
@@ -2061,6 +2078,103 @@ function LeadsPanel(){
   );
 }
 
+
+// ── Q&A MODAL ──
+function QAModal({boardId,onClose,toast}){
+  const[questions,setQuestions]=React.useState([]);const[answer,setAnswer]=React.useState({});const[loading,setLoading]=React.useState(true);
+  React.useEffect(()=>{
+    api(`/boards/${boardId}/qa`).then(d=>{setQuestions(Array.isArray(d)?d:[]);setLoading(false);});
+  },[boardId]);
+  const submitAnswer=async(qid)=>{
+    if(!answer[qid]?.trim())return;
+    await api(`/boards/${boardId}/qa/${qid}/answer`,{method:'POST',body:JSON.stringify({answer:answer[qid]})});
+    setQuestions(qs=>qs.map(q=>q.id===qid?{...q,answer:answer[qid],answered_at:new Date().toISOString()}:q));
+    setAnswer(a=>({...a,[qid]:''}));
+    toast('✅ Answer sent to prospect!');
+  };
+  return(
+    <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.8)',display:'flex',alignItems:'center',justifyContent:'center',zIndex:999,padding:20}}>
+      <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:16,padding:28,width:'100%',maxWidth:540,maxHeight:'80vh',overflowY:'auto'}}>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:20}}>
+          <div style={{fontWeight:700,fontSize:15}}>❓ Q&A Thread</div>
+          <button onClick={onClose} style={{background:'none',border:'none',color:C.muted,fontSize:18,cursor:'pointer'}}>✕</button>
+        </div>
+        {loading?<div style={{textAlign:'center',color:C.muted,padding:20}}>Loading…</div>:
+         questions.length===0?<div style={{textAlign:'center',color:C.muted,padding:40}}>
+           <div style={{fontSize:32,marginBottom:8}}>❓</div>
+           <div>No questions yet. When your prospect asks something from the demo page, it'll appear here.</div>
+         </div>:
+         questions.map(q=>(
+           <div key={q.id} style={{background:C.surf,border:`1px solid ${C.border}`,borderRadius:10,padding:16,marginBottom:12}}>
+             <div style={{fontSize:11,color:C.muted,marginBottom:6}}>{q.asker_name||q.asker_email||'Prospect'} · {new Date(q.created_at).toLocaleDateString()}</div>
+             <div style={{fontWeight:600,fontSize:13,color:C.text,marginBottom:10}}>"{q.question}"</div>
+             {q.answer?
+               <div style={{background:C.card,borderRadius:8,padding:10,borderLeft:`3px solid ${C.green}`}}>
+                 <div style={{fontSize:10,color:C.green,marginBottom:4}}>Your answer ✅</div>
+                 <div style={{fontSize:12,color:C.text}}>{q.answer}</div>
+               </div>:
+               <div>
+                 <textarea value={answer[q.id]||''} onChange={e=>setAnswer(a=>({...a,[q.id]:e.target.value}))} placeholder="Type your answer…" style={{width:'100%',padding:'8px 10px',borderRadius:8,border:`1px solid ${C.border}`,background:C.card,color:C.text,fontSize:12,resize:'vertical',minHeight:70,boxSizing:'border-box'}}/>
+                 <Btn onClick={()=>submitAnswer(q.id)} color={C.accent} style={{fontSize:11,padding:'6px 14px',marginTop:6}}>Send Answer</Btn>
+               </div>
+             }
+           </div>
+         ))
+        }
+      </div>
+    </div>
+  );
+}
+
+// ── MAP MODAL — Mutual Action Plan ──
+function MAPModal({boardId,onClose,toast}){
+  const[items,setItems]=React.useState([]);const[newItem,setNewItem]=React.useState('');const[loading,setLoading]=React.useState(true);
+  React.useEffect(()=>{
+    api(`/boards/${boardId}/map`).then(d=>{setItems(Array.isArray(d)?d:[]);setLoading(false);});
+  },[boardId]);
+  const addItem=async()=>{
+    if(!newItem.trim())return;
+    const item=await api(`/boards/${boardId}/map`,{method:'POST',body:JSON.stringify({title:newItem.trim(),owner:'both'})});
+    setItems(prev=>[...prev,item]);setNewItem('');
+  };
+  const toggleItem=async(id,done)=>{
+    await api(`/boards/${boardId}/map/${id}`,{method:'PATCH',body:JSON.stringify({done:!done})});
+    setItems(prev=>prev.map(i=>i.id===id?{...i,done:!done}:i));
+  };
+  const deleteItem=async(id)=>{
+    await api(`/boards/${boardId}/map/${id}`,{method:'DELETE'});
+    setItems(prev=>prev.filter(i=>i.id!==id));
+  };
+  const done=items.filter(i=>i.done).length;
+  return(
+    <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.8)',display:'flex',alignItems:'center',justifyContent:'center',zIndex:999,padding:20}}>
+      <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:16,padding:28,width:'100%',maxWidth:500,maxHeight:'80vh',overflowY:'auto'}}>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:4}}>
+          <div style={{fontWeight:700,fontSize:15}}>✅ Mutual Action Plan</div>
+          <button onClick={onClose} style={{background:'none',border:'none',color:C.muted,fontSize:18,cursor:'pointer'}}>✕</button>
+        </div>
+        <div style={{fontSize:12,color:C.muted,marginBottom:16}}>Shared next-steps visible to your prospect on their demo page.</div>
+        {items.length>0&&<div style={{background:C.surf,borderRadius:8,height:4,marginBottom:16,overflow:'hidden'}}>
+          <div style={{height:'100%',background:C.green,width:`${Math.round(done/items.length*100)}%`,transition:'width .3s'}}/>
+        </div>}
+        {loading?<div style={{color:C.muted}}>Loading…</div>:
+          items.map(item=>(
+            <div key={item.id} style={{display:'flex',alignItems:'center',gap:10,padding:'10px 0',borderBottom:`1px solid ${C.border}22`}}>
+              <input type="checkbox" checked={item.done} onChange={()=>toggleItem(item.id,item.done)} style={{accentColor:C.green,width:16,height:16,cursor:'pointer'}}/>
+              <div style={{flex:1,fontSize:13,color:item.done?C.muted:C.text,textDecoration:item.done?'line-through':'none'}}>{item.title}</div>
+              <button onClick={()=>deleteItem(item.id)} style={{background:'none',border:'none',color:C.muted,cursor:'pointer',fontSize:12,padding:'2px 6px'}}>✕</button>
+            </div>
+          ))
+        }
+        <div style={{display:'flex',gap:8,marginTop:16}}>
+          <input value={newItem} onChange={e=>setNewItem(e.target.value)} onKeyDown={e=>e.key==='Enter'&&addItem()} placeholder="Add a next step…" style={{flex:1,padding:'9px 12px',borderRadius:8,border:`1px solid ${C.border}`,background:C.surf,color:C.text,fontSize:12}}/>
+          <Btn onClick={addItem} color={C.accent} style={{fontSize:12,padding:'9px 14px'}}>Add</Btn>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── DASHBOARD ──
 function Dashboard(){
   const[user,setUser]=useState(null);const[org,setOrg]=useState(null);
@@ -2068,6 +2182,7 @@ function Dashboard(){
   const[tab,setTab]=useState('boards');const[sendModal,setSendModal]=useState(false);const[createRoom,setCreateRoom]=useState(false);
   const[modal,setModal]=useState(null);const[roomModal,setRoomModal]=useState(null);const[notif,setNotif]=useState(null);const[search,setSearch]=useState('');
   const[uploadModal,setUploadModal]=useState(false);const[recordModal,setRecordModal]=useState(false);const[videoFilter,setVideoFilter]=useState('all');
+  const[boardHeat,setBoardHeat]=useState({});const[qaModal,setQaModal]=useState(null);const[mapModal,setMapModal]=useState(null);
 
   const toast=msg=>{setNotif(msg);setTimeout(()=>setNotif(null),4000);};
   const resendBoard=async(id)=>{
@@ -2089,6 +2204,7 @@ function Dashboard(){
   },[]);
 
   const signOut=()=>{localStorage.removeItem('df_token');localStorage.removeItem('df_user');window.location.href='/login.html';};
+  const[slackModal,setSlackModal]=React.useState(false);
   const filtered=boards.filter(b=>(b.prospect_org||'').toLowerCase().includes(search.toLowerCase())||(b.title||'').toLowerCase().includes(search.toLowerCase()));
 
   if(loading)return <div style={{height:'100vh',display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:16}}><Spinner/><div style={{color:C.muted,fontSize:13}}>Loading DemoFlow…</div></div>;
@@ -2167,7 +2283,10 @@ function Dashboard(){
                       <div style={{fontSize:11,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',color:C.muted}}>{b.title}</div>
                       <div style={{fontSize:11,color:C.muted}}>{new Date(b.created_at).toLocaleDateString()}</div>
                       <div style={{textAlign:'center',fontSize:12,fontWeight:500,color:b.views>0?C.text:C.muted}}>{b.views||'—'}{b.avg_watch_seconds>0?<span style={{fontSize:8,color:C.muted,marginLeft:3}}>~{Math.round(b.avg_watch_seconds/60)}m</span>:null}</div>
+                        <div style={{fontSize:14,marginTop:2}} title="Deal heat">{boardHeat[b.id]||'❄️'}</div>
                       <div style={{display:'flex',gap:5}}>
+                        <button onClick={()=>setQaModal(b.id)} title="Q&A" style={{width:28,height:28,background:'none',border:`1px solid ${C.border}`,borderRadius:6,color:C.muted,cursor:'pointer',fontSize:12,display:'flex',alignItems:'center',justifyContent:'center'}} onMouseEnter={e=>{e.currentTarget.style.borderColor='#F59E0B';e.currentTarget.style.color='#F59E0B';}} onMouseLeave={e=>{e.currentTarget.style.borderColor=C.border;e.currentTarget.style.color=C.muted;}}>❓</button>
+                        <button onClick={()=>setMapModal(b.id)} title="Mutual Action Plan" style={{width:28,height:28,background:'none',border:`1px solid ${C.border}`,borderRadius:6,color:C.muted,cursor:'pointer',fontSize:12,display:'flex',alignItems:'center',justifyContent:'center'}} onMouseEnter={e=>{e.currentTarget.style.borderColor=C.green;e.currentTarget.style.color=C.green;}} onMouseLeave={e=>{e.currentTarget.style.borderColor=C.border;e.currentTarget.style.color=C.muted;}}>✅</button>
                         <button onClick={()=>setModal(b.id)} title="Analytics" style={{width:28,height:28,background:'none',border:`1px solid ${C.border}`,borderRadius:6,color:C.muted,cursor:'pointer',fontSize:12,display:'flex',alignItems:'center',justifyContent:'center'}} onMouseEnter={e=>{e.currentTarget.style.borderColor=C.accent;e.currentTarget.style.color=C.accent;}} onMouseLeave={e=>{e.currentTarget.style.borderColor=C.border;e.currentTarget.style.color=C.muted;}}>⊞</button>
                         <button onClick={()=>{navigator.clipboard?.writeText(`${window.location.origin}/share/${b.share_token}`);toast('🔗 Share link copied!');}} title="Copy link" style={{width:28,height:28,background:'none',border:`1px solid ${C.border}`,borderRadius:6,color:C.muted,cursor:'pointer',fontSize:12,display:'flex',alignItems:'center',justifyContent:'center'}} onMouseEnter={e=>{e.currentTarget.style.borderColor=C.green;e.currentTarget.style.color=C.green;}} onMouseLeave={e=>{e.currentTarget.style.borderColor=C.border;e.currentTarget.style.color=C.muted;}}>🔗</button>
                         <button onClick={()=>resendBoard(b.id)} title="Resend email" style={{width:28,height:28,background:'none',border:`1px solid ${C.border}`,borderRadius:6,color:C.muted,cursor:'pointer',fontSize:12,display:'flex',alignItems:'center',justifyContent:'center'}} onMouseEnter={e=>{e.currentTarget.style.borderColor=C.amber;e.currentTarget.style.color=C.amber;}} onMouseLeave={e=>{e.currentTarget.style.borderColor=C.border;e.currentTarget.style.color=C.muted;}}>↩</button>
@@ -2282,9 +2401,39 @@ function Dashboard(){
                           </select>
                         </div>
                         <div style={{display:'flex',gap:8}}>
+                          <Btn onClick={()=>{api(`/videos/${v.id}/tag`,{method:'PATCH',body:JSON.stringify({tag:v.tag||'other',important:!v.important})}).then(()=>setVideos(vids=>vids.map(x=>x.id===v.id?{...x,important:!v.important}:x)));}} color={v.important?'#92400e':'none'} style={{fontSize:10,padding:'5px 10px',border:`1px solid ${v.important?'#F59E0B':C.border}`,color:v.important?'#F59E0B':C.muted}} title={v.important?'Marked as key video':'Mark as key video (shows Request Pricing)'}>{v.important?'⭐ Key':'☆ Key'}</Btn>
                           <Btn onClick={()=>navigator.clipboard.writeText(v.url).then(()=>toast('Link copied!'))} color={C.border} style={{flex:1,fontSize:10,padding:'5px 8px',color:C.text}}>Copy Link</Btn>
                           <Btn onClick={async()=>{if(confirm('Delete this video?')){await api(`/videos/${v.id}`,{method:'DELETE'});setVideos(vids=>vids.filter(x=>x.id!==v.id));}}} color='#7F1D1D' style={{fontSize:10,padding:'5px 10px'}}>🗑</Btn>
                         </div>
+                        {/* Chapter Markers */}
+                        <details style={{marginTop:10}}>
+                          <summary style={{fontSize:10,color:C.muted,cursor:'pointer',userSelect:'none'}}>📍 Chapter Markers ({JSON.parse(v.chapters||'[]').length})</summary>
+                          <div style={{marginTop:8}}>
+                            {JSON.parse(v.chapters||'[]').map((ch,ci)=>(
+                              <div key={ci} style={{display:'flex',alignItems:'center',gap:6,marginBottom:4}}>
+                                <span style={{fontSize:10,color:C.muted,minWidth:30}}>{Math.floor(ch.time/60)}:{String(ch.time%60).padStart(2,'0')}</span>
+                                <span style={{fontSize:11,flex:1}}>{ch.label}</span>
+                                <Btn onClick={async()=>{const chs=JSON.parse(v.chapters||'[]').filter((_,i)=>i!==ci);await api(`/videos/${v.id}/chapters`,{method:'PATCH',body:JSON.stringify({chapters:chs})});setVideos(vids=>vids.map(x=>x.id===v.id?{...x,chapters:JSON.stringify(chs)}:x));}} color='#7F1D1D' style={{padding:'2px 7px',fontSize:10}}>✕</Btn>
+                              </div>
+                            ))}
+                            <div style={{display:'flex',gap:5,marginTop:6}}>
+                              <input id={`cht-${v.id}`} placeholder="0:30" style={{width:50,padding:'4px 7px',borderRadius:5,border:`1px solid ${C.border}`,background:C.bg,color:C.text,fontSize:11}} onKeyDown={e=>{if(e.key==='Tab')e.preventDefault();}}/>
+                              <input id={`chl-${v.id}`} placeholder="Intro" style={{flex:1,padding:'4px 7px',borderRadius:5,border:`1px solid ${C.border}`,background:C.bg,color:C.text,fontSize:11}}/>
+                              <Btn onClick={async()=>{
+                                const timeStr=document.getElementById(`cht-${v.id}`).value.trim();
+                                const label=document.getElementById(`chl-${v.id}`).value.trim();
+                                if(!timeStr||!label)return;
+                                const parts=timeStr.split(':').map(Number);
+                                const time=parts.length===2?parts[0]*60+parts[1]:parts[0];
+                                const chs=[...JSON.parse(v.chapters||'[]'),{time,label}].sort((a,b)=>a.time-b.time);
+                                await api(`/videos/${v.id}/chapters`,{method:'PATCH',body:JSON.stringify({chapters:chs})});
+                                setVideos(vids=>vids.map(x=>x.id===v.id?{...x,chapters:JSON.stringify(chs)}:x));
+                                document.getElementById(`cht-${v.id}`).value='';
+                                document.getElementById(`chl-${v.id}`).value='';
+                              }} color={C.accent} style={{padding:'4px 9px',fontSize:10}}>+</Btn>
+                            </div>
+                          </div>
+                        </details>
                       </div>
                     </div>
                   ))}
@@ -2329,6 +2478,8 @@ function Dashboard(){
         </div>
       </div>
 
+      {qaModal&&<QAModal boardId={qaModal} onClose={()=>setQaModal(null)} toast={toast}/>}
+      {mapModal&&<MAPModal boardId={mapModal} onClose={()=>setMapModal(null)} toast={toast}/>}
       {sendModal&&<SendBoardModal onClose={()=>setSendModal(false)} onSent={b=>{setBoards(prev=>[b,...prev]);toast('🚀 DemoBoard sent! Prospect will receive a personalized email.');}}/>}
       {createRoom&&<CreateRoomModal onClose={()=>setCreateRoom(false)} onCreated={r=>{setRooms(prev=>[r,...prev]);toast('🏛 Deal Room created! Copy the champion link to share.');}}/>}
       {modal&&<BoardModal boardId={modal} onClose={()=>setModal(null)}/>}
