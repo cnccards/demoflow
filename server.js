@@ -211,7 +211,13 @@ app.post('/api/auth/reset-password', async (req, res) => {
 
 app.get('/api/auth/me', requireAuth, async (req, res) => {
   try {
-    const [user] = await sql`SELECT u.id, u.email, u.full_name, m.org_id, m.role FROM users u JOIN memberships m ON m.user_id = u.id WHERE u.id = ${req.user.userId} LIMIT 1`;
+    await ensureProfileColumns().catch(() => {});
+    const [user] = await sql`
+      SELECT u.id, u.email, u.full_name, u.avatar_url, u.job_title, m.org_id, m.role
+      FROM users u JOIN memberships m ON m.user_id = u.id WHERE u.id = ${req.user.userId} LIMIT 1`
+      .catch(async () => await sql`
+        SELECT u.id, u.email, u.full_name, m.org_id, m.role
+        FROM users u JOIN memberships m ON m.user_id = u.id WHERE u.id = ${req.user.userId} LIMIT 1`);
     if (!user) return res.status(404).json({ error: 'User not found' });
     const [org] = await sql`SELECT * FROM organizations WHERE id = ${user.org_id}`;
     res.json({ user, org });
@@ -956,9 +962,11 @@ app.get('/api/share/:token', async (req, res) => {
       }
     } catch (e) { console.error('journey lookup failed (non-fatal):', e.message); }
 
+    const host = await boardHost(board);
+
     res.json({
       board, videos, tour, recipient: recipient || {}, ratings,
-      engagement, committee, curatedBy, journey, upNext,
+      engagement, committee, curatedBy, journey, upNext, host,
       invited: forwards.map(f => ({ email: f.forwarded_to_email, role: f.role, viewed: !!f.viewed_at })),
       viewerId: viewer ? viewer.id : null,
     });
@@ -4468,6 +4476,93 @@ app.get('/api/leadership', requireAuth, async (req, res) => {
     res.status(500).json({ error: 'Failed to build the dashboard: ' + (err.message || String(err)) });
   }
 });
+
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  WHO IS SENDING THIS: the person behind the demo, not "your rep"
+// ══════════════════════════════════════════════════════════════════════════════
+
+async function ensureProfileColumns() {
+  await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT`.catch(() => {});
+  await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS job_title TEXT`.catch(() => {});
+  await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT`.catch(() => {});
+  await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS calendar_url TEXT`.catch(() => {});
+  await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS bio TEXT`.catch(() => {});
+}
+
+app.get('/api/me/profile', requireAuth, async (req, res) => {
+  try {
+    await ensureProfileColumns();
+    const [u] = await sql`
+      SELECT id, email, full_name, avatar_url, job_title, phone, calendar_url, bio
+      FROM users WHERE id = ${req.user.userId}`;
+    if (!u) return res.status(404).json({ error: 'Profile not found' });
+    res.json(u);
+  } catch (err) {
+    console.error('profile load error:', err);
+    res.status(500).json({ error: 'Failed to load your profile: ' + (err.message || String(err)) });
+  }
+});
+
+app.patch('/api/me/profile', requireAuth, async (req, res) => {
+  const { fullName, avatarUrl, jobTitle, phone, calendarUrl, bio } = req.body || {};
+  try {
+    await ensureProfileColumns();
+    const [u] = await sql`
+      UPDATE users SET
+        full_name    = COALESCE(${fullName === undefined ? null : fullName}, full_name),
+        avatar_url   = COALESCE(${avatarUrl === undefined ? null : avatarUrl}, avatar_url),
+        job_title    = COALESCE(${jobTitle === undefined ? null : jobTitle}, job_title),
+        phone        = COALESCE(${phone === undefined ? null : phone}, phone),
+        calendar_url = COALESCE(${calendarUrl === undefined ? null : calendarUrl}, calendar_url),
+        bio          = COALESCE(${bio === undefined ? null : bio}, bio)
+      WHERE id = ${req.user.userId}
+      RETURNING id, email, full_name, avatar_url, job_title, phone, calendar_url, bio`;
+    if (!u) return res.status(404).json({ error: 'Profile not found' });
+    res.json(u);
+  } catch (err) {
+    console.error('profile save error:', err);
+    res.status(500).json({ error: 'Failed to save your profile: ' + (err.message || String(err)) });
+  }
+});
+
+// Clearing a field needs an explicit empty string, which COALESCE above would
+// ignore, so removing the photo gets its own route.
+app.delete('/api/me/profile/avatar', requireAuth, async (req, res) => {
+  try {
+    await ensureProfileColumns();
+    await sql`UPDATE users SET avatar_url = NULL WHERE id = ${req.user.userId}`;
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to remove the photo' });
+  }
+});
+
+// The host of a demo board: whoever built it. Only ever the public-facing
+// fields — never the email unless they have given a way to be reached.
+async function boardHost(board) {
+  if (!board || !board.created_by) return null;
+  try {
+    await ensureProfileColumns();
+    const [u] = await sql`
+      SELECT full_name, email, avatar_url, job_title, calendar_url, bio
+      FROM users WHERE id = ${board.created_by}`;
+    if (!u) return null;
+    const name = (u.full_name || '').trim();
+    return {
+      name: name || (u.email ? u.email.split('@')[0] : ''),
+      firstName: (name ? name.split(/\s+/)[0] : (u.email ? u.email.split('@')[0] : '')) || '',
+      email: u.email || '',
+      avatarUrl: u.avatar_url || '',
+      jobTitle: u.job_title || '',
+      calendarUrl: u.calendar_url || '',
+      bio: u.bio || '',
+    };
+  } catch (err) {
+    console.error('host lookup failed (non-fatal):', err.message);
+    return null;
+  }
+}
 
 app.use('/api', (req, res) => {
   res.status(404).json({ error: `No such API route: ${req.method} ${req.originalUrl}` });
