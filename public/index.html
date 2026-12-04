@@ -4445,7 +4445,7 @@ function GmailIntCard({toast}){
 
   const makeKey=async()=>{
     setGen(true);
-    const d=await api('/v1/keys',{method:'POST',body:JSON.stringify({name:'Gmail add-on'})}).catch(()=>null);
+    const d=await api('/v1/keys',{method:'POST',body:JSON.stringify({name:'Email add-in'})}).catch(()=>null);
     setGen(false);
     if(d&&d.key){setRaw(d.key);load();}
     else say('⚠️ Could not create a key just now');
@@ -4453,14 +4453,14 @@ function GmailIntCard({toast}){
   const copy=()=>{if(raw){navigator.clipboard.writeText(raw);setCopied(true);setTimeout(()=>setCopied(false),2000);}};
 
   const connected=!!(st&&st.connected);
-  const desc='Insert a demo link while you write the email — the send lands on the deal timeline';
+  const desc='Gmail and Zoho Mail — insert a demo link as you write, and the send lands on the deal timeline';
 
   return(
     <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:14,padding:'20px',marginBottom:16}}>
       <div style={{display:'flex',alignItems:'center',gap:10,marginBottom:4}}>
         <span style={{fontSize:22}}>✉️</span>
         <div>
-          <div style={{fontWeight:700,fontSize:14}}>Gmail add-on</div>
+          <div style={{fontWeight:700,fontSize:14}}>Email add-ins</div>
           <div style={{fontSize:11,color:C.muted}}>{desc}</div>
         </div>
       </div>
@@ -4475,9 +4475,9 @@ function GmailIntCard({toast}){
           </div>
           <div style={{fontSize:10,color:C.muted,marginTop:1}}>
             {st===null?'':connected
-              ?`Last used ${new Date(st.lastUsedAt).toLocaleString()}${st.sendsLast30?` · ${st.sendsLast30} demo${st.sendsLast30===1?'':'s'} sent from Gmail in 30 days`:''}`
+              ?`Last used ${new Date(st.lastUsedAt).toLocaleString()}${st.sendsLast30?` · ${st.sendsLast30} demo${st.sendsLast30===1?'':'s'} sent from an add-in in 30 days`:''}`
               :st.keys>0?`${st.keys} key${st.keys===1?'':'s'} created, none used yet — paste one into Gmail to finish`
-              :'Create a key, then paste it into the add-on in Gmail'}
+              :'Create a key, then paste it into the add-in'}
           </div>
         </div>
       </div>
@@ -4496,20 +4496,20 @@ function GmailIntCard({toast}){
 
       <div style={{fontSize:11,color:C.muted,lineHeight:1.9,marginBottom:12}}>
         <div><strong style={{color:C.text}}>1.</strong> Create a key below and copy it.</div>
-        <div><strong style={{color:C.text}}>2.</strong> In Gmail, hit Compose and click the DemoFlow icon in the toolbar.</div>
+        <div><strong style={{color:C.text}}>2.</strong> In <b>Gmail</b>, hit Compose and click the DemoFlow icon in the toolbar. In <b>Zoho Mail</b>, open the eWidget panel on the right and pick DemoFlow.</div>
         <div><strong style={{color:C.text}}>3.</strong> Paste the key once. After that, pick a demo and the link drops into the draft.</div>
       </div>
 
       <div style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}>
         <Btn onClick={makeKey} disabled={gen} style={{fontSize:11,padding:'7px 14px'}}>
-          {gen?'Creating…':raw?'+ Another key':'+ Create a key for Gmail'}
+          {gen?'Creating…':raw?'+ Another key':'+ Create a key'}
         </Btn>
         <span style={{fontSize:10,color:C.muted}}>The key acts as you. Revoke it under Open API to cut the add-on off.</span>
       </div>
 
       <div style={{marginTop:12,padding:'10px 13px',background:C.surf,border:`1px solid ${C.border}`,borderRadius:9,fontSize:10,color:C.muted,lineHeight:1.65}}>
-        The add-on never reads your mail. It only writes into the draft you have open, which is why you type a recipient by hand if you want the demo&rsquo;s domain rule checked first.
-        <div style={{marginTop:5}}>Using Outlook or Zoho Mail instead? Those need their own add-in — this one is Gmail only.</div>
+        Neither add-in reads your mail. They write into the draft you have open. In Gmail you type the recipient by hand to have the domain rule checked; Zoho Mail hands the address over on its own, so it arrives filled in.
+        <div style={{marginTop:5}}>The same key works for both. Outlook still needs its own add-in.</div>
       </div>
     </div>
   );
@@ -4839,7 +4839,7 @@ function Dashboard(){
   if(loading)return <div style={{height:'100vh',display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:16}}><Spinner/><div style={{color:C.muted,fontSize:13}}>Loading DemoFlow…</div></div>;
 
   // Grouped, and the panels that duplicated Deals (Deal Rooms, Hub) are gone.
-  const BUILD_STAMP='2026-12-03.20:52';
+  const BUILD_STAMP='2026-12-03.22:03';
   const NAV=[
     {group:'Sell'},
     {id:'boards',icon:'⊞',label:'DemoBoards'},
