@@ -32,11 +32,21 @@ app.use('/api/stripe/webhook', express.raw({ type: 'application/json' }));
 
 app.use(express.json());
 
+// Every HTML entry point is a single file that changes on each deploy. Without
+// an explicit Cache-Control, sendFile sets only ETag and Last-Modified, and
+// browsers then apply heuristic freshness and serve the old page for hours
+// without asking. That is why a deploy could look like it had not landed.
+// no-cache still allows the ETag revalidation, so an unchanged file costs a 304.
+function sendHtml(res, filePath, onErr) {
+  res.set('Cache-Control', 'no-cache, must-revalidate');
+  res.sendFile(filePath, onErr);
+}
+
 // Serve share / room / hub / embed pages before static middleware
 app.get('/share/:token', (req, res) => {
   const p = path.join(__dirname, 'public', 'share', 'index.html');
   // Never fall through to the SPA here — that would bounce the prospect to a login page.
-  res.sendFile(p, (err) => {
+  sendHtml(res, p, (err) => {
     if (err) {
       console.error('share page missing at', p, err.message);
       res.status(500).type('html').send(
@@ -48,40 +58,45 @@ app.get('/share/:token', (req, res) => {
   });
 });
 app.get('/room/:token', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'room', 'index.html'));
+  sendHtml(res, path.join(__dirname, 'public', 'room', 'index.html'));
 });
 app.get('/hub/:slug', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'hub', 'index.html'));
+  sendHtml(res, path.join(__dirname, 'public', 'hub', 'index.html'));
 });
 app.get('/embed/tour/:id', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'embed', 'tour.html'));
+  sendHtml(res, path.join(__dirname, 'public', 'embed', 'tour.html'));
 });
 
 // ── INTERACTIVE DEMO TOUR ─────────────────────────────────────────────────────────────
 app.get('/tour', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'demoflow-tour.html'));
+  sendHtml(res, path.join(__dirname, 'public', 'demoflow-tour.html'));
 });
 
 // ========== MARKETING HOMEPAGE ==========
 app.get('/', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'home', 'index.html'));
+  sendHtml(res, path.join(__dirname, 'public', 'home', 'index.html'));
 });
 
 // Login + App shell
 app.get('/login', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'login.html'));
+  sendHtml(res, path.join(__dirname, 'public', 'login.html'));
 });
 // Printed on boot and served at /api/version, so "is the new build actually
 // live?" is a question with an answer rather than a guess.
-const BUILD_STAMP = '2026-12-05.00:20';
+const BUILD_STAMP = '2026-12-05.01:05';
 const BOOT_AT = new Date().toISOString();
 app.get('/api/version', (req, res) => res.json({ build: BUILD_STAMP, startedAt: BOOT_AT }));
 
 app.get('/app', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+  sendHtml(res, path.join(__dirname, 'public', 'index.html'));
 });
 
-app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.static(path.join(__dirname, 'public'), {
+  setHeaders: (res, filePath) => {
+    // Pages must revalidate; fingerprint-free assets can still be cached briefly.
+    if (filePath.endsWith('.html')) res.set('Cache-Control', 'no-cache, must-revalidate');
+  },
+}));
 
 // ── AUTH MIDDLEWARE ───────────────────────────────────────────────────────────────────
 function requireAuth(req, res, next) {
@@ -6901,7 +6916,7 @@ app.use('/api', (req, res) => {
 });
 
 app.get('*', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+  sendHtml(res, path.join(__dirname, 'public', 'index.html'));
 });
 
 // ── START ─────────────────────────────────────────────────────────────────────────────
