@@ -549,6 +549,32 @@ function BoardModal({boardId,onClose,toast}){
                 )}
               </div>
 
+              {/* Interactive tour — was attaching fine but reporting nothing */}
+              {data.tour&&(
+                <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:'14px 16px',marginBottom:14}}>
+                  <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:11}}>
+                    <span style={{fontSize:11,fontWeight:700}}>🗺 Interactive Tour</span>
+                    <span style={{fontSize:10.5,color:C.muted,flex:1,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
+                      {data.tour.title}</span>
+                    <Tag color={data.tour.completed>0?C.green:data.tour.pct>0?C.amber:C.muted}>
+                      {data.tour.completed>0?'Completed':data.tour.pct>0?'In progress':'Not started'}</Tag>
+                  </div>
+                  <div style={{display:'flex',gap:9,alignItems:'center',marginBottom:6}}>
+                    <span style={{fontSize:11,flex:1,color:C.muted}}>
+                      {data.tour.stepsSeen||0} of {data.tour.totalSteps||0} steps explored</span>
+                    <span style={{fontSize:11,fontWeight:700,color:heatColor(data.tour.pct||0)}}>{data.tour.pct||0}%</span>
+                  </div>
+                  <div style={{height:6,background:C.border,borderRadius:20,overflow:'hidden'}}>
+                    <div style={{height:'100%',width:`${data.tour.pct||0}%`,borderRadius:20,
+                      background:heatColor(data.tour.pct||0),transition:'width .4s'}}/>
+                  </div>
+                  <div style={{fontSize:10,color:C.muted,marginTop:8}}>
+                    {data.tour.sessions>0
+                      ? `${data.tour.sessions} ${data.tour.sessions===1?'person has':'people have'} opened the tour.`
+                      : 'Nobody has opened the tour yet.'}
+                  </div>
+                </div>)}
+
               {/* Video engagement overview */}
               {videos.length>0&&(
                 <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:'14px 16px',marginBottom:14}}>
@@ -4335,6 +4361,8 @@ function IntegrationsPanel(){
         <Btn onClick={saveNotifications} disabled={saving} style={{fontSize:11,padding:'7px 14px'}}>{saving?'Saving…':'Save Notification Settings'}</Btn>
       </IntCard>
 
+      <GmailIntCard/>
+
       <IntCard icon="💬" name="Slack" description="Get notified in Slack when prospects watch or complete a demo">
         <Field label="Incoming Webhook URL" value={cfg.slackWebhookUrl} placeholder="https://hooks.slack.com/services/…"
           onChange={v=>setCfg(p=>({...p,slackWebhookUrl:v}))}/>
@@ -4397,6 +4425,92 @@ function IntegrationsPanel(){
         </div>
       </IntCard>
 
+    </div>
+  );
+}
+
+// ── GMAIL ADD-ON CARD ──
+// Lives on the Integrations page because that is where someone looks for it.
+// Status comes from real rows: a key that has never been used reads as not
+// connected, however many keys exist.
+function GmailIntCard({toast}){
+  const say=toast||(m=>alert(m));
+  const[st,setSt]=React.useState(null);const[err,setErr]=React.useState('');
+  const[gen,setGen]=React.useState(false);const[raw,setRaw]=React.useState(null);const[copied,setCopied]=React.useState(false);
+  const load=()=>api('/integrations/gmail').then(d=>{
+    if(d&&d.error)return setErr(d.error);
+    setSt(d);
+  }).catch(e=>setErr(e.message||'Could not read the add-on status'));
+  React.useEffect(()=>{load();},[]);
+
+  const makeKey=async()=>{
+    setGen(true);
+    const d=await api('/v1/keys',{method:'POST',body:JSON.stringify({name:'Gmail add-on'})}).catch(()=>null);
+    setGen(false);
+    if(d&&d.key){setRaw(d.key);load();}
+    else say('⚠️ Could not create a key just now');
+  };
+  const copy=()=>{if(raw){navigator.clipboard.writeText(raw);setCopied(true);setTimeout(()=>setCopied(false),2000);}};
+
+  const connected=!!(st&&st.connected);
+  const desc='Insert a demo link while you write the email — the send lands on the deal timeline';
+
+  return(
+    <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:14,padding:'20px',marginBottom:16}}>
+      <div style={{display:'flex',alignItems:'center',gap:10,marginBottom:4}}>
+        <span style={{fontSize:22}}>✉️</span>
+        <div>
+          <div style={{fontWeight:700,fontSize:14}}>Gmail add-on</div>
+          <div style={{fontSize:11,color:C.muted}}>{desc}</div>
+        </div>
+      </div>
+      <div style={{marginTop:14}}/>
+      {err&&<div style={{fontSize:11,color:C.red,marginBottom:10}}>{err}</div>}
+
+      <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:12,padding:'9px 12px',background:C.surf,border:`1px solid ${connected?C.green+'44':C.border}`,borderRadius:9}}>
+        <span style={{fontSize:10,color:connected?C.green:C.muted,flexShrink:0}}>●</span>
+        <div style={{flex:1,minWidth:0}}>
+          <div style={{fontSize:12,fontWeight:600,color:C.text}}>
+            {st===null?'Checking…':connected?'Connected':'Not connected yet'}
+          </div>
+          <div style={{fontSize:10,color:C.muted,marginTop:1}}>
+            {st===null?'':connected
+              ?`Last used ${new Date(st.lastUsedAt).toLocaleString()}${st.sendsLast30?` · ${st.sendsLast30} demo${st.sendsLast30===1?'':'s'} sent from Gmail in 30 days`:''}`
+              :st.keys>0?`${st.keys} key${st.keys===1?'':'s'} created, none used yet — paste one into Gmail to finish`
+              :'Create a key, then paste it into the add-on in Gmail'}
+          </div>
+        </div>
+      </div>
+
+      {raw&&(
+        <div style={{background:'#10B98115',border:`1px solid ${C.green}44`,borderRadius:10,padding:'13px 15px',marginBottom:12}}>
+          <div style={{fontSize:11,color:C.green,fontWeight:700,marginBottom:7}}>✓ Key created — copy it now, it will not be shown again</div>
+          <div style={{display:'flex',gap:8,alignItems:'center'}}>
+            <code style={{flex:1,fontSize:11,wordBreak:'break-all',color:C.text,background:C.surf,padding:'7px 10px',borderRadius:7,border:`1px solid ${C.border}`}}>{raw}</code>
+            <button onClick={copy} style={{padding:'7px 12px',borderRadius:7,border:`1px solid ${copied?C.green:C.border}`,background:'transparent',color:copied?C.green:C.text,cursor:'pointer',fontSize:11,fontWeight:600,whiteSpace:'nowrap'}}>
+              {copied?'✓ Copied':'Copy'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div style={{fontSize:11,color:C.muted,lineHeight:1.9,marginBottom:12}}>
+        <div><strong style={{color:C.text}}>1.</strong> Create a key below and copy it.</div>
+        <div><strong style={{color:C.text}}>2.</strong> In Gmail, hit Compose and click the DemoFlow icon in the toolbar.</div>
+        <div><strong style={{color:C.text}}>3.</strong> Paste the key once. After that, pick a demo and the link drops into the draft.</div>
+      </div>
+
+      <div style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}>
+        <Btn onClick={makeKey} disabled={gen} style={{fontSize:11,padding:'7px 14px'}}>
+          {gen?'Creating…':raw?'+ Another key':'+ Create a key for Gmail'}
+        </Btn>
+        <span style={{fontSize:10,color:C.muted}}>The key acts as you. Revoke it under Open API to cut the add-on off.</span>
+      </div>
+
+      <div style={{marginTop:12,padding:'10px 13px',background:C.surf,border:`1px solid ${C.border}`,borderRadius:9,fontSize:10,color:C.muted,lineHeight:1.65}}>
+        The add-on never reads your mail. It only writes into the draft you have open, which is why you type a recipient by hand if you want the demo&rsquo;s domain rule checked first.
+        <div style={{marginTop:5}}>Using Outlook or Zoho Mail instead? Those need their own add-in — this one is Gmail only.</div>
+      </div>
     </div>
   );
 }
@@ -4470,7 +4584,8 @@ function ApiPanel(){
                 <div key={k.id} style={{display:'flex',alignItems:'center',gap:10,padding:'10px 13px',background:C.surf,borderRadius:9,border:`1px solid ${C.border}`}}>
                   <div style={{flex:1,minWidth:0}}>
                     <div style={{fontSize:12,fontWeight:600}}>{k.name}</div>
-                    <div style={{fontSize:10,color:C.muted,marginTop:2}}>df_live_••••••••••••  · Created {new Date(k.created_at).toLocaleDateString()}</div>
+                    <div style={{fontSize:10,color:C.muted,marginTop:2}}>{k.key_prefix||'df_live_••••••••'}•••• · Created {new Date(k.created_at).toLocaleDateString()}{k.last_used_at?` · last used ${new Date(k.last_used_at).toLocaleDateString()}`:' · never used'}</div>
+                    {k.rep_scoped===false&&<div style={{fontSize:10,color:C.amber,marginTop:3}}>Older key — works for scripts, not for the Gmail add-on. Generate a new one for that.</div>}
                   </div>
                   <span style={{fontSize:10,padding:'2px 8px',borderRadius:20,background:'#10B98118',color:C.green,fontWeight:600}}>Active</span>
                   <button onClick={()=>revokeKey(k.id)} disabled={revoking===k.id}
@@ -4488,15 +4603,15 @@ function ApiPanel(){
       <div>
         <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:14,padding:'20px'}}>
           <div style={{fontWeight:700,fontSize:14,marginBottom:4}}>📖 Quick Reference</div>
-          <div style={{fontSize:12,color:C.muted,marginBottom:16}}>Use your API key in the <code style={{background:C.surf,padding:'1px 6px',borderRadius:4,fontSize:11}}>X-Api-Key</code> header.</div>
+          <div style={{fontSize:12,color:C.muted,marginBottom:16,lineHeight:1.6}}>Send your key as <code style={{background:C.surf,padding:'1px 6px',borderRadius:4,fontSize:11}}>Authorization: Bearer df_live_…</code> (or <code style={{background:C.surf,padding:'1px 6px',borderRadius:4,fontSize:11}}>X-Api-Key</code>). A key acts as <strong style={{color:C.text}}>you</strong>, so shares it creates are logged under your name.</div>
 
           <div style={{fontSize:11,fontWeight:600,color:C.muted,textTransform:'uppercase',letterSpacing:'.07em',marginBottom:8}}>Base URL</div>
-          <code style={{display:'block',background:C.surf,border:`1px solid ${C.border}`,borderRadius:8,padding:'10px 13px',fontSize:12,color:C.cyan,marginBottom:16,wordBreak:'break-all'}}>{baseUrl}/api/v1</code>
+          <code style={{display:'block',background:C.surf,border:`1px solid ${C.border}`,borderRadius:8,padding:'10px 13px',fontSize:12,color:C.cyan,marginBottom:16,wordBreak:'break-all'}}>{baseUrl}/api/ext</code>
 
           {[
-            {method:'GET',path:'/boards',desc:'List all boards for your org'},
-            {method:'GET',path:'/boards/:id',desc:'Get board + demolytics'},
-            {method:'POST',path:'/boards',desc:'Create a new board'},
+            {method:'GET',path:'/me',desc:'Who this key belongs to — name, org, photo'},
+            {method:'GET',path:'/boards?q=',desc:'Your demoboards, newest first, with share links'},
+            {method:'POST',path:'/boards/:id/share',desc:'Log a send and get the link. Body: {email?, source}'},
           ].map(e=>(
             <div key={e.path} style={{display:'flex',gap:10,alignItems:'flex-start',padding:'10px 0',borderBottom:`1px solid ${C.border}`}}>
               <span style={{fontSize:10,fontWeight:700,padding:'2px 8px',borderRadius:5,background:e.method==='GET'?'#2563EB22':'#10B98122',color:e.method==='GET'?C.accent:C.green,flexShrink:0}}>{e.method}</span>
@@ -4509,13 +4624,16 @@ function ApiPanel(){
 
           <div style={{marginTop:16}}>
             <div style={{fontSize:11,fontWeight:600,color:C.muted,textTransform:'uppercase',letterSpacing:'.07em',marginBottom:8}}>Example Request</div>
-            <pre style={{background:C.surf,border:`1px solid ${C.border}`,borderRadius:9,padding:'12px 14px',fontSize:11,color:C.text,overflowX:'auto',lineHeight:1.7,margin:0}}>{`curl ${baseUrl}/api/v1/boards \\
-  -H "X-Api-Key: YOUR_KEY"`}</pre>
+            <pre style={{background:C.surf,border:`1px solid ${C.border}`,borderRadius:9,padding:'12px 14px',fontSize:11,color:C.text,overflowX:'auto',lineHeight:1.7,margin:0}}>{`curl ${baseUrl}/api/ext/boards \\
+  -H "Authorization: Bearer df_live_YOUR_KEY"`}</pre>
           </div>
 
-          <div style={{marginTop:14,padding:'11px 14px',background:'#2563EB12',border:`1px solid #2563EB30`,borderRadius:9}}>
-            <div style={{fontSize:11,color:C.accent,fontWeight:600,marginBottom:4}}>🔗 Integrations</div>
-            <div style={{fontSize:11,color:C.muted,lineHeight:1.6}}>Connect DemoFlow to HubSpot, Salesforce, Slack, or any tool using your API key and standard webhooks.</div>
+          <div style={{marginTop:14,padding:'12px 14px',background:'#6C63FF12',border:`1px solid #6C63FF35`,borderRadius:9}}>
+            <div style={{fontSize:11,color:'#6C63FF',fontWeight:600,marginBottom:5}}>✉️ Gmail add-on</div>
+            <div style={{fontSize:11,color:C.muted,lineHeight:1.65}}>
+              Generate a key above, then in Gmail open the DemoFlow add-on while composing and paste it. After that you pick a demo and the link drops into the draft — and the send lands on the deal timeline.
+              <div style={{marginTop:7,color:C.text}}>The key acts as you, so keep it to yourself. Revoking it here cuts the add-on off immediately.</div>
+            </div>
           </div>
         </div>
       </div>
@@ -4721,6 +4839,7 @@ function Dashboard(){
   if(loading)return <div style={{height:'100vh',display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:16}}><Spinner/><div style={{color:C.muted,fontSize:13}}>Loading DemoFlow…</div></div>;
 
   // Grouped, and the panels that duplicated Deals (Deal Rooms, Hub) are gone.
+  const BUILD_STAMP='2026-12-03.20:52';
   const NAV=[
     {group:'Sell'},
     {id:'boards',icon:'⊞',label:'DemoBoards'},
@@ -4791,6 +4910,7 @@ function Dashboard(){
             <div style={{flex:1,minWidth:0}}>
               <div style={{fontSize:11,fontWeight:600,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{user?.full_name||user?.email}</div>
               {!user?.avatar_url&&<div style={{fontSize:9.5,color:C.accent,marginTop:1}}>Add your photo →</div>}
+              <div title="The build currently deployed" style={{fontSize:8.5,color:C.border,marginTop:2,letterSpacing:'.03em'}}>build {BUILD_STAMP}</div>
             </div>
           </div>
           <button onClick={signOut} style={{width:'100%',display:'flex',alignItems:'center',gap:9,padding:'7px 11px',borderRadius:8,border:'none',background:'none',color:C.muted,cursor:'pointer',fontSize:11,marginTop:4}}>← Sign out</button>
