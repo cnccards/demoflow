@@ -425,6 +425,9 @@ const TL={green:{e:'✅',c:'#10B981'},yellow:{e:'⭐',c:'#F59E0B'},red:{e:'🛑'
 
 function WatchBar({pct,h=6,color}){const c=color||(pct>=80?C.green:pct>=50?C.accent:pct>0?C.amber:C.border);return <div style={{height:h,borderRadius:3,background:C.border,overflow:'hidden',flex:1}}><div style={{height:'100%',width:`${pct}%`,background:c,transition:'width .4s'}}/></div>;}
 
+// 292 -> "4m 52s". Used on the engagement meters so "how much" is literal.
+function fmtWatch(sec){const n=Math.max(0,Math.round(Number(sec)||0));if(!n)return'';const m=Math.floor(n/60),s=n%60;return m?`${m}m ${s}s`:`${s}s`;}
+
 function BoardModal({boardId,onClose,toast}){
   const say=toast||(m=>alert(m));
   const[data,setData]=useState(null);const[mTab,setMTab]=useState('overview');
@@ -583,11 +586,13 @@ function BoardModal({boardId,onClose,toast}){
                     <div key={v.id} style={{marginBottom:11}}>
                       <div style={{display:'flex',gap:9,alignItems:'center',marginBottom:5}}>
                         <span style={{fontSize:11,flex:1,fontWeight:500,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{v.title}</span>
-                        <span style={{fontSize:10,color:C.muted,flexShrink:0}}>{v.watched}/{recipients.length} watched</span>
+                        <span style={{fontSize:10,color:C.muted,flexShrink:0}}>{v.watched||0}/{recipients.length||0} watched</span>
+                        {v.watchSeconds>0&&<span style={{fontSize:10,color:C.mutedL,flexShrink:0}}>{fmtWatch(v.watchSeconds)}</span>}
                         {v.rewatched>0&&<span style={{fontSize:10,color:C.amber,flexShrink:0}}>↺ {v.rewatched} rewatch</span>}
-                        <span style={{fontSize:11,fontWeight:700,color:v.avg>=75?C.green:v.avg>=50?accent:v.avg>0?C.amber:C.muted,width:36,textAlign:'right',flexShrink:0}}>{v.avg>0?v.avg+'%':'—'}</span>
+                        <span style={{fontSize:12,fontWeight:700,color:v.avg>=75?C.green:v.avg>=50?accent:v.avg>0?C.amber:C.muted,width:38,textAlign:'right',flexShrink:0}}>{v.avg>0?v.avg+'%':'—'}</span>
                       </div>
-                      <WatchBar pct={v.avg}/>
+                      <WatchBar pct={v.avg||0} h={8}/>
+                      {!v.watched&&<div style={{fontSize:9,color:C.muted,marginTop:4}}>Nobody has played this one yet.</div>}
                     </div>
                   ))}
                 </div>
@@ -4839,7 +4844,7 @@ function Dashboard(){
   if(loading)return <div style={{height:'100vh',display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:16}}><Spinner/><div style={{color:C.muted,fontSize:13}}>Loading DemoFlow…</div></div>;
 
   // Grouped, and the panels that duplicated Deals (Deal Rooms, Hub) are gone.
-  const BUILD_STAMP='2026-12-03.22:03';
+  const BUILD_STAMP='2026-12-04.12:40';
   const NAV=[
     {group:'Sell'},
     {id:'boards',icon:'⊞',label:'DemoBoards'},
