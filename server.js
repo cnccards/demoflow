@@ -73,7 +73,7 @@ app.get('/login', (req, res) => {
 });
 // Printed on boot and served at /api/version, so "is the new build actually
 // live?" is a question with an answer rather than a guess.
-const BUILD_STAMP = '2026-12-03.22:03';
+const BUILD_STAMP = '2026-12-04.12:40';
 const BOOT_AT = new Date().toISOString();
 app.get('/api/version', (req, res) => res.json({ build: BUILD_STAMP, startedAt: BOOT_AT }));
 
@@ -548,6 +548,107 @@ async function linkBoardVideo(boardId, videoId, order) {
 // ── GET one board (detail modal + edit prefill) ──────────────────────────────
 // This route was missing entirely: the detail modal fetched it, got the SPA's
 // HTML from the catch-all, and res.json() threw — so the modal span forever.
+
+// ── Watch aggregates for the board modal ────────────────────────────────────
+// These used to be hardcoded empty arrays, so the engagement bars rendered
+// but never filled. watch_events holds the raw rows; this turns them into the
+// three shapes the modal reads.
+async function boardWatchStats(boardId) {
+  const bid = String(boardId);
+  const empty = { perVideo: {}, perRecipient: {}, timeline: [] };
+  try {
+    await ensureViewerTables();
+
+    // One row per viewer per video: how far they got, and how many separate
+    // plays. NULL viewer_id groups together as a single anonymous viewer,
+    // which is the honest reading of an unidentified watcher.
+    const perVideoRows = await sql`
+      WITH per_viewer AS (
+        SELECT video_id, viewer_id,
+               MAX(pct)::int AS max_pct,
+               MAX(seconds)::int AS max_secs,
+               COUNT(DISTINCT COALESCE(session_key, id::text))::int AS plays
+        FROM watch_events
+        WHERE board_id = ${bid}
+        GROUP BY video_id, viewer_id
+      )
+      SELECT video_id,
+             COUNT(*)::int AS watched,
+             COALESCE(ROUND(AVG(max_pct)), 0)::int AS avg_pct,
+             COALESCE(SUM(max_secs), 0)::int AS total_secs,
+             COUNT(*) FILTER (WHERE plays > 1)::int AS rewatched
+      FROM per_viewer
+      GROUP BY video_id`.catch(e => {
+        console.error('perVideo watch stats failed:', e.message);
+        return [];
+      });
+
+    const perVideo = {};
+    for (const r of perVideoRows) {
+      perVideo[String(r.video_id)] = {
+        watched: r.watched || 0,
+        avg: r.avg_pct || 0,
+        rewatched: r.rewatched || 0,
+        seconds: r.total_secs || 0,
+      };
+    }
+
+    // Recipients are the people the rep added; viewers are whoever actually
+    // opened the link. Email is the only thing that joins them.
+    const perRecipientRows = await sql`
+      SELECT r.id::text AS recipient_id,
+             w.video_id::text AS video_id,
+             MAX(w.pct)::int AS max_pct,
+             MAX(w.seconds)::int AS max_secs
+      FROM recipients r
+      JOIN board_viewers bv
+        ON LOWER(COALESCE(bv.email, '')) = LOWER(COALESCE(r.email, ''))
+       AND bv.board_id::text = ${bid}
+       AND COALESCE(r.email, '') <> ''
+      JOIN watch_events w ON w.viewer_id = bv.id AND w.board_id = ${bid}
+      WHERE r.board_id::text = ${bid}
+      GROUP BY r.id, w.video_id`.catch(e => {
+        console.error('perRecipient watch stats failed:', e.message);
+        return [];
+      });
+
+    const perRecipient = {};
+    for (const r of perRecipientRows) {
+      (perRecipient[r.recipient_id] = perRecipient[r.recipient_id] || [])
+        .push({ videoId: r.video_id, maxPct: r.max_pct || 0, seconds: r.max_secs || 0 });
+    }
+
+    // A real timeline: who watched what, when, and how far.
+    const timelineRows = await sql`
+      SELECT w.created_at, w.pct, w.seconds, w.video_id::text AS video_id,
+             v.title AS video_title,
+             bv.name AS viewer_name, bv.email AS viewer_email
+      FROM watch_events w
+      LEFT JOIN board_viewers bv ON bv.id = w.viewer_id
+      LEFT JOIN videos v ON v.id::text = w.video_id::text
+      WHERE w.board_id = ${bid}
+      ORDER BY w.created_at DESC
+      LIMIT 60`.catch(e => {
+        console.error('watch timeline failed:', e.message);
+        return [];
+      });
+
+    const timeline = timelineRows.map(r => ({
+      type: 'play',
+      recipientName: r.viewer_name || r.viewer_email || 'Anonymous viewer',
+      videoTitle: r.video_title || 'Demo',
+      pct: r.pct || 0,
+      seconds: r.seconds || 0,
+      time: r.created_at,
+    }));
+
+    return { perVideo, perRecipient, timeline };
+  } catch (err) {
+    console.error('boardWatchStats error:', err);
+    return empty;
+  }
+}
+
 app.get('/api/boards/:id', requireAuth, async (req, res) => {
   try {
     await ensureBoardTables();
@@ -566,8 +667,9 @@ app.get('/api/boards/:id', requireAuth, async (req, res) => {
       SELECT viewer_ip, created_at FROM board_view_log
       WHERE board_id = ${board.id} ORDER BY created_at DESC LIMIT 100`.catch(() => []);
 
-    // Shape the detail modal expects. Per-video watch events aren't recorded
-    // yet, so these come back empty rather than undefined.
+    // Real watch aggregates. These were hardcoded empty, which is why the
+    // engagement bars rendered but never filled.
+    const watch = await boardWatchStats(board.id);
     const tourStats = await boardTourStats([String(board.id)]).catch(() => ({}));
     let tourInfo = null;
     if (board.tour_id) {
@@ -581,16 +683,30 @@ app.get('/api/boards/:id', requireAuth, async (req, res) => {
       };
     }
 
+    // A viewer who opened the link but watched nothing still counts as a
+    // view, so the page-open log is folded in after the watch rows.
+    const openEvents = viewLog.map(v => ({
+      type: 'open', recipientName: 'Viewer', videoTitle: board.title || 'Demo',
+      pct: 0, time: v.created_at,
+    }));
+    const timeline = watch.timeline.concat(openEvents)
+      .sort((a, b) => new Date(b.time) - new Date(a.time))
+      .slice(0, 60);
+
     res.json({
       board,
       tour: tourInfo,
-      recipients: recipients.map(r => ({ ...r, ratings: r.ratings || {}, videoStats: [] })),
-      videos,
-      events: [],
-      timeline: viewLog.map(v => ({
-        type: 'play', recipientName: 'Viewer', videoTitle: board.title || 'Demo',
-        pct: 0, time: v.created_at,
+      recipients: recipients.map(r => ({
+        ...r,
+        ratings: r.ratings || {},
+        videoStats: watch.perRecipient[String(r.id)] || [],
       })),
+      videos: videos.map(v => {
+        const st = watch.perVideo[String(v.id)] || { watched: 0, avg: 0, rewatched: 0, seconds: 0 };
+        return { ...v, watched: st.watched, avg: st.avg, rewatched: st.rewatched, watchSeconds: st.seconds };
+      }),
+      events: timeline,
+      timeline,
     });
   } catch (err) {
     console.error('GET /api/boards/:id error:', err);
@@ -1332,7 +1448,7 @@ setTimeout(checkUnviewedBoards, 5 * 60 * 1000);
 // ── Watch time tracking ──
 app.post('/api/share/:token/watch', async (req, res) => {
   try {
-    const { videoId, seconds, duration, viewerKey, fwd } = req.body || {};
+    const { videoId, seconds, duration, viewerKey, fwd, sessionKey } = req.body || {};
     if (!videoId) return res.json({ ok: true });
     const [board] = await sql`SELECT id FROM boards WHERE share_token = ${req.params.token}`;
     if (!board) return res.json({ ok: true });
@@ -1343,9 +1459,34 @@ app.post('/api/share/:token/watch', async (req, res) => {
     const dur = Math.max(0, Math.round(Number(duration) || 0));
     const pct = dur > 0 ? Math.max(0, Math.min(100, Math.round((secs / dur) * 100))) : 0;
 
-    await sql`INSERT INTO watch_events (board_id, viewer_id, video_id, seconds, duration, pct)
-              VALUES (${String(board.id)}, ${viewer ? viewer.id : null}, ${String(videoId)}, ${secs}, ${dur}, ${pct})`
-      .catch((e) => console.error('watch insert failed:', e.message));
+    // Progress pings for one play collapse into a single row, keeping the
+    // furthest point reached. A client that sends no sessionKey still works,
+    // it just writes a row per ping as before.
+    if (sessionKey) {
+      const ok = await sql`
+        INSERT INTO watch_events (board_id, viewer_id, video_id, seconds, duration, pct, session_key, updated_at)
+        VALUES (${String(board.id)}, ${viewer ? viewer.id : null}, ${String(videoId)},
+                ${secs}, ${dur}, ${pct}, ${String(sessionKey)}, NOW())
+        ON CONFLICT (board_id, video_id, session_key)
+          WHERE session_key IS NOT NULL
+        DO UPDATE SET
+          seconds   = GREATEST(watch_events.seconds, EXCLUDED.seconds),
+          pct       = GREATEST(watch_events.pct, EXCLUDED.pct),
+          duration  = GREATEST(watch_events.duration, EXCLUDED.duration),
+          viewer_id = COALESCE(watch_events.viewer_id, EXCLUDED.viewer_id),
+          updated_at = NOW()`
+        .then(() => true)
+        .catch((e) => { console.error('watch upsert failed:', e.message); return false; });
+      if (!ok) {
+        await sql`INSERT INTO watch_events (board_id, viewer_id, video_id, seconds, duration, pct)
+                  VALUES (${String(board.id)}, ${viewer ? viewer.id : null}, ${String(videoId)}, ${secs}, ${dur}, ${pct})`
+          .catch((e) => console.error('watch insert fallback failed:', e.message));
+      }
+    } else {
+      await sql`INSERT INTO watch_events (board_id, viewer_id, video_id, seconds, duration, pct)
+                VALUES (${String(board.id)}, ${viewer ? viewer.id : null}, ${String(videoId)}, ${secs}, ${dur}, ${pct})`
+        .catch((e) => console.error('watch insert failed:', e.message));
+    }
 
     // Hand the viewer's own score back so the meter can update live.
     let score = 0, watched = 0, available = 0;
@@ -2180,6 +2321,14 @@ async function ensureViewerTables() {
     created_at TIMESTAMPTZ DEFAULT NOW()
   )`.catch(() => {});
   await sql`CREATE INDEX IF NOT EXISTS watch_events_board_idx ON watch_events (board_id)`.catch(() => {});
+  // One row per play session. Without this, reporting progress every few
+  // seconds would insert dozens of rows per view and make a single continuous
+  // watch look like dozens of rewatches.
+  await sql`ALTER TABLE watch_events ADD COLUMN IF NOT EXISTS session_key TEXT`.catch(() => {});
+  await sql`ALTER TABLE watch_events ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ`.catch(() => {});
+  await sql`CREATE UNIQUE INDEX IF NOT EXISTS watch_events_session_uniq
+            ON watch_events (board_id, video_id, session_key)
+            WHERE session_key IS NOT NULL`.catch(() => {});
   // This has to be created before it is altered. It wasn't, so on a fresh
   // database both ALTERs failed, the forward endpoint then created the table
   // without these two columns, and every forward insert failed silently.
@@ -5307,10 +5456,12 @@ app.get('/api/boards/:id/demolytics', requireAuth, async (req, res) => {
       return t > m ? t : m;
     }, 0);
 
+    // Was an empty array, so the Demolytics timeline never had anything in it.
+    const dlWatch = await boardWatchStats(bid);
     res.json({
       board: board || { id: bid, title: '', prospect_org: '', share_token: '' },
       videoAnalytics,
-      timeline: [],
+      timeline: dlWatch.timeline,
       summary: {
         totalViews: events.reduce((t, e) => t + (e.plays || 0), 0),
         uniqueViewers: sessions.length,
