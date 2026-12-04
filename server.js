@@ -73,7 +73,7 @@ app.get('/login', (req, res) => {
 });
 // Printed on boot and served at /api/version, so "is the new build actually
 // live?" is a question with an answer rather than a guess.
-const BUILD_STAMP = '2026-12-03.20:52';
+const BUILD_STAMP = '2026-12-03.22:03';
 const BOOT_AT = new Date().toISOString();
 app.get('/api/version', (req, res) => res.json({ build: BUILD_STAMP, startedAt: BOOT_AT }));
 
@@ -6003,7 +6003,11 @@ function requireAuthOrKey(req, res, next) {
 }
 
 function shareBase(req) {
+  // APP_URL is what the other 20 link-building sites already use. Reading it
+  // here too means a rename sets one variable, not two, and the add-ins can
+  // never mint links on a different domain from the emails.
   return process.env.PUBLIC_BASE_URL
+    || process.env.APP_URL
     || `${req.headers['x-forwarded-proto'] || req.protocol || 'https'}://${req.headers.host}`;
 }
 
@@ -6055,7 +6059,7 @@ app.get('/api/integrations/gmail', requireAuth, async (req, res) => {
         FROM board_forwards f
         JOIN boards b ON b.id::text = f.board_id::text
         WHERE b.org_id::text = ${String(req.user.orgId)}
-          AND f.source = 'gmail'
+          AND f.source IN ('gmail', 'zoho', 'outlook')
           AND f.created_at > NOW() - INTERVAL '30 days'`;
       sends = (s && s.c) || 0;
     } catch { sends = 0; }
@@ -6112,7 +6116,7 @@ app.get('/api/ext/boards', requireAuthOrKey, async (req, res) => {
 // goes out rather than when the prospect clicks a dead link.
 app.post('/api/ext/boards/:id/share', requireAuthOrKey, async (req, res) => {
   const { email, source } = req.body || {};
-  const via = ['gmail', 'outlook', 'sms', 'api'].includes(String(source)) ? String(source) : 'api';
+  const via = ['gmail', 'outlook', 'zoho', 'sms', 'api'].includes(String(source)) ? String(source) : 'api';
   try {
     await ensureViewerTables().catch(() => {});
     if (!(await ownsBoard(req.user.orgId, req.params.id))) return res.status(404).json(DENY);
