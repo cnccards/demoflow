@@ -167,6 +167,13 @@ body{background:#0a0a12;color:#f0f0ff;font-family:-apple-system,BlinkMacSystemFo
   padding:9px 15px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;}
 .plan-add button:hover{border-color:var(--accent,#7C3AED);}
 .tour-card{background:#111118;border:1px solid #1c1c2e;border-radius:16px;overflow:hidden;margin-bottom:20px;}
+.res-card{background:#111118;border:1px solid #1c1c2e;border-radius:16px;padding:18px 20px;margin-bottom:20px;}
+.res-item{display:flex;align-items:center;gap:12px;padding:11px 13px;border:1px solid #1c1c2e;border-radius:11px;margin-top:9px;text-decoration:none;color:inherit;transition:border-color .15s,background .15s;}
+.res-item:hover{border-color:#7C3AED66;background:#7C3AED0e;}
+.res-ic{font-size:17px;width:34px;height:34px;flex-shrink:0;display:flex;align-items:center;justify-content:center;background:#7C3AED18;border-radius:9px;}
+.res-t{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.res-s{font-size:11px;color:#6b7280;margin-top:2px;}
+.res-go{font-size:12px;color:#6b7280;flex-shrink:0;}
 .tour-head{padding:16px 20px;display:flex;align-items:center;gap:10px;border-bottom:1px solid #1a1a28;}
 .tour-badge{background:#7C3AED22;border:1px solid #7C3AED55;color:#a78bfa;font-size:9.5px;font-weight:700;letter-spacing:.4px;padding:3px 8px;border-radius:20px;}
 .tour-stage{position:relative;background:#07070c;}
@@ -1154,6 +1161,45 @@ function renderUpNext() {
     </div>`;
 }
 
+// Resources were stored on the board and sent to this page all along, but
+// nothing here ever drew them, so every attached PDF was invisible to the
+// person it was attached for.
+function renderResources() {
+  const raw = (boardData && boardData.board && boardData.board.resources) || [];
+  const list = Array.isArray(raw) ? raw : safeJSON(raw, []);
+  const items = list.filter(r => r && r.url);
+  if (!items.length) return '';
+  const icon = t => t === 'pdf' ? '\u{1F4C4}' : t === 'demo' ? '\u25B6' : '\u{1F517}';
+  const kind = t => t === 'pdf' ? 'PDF' : t === 'demo' ? 'Demo' : 'Link';
+  return `
+    <div class="res-card">
+      <div class="section-title">\u{1F4CE} Resources</div>
+      ${items.map((r, i) => `
+        <a class="res-item" href="${escHtml(r.url)}" target="_blank" rel="noopener"
+           onclick="logResource(${i})">
+          <div class="res-ic">${icon(r.type)}</div>
+          <div style="flex:1;min-width:0">
+            <div class="res-t">${escHtml(r.title || 'Untitled')}</div>
+            <div class="res-s">${kind(r.type)}</div>
+          </div>
+          <div class="res-go">Open \u2192</div>
+        </a>`).join('')}
+    </div>`;
+}
+
+// A resource the buyer opened is a signal worth having, and it costs one
+// fire-and-forget request.
+function logResource(i) {
+  const raw = (boardData && boardData.board && boardData.board.resources) || [];
+  const list = Array.isArray(raw) ? raw : safeJSON(raw, []);
+  const r = list[i];
+  if (!r) return;
+  fetch(`/api/share/${token}/resource-open`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
+    body: JSON.stringify(viewerBody({ title: r.title || '', url: r.url || '', type: r.type || 'link' })),
+  }).catch(() => {});
+}
+
 function fmtDur(secs) {
   const m = Math.round((Number(secs) || 0) / 60);
   return m < 1 ? '<1 min' : m + ' min';
@@ -1206,6 +1252,8 @@ function renderBoard({ board, videos, recipient }) {
     ${renderUpNext()}
 
     ${renderTour(boardData && boardData.tour)}
+
+    ${renderResources()}
 
     ${renderCommittee(boardData && boardData.committee, boardData && boardData.invited)}
 
