@@ -73,7 +73,7 @@ app.get('/login', (req, res) => {
 });
 // Printed on boot and served at /api/version, so "is the new build actually
 // live?" is a question with an answer rather than a guess.
-const BUILD_STAMP = '2026-12-04.12:40';
+const BUILD_STAMP = '2026-12-04.19:20';
 const BOOT_AT = new Date().toISOString();
 app.get('/api/version', (req, res) => res.json({ build: BUILD_STAMP, startedAt: BOOT_AT }));
 
@@ -103,7 +103,21 @@ function slugify(str) {
 
 // Returns { ok, error } rather than throwing, so callers can tell the user
 // whether the email actually went out instead of failing silently.
+// Viewer-supplied text goes into email HTML. A question containing a quote or
+// an angle bracket used to break the markup around it.
+function esc(v) {
+  return String(v == null ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
 async function sendEmail({ to, subject, html }) {
+  // A board with no creator row yields no rep address. Saying so beats
+  // sending Resend a null recipient and logging its 422 as a real failure.
+  if (!to) {
+    console.warn('sendEmail: no recipient address, skipping:', subject);
+    return { ok: false, error: 'No recipient address' };
+  }
   if (!process.env.RESEND_API_KEY) {
     const error = 'RESEND_API_KEY is not set on the server, so no email was sent.';
     console.warn(error, to, subject);
@@ -549,6 +563,28 @@ async function linkBoardVideo(boardId, videoId, order) {
 // This route was missing entirely: the detail modal fetched it, got the SPA's
 // HTML from the catch-all, and res.json() threw — so the modal span forever.
 
+// A watch_events row stores which 5% slices of a video were played as a
+// 20-character bitmap. One viewer may have several sessions, so their slices
+// are OR-ed together: watching 0-30% once and 80-90% later means both.
+const HEAT_SLICES = 20;
+function mergeSegments(segList) {
+  const out = new Array(HEAT_SLICES).fill(0);
+  if (!segList) return out;
+  for (const part of String(segList).split(',')) {
+    if (!/^[01]{20}$/.test(part)) continue;
+    for (let i = 0; i < HEAT_SLICES; i++) if (part[i] === '1') out[i] = 1;
+  }
+  return out;
+}
+
+// Older rows predate segment tracking. Filled-to-furthest is the only thing
+// their data supports, and it is flagged so the UI can say so rather than
+// implying a precision that is not there.
+function approxSegments(pct) {
+  const p = Math.max(0, Math.min(100, Number(pct) || 0));
+  return Array.from({ length: HEAT_SLICES }, (_, i) => (p >= (i + 1) * (100 / HEAT_SLICES) ? 1 : 0));
+}
+
 // ── Watch aggregates for the board modal ────────────────────────────────────
 // These used to be hardcoded empty arrays, so the engagement bars rendered
 // but never filled. watch_events holds the raw rows; this turns them into the
@@ -815,7 +851,7 @@ app.post('/api/boards/:id/resend', requireAuth, async (req, res) => {
     const [board] = await sql`
       SELECT b.*, u.full_name as rep_name
       FROM boards b
-      JOIN users u ON u.id = b.created_by
+      LEFT JOIN users u ON u.id::text = b.created_by::text
       WHERE b.id = ${req.params.id} AND b.org_id = ${req.user.orgId}
     `;
     if (!board) return res.status(404).json({ error: 'Board not found' });
@@ -1165,7 +1201,7 @@ app.post('/api/share/:token/view', async (req, res) => {
     const [board] = await sql`
       SELECT b.*, u.email as rep_email, u.full_name as rep_name
       FROM boards b
-      JOIN users u ON u.id = b.created_by
+      LEFT JOIN users u ON u.id::text = b.created_by::text
       WHERE b.share_token = ${req.params.token}
     `;
     if (!board) return;
@@ -1400,7 +1436,7 @@ async function checkUnviewedBoards() {
              COALESCE(bs.views, 0) as views
       FROM boards b
       JOIN recipients r ON r.board_id = b.id
-      JOIN users u ON u.id = b.created_by
+      LEFT JOIN users u ON u.id::text = b.created_by::text
       LEFT JOIN board_summary bs ON bs.id = b.id
       WHERE b.created_at < NOW() - INTERVAL '48 hours'
         AND b.created_at > NOW() - INTERVAL '72 hours'
@@ -1448,7 +1484,7 @@ setTimeout(checkUnviewedBoards, 5 * 60 * 1000);
 // ── Watch time tracking ──
 app.post('/api/share/:token/watch', async (req, res) => {
   try {
-    const { videoId, seconds, duration, viewerKey, fwd, sessionKey } = req.body || {};
+    const { videoId, seconds, duration, viewerKey, fwd, sessionKey, segments } = req.body || {};
     if (!videoId) return res.json({ ok: true });
     const [board] = await sql`SELECT id FROM boards WHERE share_token = ${req.params.token}`;
     if (!board) return res.json({ ok: true });
@@ -1458,15 +1494,18 @@ app.post('/api/share/:token/watch', async (req, res) => {
     const secs = Math.max(0, Math.round(Number(seconds) || 0));
     const dur = Math.max(0, Math.round(Number(duration) || 0));
     const pct = dur > 0 ? Math.max(0, Math.min(100, Math.round((secs / dur) * 100))) : 0;
+    // Only ever a 20-char string of 0/1. The client sends its running total,
+    // so the newest value is always a superset of the previous one.
+    const segs = (typeof segments === 'string' && /^[01]{20}$/.test(segments)) ? segments : null;
 
     // Progress pings for one play collapse into a single row, keeping the
     // furthest point reached. A client that sends no sessionKey still works,
     // it just writes a row per ping as before.
     if (sessionKey) {
       const ok = await sql`
-        INSERT INTO watch_events (board_id, viewer_id, video_id, seconds, duration, pct, session_key, updated_at)
+        INSERT INTO watch_events (board_id, viewer_id, video_id, seconds, duration, pct, session_key, segments, updated_at)
         VALUES (${String(board.id)}, ${viewer ? viewer.id : null}, ${String(videoId)},
-                ${secs}, ${dur}, ${pct}, ${String(sessionKey)}, NOW())
+                ${secs}, ${dur}, ${pct}, ${String(sessionKey)}, ${segs}, NOW())
         ON CONFLICT (board_id, video_id, session_key)
           WHERE session_key IS NOT NULL
         DO UPDATE SET
@@ -1474,6 +1513,13 @@ app.post('/api/share/:token/watch', async (req, res) => {
           pct       = GREATEST(watch_events.pct, EXCLUDED.pct),
           duration  = GREATEST(watch_events.duration, EXCLUDED.duration),
           viewer_id = COALESCE(watch_events.viewer_id, EXCLUDED.viewer_id),
+          segments  = CASE
+            WHEN EXCLUDED.segments IS NULL THEN watch_events.segments
+            WHEN watch_events.segments IS NULL THEN EXCLUDED.segments
+            WHEN watch_events.segments ~ '^[01]{20}$' AND EXCLUDED.segments ~ '^[01]{20}$'
+              THEN (watch_events.segments::bit(20) | EXCLUDED.segments::bit(20))::text
+            ELSE EXCLUDED.segments
+          END,
           updated_at = NOW()`
         .then(() => true)
         .catch((e) => { console.error('watch upsert failed:', e.message); return false; });
@@ -2325,6 +2371,10 @@ async function ensureViewerTables() {
   // seconds would insert dozens of rows per view and make a single continuous
   // watch look like dozens of rewatches.
   await sql`ALTER TABLE watch_events ADD COLUMN IF NOT EXISTS session_key TEXT`.catch(() => {});
+  // A 20-character bitmap of which 5% slices of the video were actually
+  // played. Without it a "heatmap" can only be drawn as filled-up-to-furthest,
+  // which hides the skipping it exists to reveal.
+  await sql`ALTER TABLE watch_events ADD COLUMN IF NOT EXISTS segments TEXT`.catch(() => {});
   await sql`ALTER TABLE watch_events ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ`.catch(() => {});
   await sql`CREATE UNIQUE INDEX IF NOT EXISTS watch_events_session_uniq
             ON watch_events (board_id, video_id, session_key)
@@ -2534,8 +2584,8 @@ app.post('/api/share/:token/forward', async (req, res) => {
     const [b] = await sql`
       SELECT b.*, u.email as rep_email, u.full_name as rep_name, o.name as org_name
       FROM boards b
-      JOIN users u ON u.id = b.created_by
-      JOIN organizations o ON o.id = b.org_id
+      LEFT JOIN users u ON u.id::text = b.created_by::text
+      LEFT JOIN organizations o ON o.id::text = b.org_id::text
       WHERE b.share_token = ${req.params.token}
     `;
     if (!b) return res.status(404).json({ error: 'Demo not found' });
@@ -2615,72 +2665,106 @@ app.post('/api/share/:token/forward', async (req, res) => {
 app.get('/api/boards/:id/forwards', requireAuth, async (req, res) => {
   try {
     if (!(await ownsBoard(req.user.orgId, req.params.id))) return res.status(404).json(DENY);
-    await sql`CREATE TABLE IF NOT EXISTS board_forwards (
-      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-      board_id UUID NOT NULL,
-      forwarded_by_email TEXT,
-      forwarded_to_email TEXT NOT NULL,
-      role TEXT,
-      note TEXT,
-      viewed_at TIMESTAMPTZ,
-      created_at TIMESTAMPTZ DEFAULT NOW()
-    )`.catch(()=>{});
+    // This handler used to re-declare board_forwards itself, without the
+    // forward_token, video_ids and source columns the rest of the code writes.
+    // On a fresh database it won the race and created the short table.
+    await ensureViewerTables();
     const rows = await sql`
-      SELECT * FROM board_forwards WHERE board_id = ${req.params.id} ORDER BY created_at DESC
-    `;
+      SELECT * FROM board_forwards WHERE board_id::text = ${String(req.params.id)} ORDER BY created_at DESC
+    `.catch(e => { console.error('forwards read failed:', e.message); return []; });
     res.json(rows);
-  } catch (e) { res.status(500).json({ error: 'Failed' }); }
+  } catch (e) {
+    console.error('forwards error:', e);
+    res.json([]);
+  }
 });
 
-app.get('/api/boards/:id/qa', async (req, res) => {
-  try {
+// board_qa used to be created inside both QA handlers, so every question
+// request paid for a CREATE TABLE round trip.
+async function ensureQaTable() {
+  return runOnce('ensureQaTable', async () => {
     await sql`CREATE TABLE IF NOT EXISTS board_qa (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-      board_id UUID NOT NULL, question TEXT NOT NULL,
+      board_id TEXT NOT NULL, question TEXT NOT NULL,
       asker_name TEXT, asker_email TEXT,
       answer TEXT, answered_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ DEFAULT NOW()
-    )`;
-    const qs = await sql`SELECT * FROM board_qa WHERE board_id = ${req.params.id} ORDER BY created_at ASC`;
+    )`.catch(() => {});
+    // So the rep can tell which member of the buying group asked.
+    await sql`ALTER TABLE board_qa ADD COLUMN IF NOT EXISTS viewer_id UUID`.catch(() => {});
+    await sql`CREATE INDEX IF NOT EXISTS board_qa_board_idx ON board_qa (board_id)`.catch(() => {});
+  });
+}
+
+// The rep's view. This was wide open: anyone holding a board id could read
+// every question along with the asker's email address.
+app.get('/api/boards/:id/qa', requireAuth, async (req, res) => {
+  try {
+    await ensureQaTable();
+    if (!(await ownsBoard(req.user.orgId, req.params.id))) return res.status(404).json(DENY);
+    const qs = await sql`
+      SELECT q.*, bv.name AS viewer_name, bv.email AS viewer_email
+      FROM board_qa q
+      LEFT JOIN board_viewers bv ON bv.id = q.viewer_id
+      WHERE q.board_id::text = ${String(req.params.id)}
+      ORDER BY q.created_at ASC`.catch(() => []);
     res.json(qs);
-  } catch (err) { res.json([]); }
+  } catch (err) {
+    console.error('board qa read error:', err);
+    res.json([]);
+  }
+});
+
+// The prospect's view, reached by share token rather than board id, and
+// without anyone's email address in it.
+app.get('/api/share/:token/qa', async (req, res) => {
+  try {
+    await ensureQaTable();
+    const [board] = await sql`SELECT id FROM boards WHERE share_token = ${req.params.token}`;
+    if (!board) return res.json([]);
+    const qs = await sql`
+      SELECT id, question, asker_name, answer, answered_at, created_at
+      FROM board_qa WHERE board_id::text = ${String(board.id)}
+      ORDER BY created_at ASC`.catch(() => []);
+    res.json(qs);
+  } catch (err) {
+    console.error('share qa read error:', err);
+    res.json([]);
+  }
 });
 
 app.post('/api/share/:token/qa', async (req, res) => {
-  const { question, askerName, askerEmail } = req.body;
+  const { question, askerName, askerEmail, viewerKey } = req.body;
   if (!question) return res.status(400).json({ error: 'question required' });
   try {
     const [board] = await sql`
       SELECT b.*, u.email as rep_email, u.full_name as rep_name
-      FROM boards b JOIN users u ON u.id = b.created_by
+      FROM boards b LEFT JOIN users u ON u.id::text = b.created_by::text
       WHERE b.share_token = ${req.params.token}
     `;
     if (!board) return res.status(404).json({ error: 'Not found' });
 
-    await sql`CREATE TABLE IF NOT EXISTS board_qa (
-      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-      board_id UUID NOT NULL, question TEXT NOT NULL,
-      asker_name TEXT, asker_email TEXT,
-      answer TEXT, answered_at TIMESTAMPTZ,
-      created_at TIMESTAMPTZ DEFAULT NOW()
-    )`;
+    await ensureQaTable();
+    const asker = viewerKey
+      ? await resolveViewer(board.id, { viewerKey, name: askerName, email: askerEmail }).catch(() => null)
+      : null;
 
     const [qa] = await sql`
-      INSERT INTO board_qa (board_id, question, asker_name, asker_email)
-      VALUES (${board.id}, ${question}, ${askerName||''}, ${askerEmail||''})
+      INSERT INTO board_qa (board_id, question, asker_name, asker_email, viewer_id)
+      VALUES (${board.id}, ${question}, ${askerName||''}, ${askerEmail||''}, ${asker ? asker.id : null})
       RETURNING *
     `;
 
     const dashUrl = `${process.env.APP_URL || 'https://demoflow.onrender.com'}/app`;
     sendEmail({
       to: board.rep_email,
-      subject: `❓ ${askerName||askerEmail||'Your prospect'} asked a question about "${board.title}"`,
+      subject: `❓ ${String(askerName||askerEmail||'Your prospect').replace(/[\r\n]+/g,' ').slice(0,80)} asked a question about "${board.title}"`,
       html: `<div style="font-family:sans-serif;padding:28px;background:#0a0a12;color:#f0f0ff;border-radius:12px;max-width:520px">
         <div style="font-size:28px;text-align:center;margin-bottom:12px">❓</div>
         <h2 style="margin:0 0 16px;text-align:center">New question on your demo</h2>
         <div style="background:#111118;border:1px solid #1c1c2e;border-radius:10px;padding:16px 20px;margin-bottom:20px">
-          <div style="font-size:11px;color:#6b7280;margin-bottom:6px;text-transform:uppercase">From ${askerName||''}${askerEmail?' &lt;'+askerEmail+'&gt;':''}</div>
-          <div style="font-size:15px;color:#f0f0ff;line-height:1.5">"${question}"</div>
+          <div style="font-size:11px;color:#6b7280;margin-bottom:6px;text-transform:uppercase">From ${esc(askerName)}${askerEmail?' &lt;'+esc(askerEmail)+'&gt;':''}</div>
+          <div style="font-size:15px;color:#f0f0ff;line-height:1.5">"${esc(question)}"</div>
         </div>
         <a href="${dashUrl}" style="display:block;background:#7C3AED;color:#fff;text-decoration:none;text-align:center;padding:14px;border-radius:10px;font-weight:700">Answer in Dashboard →</a>
       </div>`
@@ -2700,9 +2784,8 @@ app.post('/api/boards/:id/qa/:qid/answer', requireAuth, async (req, res) => {
     if (!(await ownsBoard(req.user.orgId, req.params.id))) return res.status(404).json(DENY);
     const [qa] = await sql`
       UPDATE board_qa SET answer = ${answer}, answered_at = NOW()
-      WHERE id = ${req.params.qid} AND board_id = ${req.params.id}
-      RETURNING *, (SELECT share_token FROM boards WHERE id = ${req.params.id}) as share_token,
-                  (SELECT asker_email FROM board_qa WHERE id = ${req.params.qid}) as email
+      WHERE id::text = ${String(req.params.qid)} AND board_id::text = ${String(req.params.id)}
+      RETURNING *, (SELECT share_token FROM boards WHERE id::text = ${String(req.params.id)}) as share_token
     `;
     // Email the prospect their answer
     if (qa?.asker_email) {
@@ -2714,11 +2797,11 @@ app.post('/api/boards/:id/qa/:qid/answer', requireAuth, async (req, res) => {
           <h2 style="margin:0 0 16px">Your question was answered</h2>
           <div style="background:#111118;border:1px solid #1c1c2e;border-radius:10px;padding:16px 20px;margin-bottom:12px">
             <div style="font-size:11px;color:#6b7280;margin-bottom:4px">Your question</div>
-            <div style="color:#9ca3af;font-size:13px">"${qa.question}"</div>
+            <div style="color:#9ca3af;font-size:13px">"${esc(qa.question)}"</div>
           </div>
           <div style="background:#1a2e1a;border:1px solid #2d4a2d;border-radius:10px;padding:16px 20px;margin-bottom:20px">
             <div style="font-size:11px;color:#6b7280;margin-bottom:4px">Answer</div>
-            <div style="color:#f0f0ff;font-size:14px;line-height:1.6">${answer}</div>
+            <div style="color:#f0f0ff;font-size:14px;line-height:1.6">${esc(answer)}</div>
           </div>
           <a href="${shareUrl}" style="display:block;background:#7C3AED;color:#fff;text-decoration:none;text-align:center;padding:14px;border-radius:10px;font-weight:700">Go back to your demo →</a>
         </div>`
@@ -2809,7 +2892,7 @@ app.post('/api/share/:token/pricing-request', async (req, res) => {
   try {
     const [board] = await sql`
       SELECT b.*, u.email as rep_email, u.full_name as rep_name
-      FROM boards b JOIN users u ON u.id = b.created_by
+      FROM boards b LEFT JOIN users u ON u.id::text = b.created_by::text
       WHERE b.share_token = ${req.params.token}
     `;
     if (!board) return;
@@ -2817,16 +2900,16 @@ app.post('/api/share/:token/pricing-request', async (req, res) => {
     const dashUrl = `${process.env.APP_URL || 'https://demoflow.onrender.com'}/app`;
     await sendEmail({
       to: board.rep_email,
-      subject: `💰 ${askerName||askerEmail||'Your prospect'} requested pricing for "${board.title}"`,
+      subject: `💰 ${String(askerName||askerEmail||'Your prospect').replace(/[\r\n]+/g,' ').slice(0,80)} requested pricing for "${board.title}"`,
       html: `<div style="font-family:sans-serif;padding:28px;background:#0a0a12;color:#f0f0ff;border-radius:12px;max-width:520px">
         <div style="font-size:36px;text-align:center;margin-bottom:12px">💰</div>
         <h2 style="margin:0 0 6px;text-align:center">Pricing requested!</h2>
         <p style="color:#9ca3af;text-align:center;margin:0 0 24px">Hot lead — reach out now.</p>
         <div style="background:#111118;border:1px solid #1c1c2e;border-radius:10px;padding:16px 20px;margin-bottom:20px">
-          <p><strong>Who:</strong> ${askerName||'—'} ${askerEmail?'&lt;'+askerEmail+'&gt;':''}</p>
+          <p><strong>Who:</strong> ${askerName?esc(askerName):'—'} ${askerEmail?'&lt;'+esc(askerEmail)+'&gt;':''}</p>
           <p><strong>Board:</strong> ${board.title}</p>
           <p><strong>Company:</strong> ${board.prospect_org||'—'}</p>
-          ${message?`<p><strong>Message:</strong> "${message}"</p>`:''}
+          ${message?`<p><strong>Message:</strong> "${esc(message)}"</p>`:''}
         </div>
         <a href="${dashUrl}" style="display:block;background:#7C3AED;color:#fff;text-decoration:none;text-align:center;padding:14px;border-radius:10px;font-weight:700">Open Dashboard →</a>
       </div>`
@@ -2869,7 +2952,7 @@ app.post('/api/demo-request', async (req, res) => {
           <h2>New Demo Request 🎯</h2>
           <p><strong>Name:</strong> ${name||'—'}</p><p><strong>Email:</strong> ${email}</p>
           <p><strong>Company:</strong> ${company||'—'}</p><p><strong>Role:</strong> ${role||'—'}</p>
-          ${message?`<p><strong>Message:</strong> "${message}"</p>`:''}
+          ${message?`<p><strong>Message:</strong> "${esc(message)}"</p>`:''}
           <p>A DemoBoard was automatically sent to them.</p>
           <a href="${shareUrl}" style="background:#7C3AED;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:700;display:inline-block;margin-top:12px">View Their Board →</a>
         </div>`
@@ -5391,7 +5474,10 @@ app.get('/api/boards/:id/demolytics', requireAuth, async (req, res) => {
       WHERE board_id::text = ${bid} ORDER BY first_seen ASC`.catch(() => []);
     const events = await sql`
       SELECT viewer_id, video_id::text AS video_id, MAX(seconds)::int AS seconds,
-             MAX(pct)::int AS pct, COUNT(*)::int AS plays, MIN(created_at) AS started
+             MAX(pct)::int AS pct,
+             COUNT(DISTINCT COALESCE(session_key, id::text))::int AS plays,
+             MIN(created_at) AS started,
+             STRING_AGG(segments, ',') FILTER (WHERE segments IS NOT NULL) AS seg_list
       FROM watch_events WHERE board_id::text = ${bid}
       GROUP BY viewer_id, video_id`.catch(() => []);
 
@@ -5408,8 +5494,14 @@ app.get('/api/boards/:id/demolytics', requireAuth, async (req, res) => {
           watchDuration: e.seconds || 0, avgPct: e.pct || 0, maxPct: e.pct || 0,
           completed: (e.pct || 0) >= 90, rewatches: Math.max(0, (e.plays || 1) - 1),
           totalPlays: e.plays || 0, uniqueViewers: 1,
-          // Ten buckets, filled up to how far they actually got.
-          heatmap: Array.from({ length: 10 }, (_, i) => ((e.pct || 0) >= (i + 1) * 10 ? 1 : 0)),
+          // Which slices were really played, not filled-up-to-furthest.
+          heatmap: (e.seg_list ? mergeSegments(e.seg_list) : approxSegments(e.pct))
+            .map((bit, i) => ({
+              pct: Math.round(i * (100 / HEAT_SLICES)),
+              count: bit,
+              intensity: bit,
+            })),
+          heatmapReal: !!e.seg_list,
           recipientStats: [{ name: vw.name || vw.email || 'Anonymous', pct: e.pct || 0 }],
         };
       });
@@ -5440,12 +5532,37 @@ app.get('/api/boards/:id/demolytics', requireAuth, async (req, res) => {
     const videoAnalytics = videos.map(v => {
       const mine = events.filter(e => e.video_id === v.id);
       const plays = mine.reduce((t, e) => t + (e.plays || 0), 0);
+      // How many people played each slice. This is the number that shows a
+      // drop-off: a cliff between slice 6 and 7 means everyone leaves there.
+      const heat = new Array(HEAT_SLICES).fill(0);
+      let anyReal = false;
+      for (const e of mine) {
+        if (e.seg_list) anyReal = true;
+        const row = e.seg_list ? mergeSegments(e.seg_list) : approxSegments(e.pct);
+        for (let i = 0; i < HEAT_SLICES; i++) heat[i] += row[i];
+      }
+      const peak = Math.max(1, ...heat);
       return {
         videoId: v.id, title: v.title || 'Untitled',
         totalPlays: plays, uniqueViewers: mine.length,
         rewatches: mine.reduce((t, e) => t + Math.max(0, (e.plays || 1) - 1), 0),
         avgPct: mine.length ? Math.round(mine.reduce((t, e) => t + (e.pct || 0), 0) / mine.length) : 0,
         watchDuration: mine.reduce((t, e) => t + (e.seconds || 0), 0),
+        // HeatBar renders {pct, count, intensity}. Sending bare numbers made
+        // every bar compute a height of NaN% and fall back to the minimum,
+        // which is why the heatmap looked flat and uniformly faint.
+        heatmap: heat.map((n, i) => ({
+          pct: Math.round(i * (100 / HEAT_SLICES)),
+          count: n,
+          intensity: peak > 0 ? n / peak : 0,
+        })),
+        heatmapReal: anyReal,
+        // The first slice nobody reached: where the demo loses the room.
+        dropOffAt: (() => {
+          if (!heat[0]) return null;
+          for (let i = 1; i < HEAT_SLICES; i++) if (heat[i] < heat[i - 1]) return i * (100 / HEAT_SLICES);
+          return null;
+        })(),
       };
     }).sort((a, b) => b.totalPlays - a.totalPlays);
 
