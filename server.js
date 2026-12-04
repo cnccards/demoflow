@@ -73,7 +73,7 @@ app.get('/login', (req, res) => {
 });
 // Printed on boot and served at /api/version, so "is the new build actually
 // live?" is a question with an answer rather than a guess.
-const BUILD_STAMP = '2026-12-04.20:40';
+const BUILD_STAMP = '2026-12-04.23:15';
 const BOOT_AT = new Date().toISOString();
 app.get('/api/version', (req, res) => res.json({ build: BUILD_STAMP, startedAt: BOOT_AT }));
 
@@ -1336,6 +1336,28 @@ app.get('/api/share/:token', async (req, res) => {
   } catch (err) {
     console.error('share load error:', err);
     res.status(500).json({ error: 'Failed to load demo' });
+  }
+});
+
+// A buyer opening the security review or the pricing sheet is a stronger
+// signal than another video view, so it goes on the timeline like one.
+app.post('/api/share/:token/resource-open', async (req, res) => {
+  res.json({ ok: true }); // never make the buyer wait on our bookkeeping
+  try {
+    const { title, type, viewerKey } = req.body || {};
+    const [board] = await sql`SELECT id, deal_id, title FROM boards WHERE share_token = ${req.params.token}`;
+    if (!board) return;
+    await ensureViewerTables().catch(() => {});
+    const viewer = viewerKey ? await resolveViewer(board.id, { viewerKey }).catch(() => null) : null;
+    const who = viewer && (viewer.name || viewer.email) ? (viewer.name || viewer.email) : 'Someone';
+    await logActivity({
+      boardId: board.id, dealId: board.deal_id || null, kind: 'resource_opened',
+      title: `${who} opened ${title || 'a resource'}`,
+      body: `${type === 'pdf' ? 'PDF' : 'Link'} on "${board.title}"`,
+      payload: { title: title || '', type: type || 'link' },
+    }).catch(() => {});
+  } catch (err) {
+    console.error('resource open log failed:', err.message);
   }
 });
 
@@ -3320,10 +3342,16 @@ app.get('/api/deals', requireAuth, async (req, res) => {
       SELECT d.*, (SELECT COUNT(*)::int FROM boards b WHERE b.deal_id = d.id) AS board_count
       FROM deals d WHERE d.org_id = ${req.user.orgId}
       ORDER BY d.updated_at DESC`;
+    await ensureDealStepTables();
     const out = [];
     for (const d of deals) {
       const planRows = await sql`SELECT status FROM partner_plan WHERE board_id = ${String(d.id)}`.catch(() => []);
-      out.push({ ...d, plan: planProgress(planRows), engagement: await dealEngagement(d.id) });
+      const bp = await buyerPlan(d.id).catch(() => null);
+      out.push({
+        ...d, plan: planProgress(planRows), engagement: await dealEngagement(d.id),
+        buyerPlan: bp ? { done: bp.done, doing: bp.doing, total: bp.total, pct: bp.pct,
+                          current: bp.current, signatureDate: bp.signatureDate } : null,
+      });
     }
     res.json(out);
   } catch (err) {
@@ -3411,12 +3439,276 @@ app.patch('/api/deals/:id', requireAuth, async (req, res) => {
   }
 });
 
+// ══════════════════════════════════════════════════════════════════════════════
+//  BUYER ENABLEMENT PLAN
+//  The buyer's steps, not the seller's pipeline stage. A deal can sit in
+//  "Evaluation" for weeks while the buyer has quietly finished requirements
+//  and stalled on consensus; this is the view that shows which.
+// ══════════════════════════════════════════════════════════════════════════════
+const BUYER_STEPS = [
+  { key: 'weekly_meeting', label: 'Schedule 15 minute weekly meeting' },
+  { key: 'use_case', label: 'Identify use case & agreed problem statement',
+    notePrompt: 'Problems we solve' },
+  { key: 'share_resources', label: 'Share demo resources with the team' },
+  { key: 'stakeholders', label: 'Meet with key stakeholders' },
+  { key: 'compelling_event', label: 'Identify compelling event — decision timeline',
+    datePrompt: 'Mutually agreed signature date',
+    choicePrompt: 'Compelling event',
+    choices: ['Need to solve the problem by a date', 'Sales or company kick-off / onsite',
+              'Corporate initiative timeline', 'Fiscal quarter or year end',
+              'Aligns with budget cycle', 'End of quarter', 'Other'] },
+  { key: 'integration_reqs', label: 'Integration requirements' },
+  { key: 'business_case', label: 'Collaborate on business case' },
+  { key: 'scope_users', label: 'Scope potential users for proposal' },
+  { key: 'deliver_case', label: 'Deliver business case, ROI and proposal to exec team' },
+  { key: 'implementation', label: 'Introduce implementation process & CSM' },
+  { key: 'procurement', label: 'Procurement process', children: [
+    { key: 'legal_msa', label: 'Legal review — MSA' },
+    { key: 'legal_dpa', label: 'Legal review — DPA' },
+    { key: 'infosec_questionnaire', label: 'Information security — questionnaire' },
+    { key: 'infosec_soc2', label: 'Information security — SOC 2 (MNDA required)' },
+    { key: 'infosec_privacy', label: 'Information security — privacy & GDPR' },
+    { key: 'infosec_integrations', label: 'Information security — integrations' },
+    { key: 'admin_vendor', label: 'Admin — new vendor setup' },
+    { key: 'admin_po', label: 'Admin — PO' },
+    { key: 'admin_contact', label: 'Admin — procurement contact' },
+  ] },
+  { key: 'budget', label: 'Budget', children: [
+    { key: 'budget_center', label: 'Determine budget center' },
+    { key: 'budget_submitted', label: 'Submitted for budget approval' },
+    { key: 'budget_approved', label: 'Budget approved' },
+  ] },
+  { key: 'sign', label: 'Sign agreement', children: [
+    { key: 'sign_msa', label: 'Signature — MSA' },
+    { key: 'sign_dpa', label: 'Signature — DPA' },
+    { key: 'sign_sow', label: 'Signature — SOW' },
+  ] },
+];
+const STEP_STATUSES = ['todo', 'doing', 'done'];
+// Only the things a person actually ticks count toward progress. A parent row
+// with children is a heading, so counting it too would weight those sections
+// twice over.
+const BUYER_LEAF_KEYS = BUYER_STEPS.flatMap(s => s.children ? s.children.map(c => c.key) : [s.key]);
+const BUYER_STEP_LABEL = (() => {
+  const m = {};
+  for (const s of BUYER_STEPS) {
+    m[s.key] = s.label;
+    for (const c of (s.children || [])) m[c.key] = c.label;
+  }
+  return m;
+})();
+const BUYER_STEP_KEYS = new Set(Object.keys(BUYER_STEP_LABEL));
+
+async function ensureDealStepTables() {
+  return runOnce('ensureDealStepTables', async () => {
+    await sql`CREATE TABLE IF NOT EXISTS deal_steps (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      org_id TEXT NOT NULL,
+      deal_id TEXT NOT NULL,
+      step_key TEXT NOT NULL,
+      status TEXT DEFAULT 'todo',
+      note TEXT,
+      due_date DATE,
+      choice TEXT,
+      completed_at TIMESTAMPTZ,
+      updated_at TIMESTAMPTZ DEFAULT NOW()
+    )`.catch(() => {});
+    await sql`CREATE UNIQUE INDEX IF NOT EXISTS deal_steps_deal_key_uniq
+              ON deal_steps (deal_id, step_key)`.catch(() => {});
+    await sql`CREATE INDEX IF NOT EXISTS deal_steps_org_idx ON deal_steps (org_id)`.catch(() => {});
+    // A rep who disagrees with a suggestion should not be asked again.
+    await sql`ALTER TABLE deal_steps ADD COLUMN IF NOT EXISTS signal_dismissed BOOLEAN DEFAULT false`.catch(() => {});
+  });
+}
+
+// Rows for one deal, keyed by step, plus the progress leadership reads.
+async function buyerPlan(dealId) {
+  const rows = await sql`
+    SELECT step_key, status, note, due_date, choice, completed_at, signal_dismissed
+    FROM deal_steps WHERE deal_id::text = ${String(dealId)}`.catch(() => []);
+  const byKey = {};
+  for (const r of rows) byKey[r.step_key] = r;
+  const done = BUYER_LEAF_KEYS.filter(k => byKey[k] && byKey[k].status === 'done').length;
+  const doing = BUYER_LEAF_KEYS.filter(k => byKey[k] && byKey[k].status === 'doing').length;
+  const total = BUYER_LEAF_KEYS.length;
+  // The furthest section with anything started tells leadership where the
+  // buyer actually is, which is not always where the rep says the deal is.
+  let current = null;
+  for (const s of BUYER_STEPS) {
+    const keys = s.children ? s.children.map(c => c.key) : [s.key];
+    const touched = keys.some(k => byKey[k] && byKey[k].status !== 'todo');
+    const complete = keys.every(k => byKey[k] && byKey[k].status === 'done');
+    if (touched && !complete) { current = s.label; break; }
+    if (touched && complete) current = s.label;
+  }
+  const signatureDate = byKey.compelling_event ? byKey.compelling_event.due_date : null;
+  const compellingEvent = byKey.compelling_event ? byKey.compelling_event.choice : null;
+  return {
+    steps: byKey, done, doing, total,
+    pct: total ? Math.round((done / total) * 100) : 0,
+    current, signatureDate, compellingEvent,
+  };
+}
+
+// What the buyer has already done, read off the engagement we record anyway.
+// These are suggestions with their evidence attached, never ticks: a rep
+// confirms them. Inferring a step and silently marking it done would put
+// words in the buyer's mouth, which is the opposite of the point.
+// A suggestion is only worth showing while the step is untouched and the rep
+// has not already waved it away.
+function liveSignals(signals, rows) {
+  const out = {};
+  for (const [key, sig] of Object.entries(signals || {})) {
+    const row = rows[key];
+    if (row && row.status && row.status !== 'todo') continue;
+    if (row && row.signal_dismissed) continue;
+    out[key] = sig;
+  }
+  return out;
+}
+
+async function buyerStepSignals(dealId) {
+  const out = {};
+  try {
+    const boards = await dealBoards(dealId);
+    if (!boards.length) return out;
+    const ids = boards.map(b => String(b.id));
+
+    // 1. Resources shared — a board went out to someone.
+    const [rec] = await sql`
+      SELECT COUNT(*)::int AS n FROM recipients WHERE board_id::text = ANY(${ids})`.catch(() => [{ n: 0 }]);
+    if (rec && rec.n > 0) {
+      out.share_resources = {
+        suggest: 'done',
+        why: `${boards.length} demo${boards.length === 1 ? '' : 's'} sent to ${rec.n} recipient${rec.n === 1 ? '' : 's'}.`,
+      };
+    }
+
+    // 2. Stakeholders engaged — more than one named person actually watched.
+    const viewers = await sql`
+      SELECT DISTINCT COALESCE(NULLIF(bv.name,''), bv.email) AS who
+      FROM board_viewers bv
+      JOIN watch_events w ON w.viewer_id::text = bv.id::text
+      WHERE bv.board_id::text = ANY(${ids}) AND COALESCE(bv.name, bv.email) IS NOT NULL
+      LIMIT 8`.catch(() => []);
+    const names = viewers.map(v => v.who).filter(Boolean);
+    const [fwd] = await sql`
+      SELECT COUNT(*)::int AS n FROM board_forwards
+      WHERE board_id::text = ANY(${ids})`.catch(() => [{ n: 0 }]);
+    if (names.length >= 2) {
+      out.stakeholders = {
+        suggest: 'done',
+        why: `${names.length} people have watched: ${names.slice(0, 4).join(', ')}${names.length > 4 ? '…' : ''}.`
+             + (fwd && fwd.n ? ` The demo was forwarded ${fwd.n} time${fwd.n === 1 ? '' : 's'}.` : ''),
+      };
+    } else if (names.length === 1) {
+      out.stakeholders = {
+        suggest: 'doing',
+        why: `Only ${names[0]} has watched so far — this deal is single-threaded.`,
+      };
+    }
+
+    // 3. Business case — the ROI model has been filled in with real numbers.
+    const [roiRow] = await sql`SELECT * FROM deal_roi WHERE deal_id::text = ${String(dealId)}`.catch(() => []);
+    if (roiRow) {
+      // computeRoi sets `complete` once the inputs add up to a real case.
+      const roi = computeRoi(roiRow, null);
+      if (roi && roi.complete && roi.annualBenefit > 0) {
+        out.business_case = {
+          suggest: 'done',
+          why: `An ROI model is built: ${roi.annualBenefit.toLocaleString()} a year`
+               + (roi.paybackMonths ? `, payback ${roi.paybackMonths} months.` : '.'),
+        };
+      } else if (roi && roi.annualBenefit > 0) {
+        out.business_case = {
+          suggest: 'doing',
+          why: `An ROI model is started but not complete.`,
+        };
+      }
+    }
+  } catch (err) {
+    console.error('buyer signals failed:', err);
+  }
+  return out;
+}
+
+app.get('/api/deals/:id/steps', requireAuth, async (req, res) => {
+  try {
+    await ensureDealTables();
+    await ensureDealStepTables();
+    if (!(await ownsDeal(req.user.orgId, req.params.id))) return res.status(404).json(DENY);
+    const plan = await buyerPlan(req.params.id);
+    const signals = await buyerStepSignals(req.params.id);
+    res.json({ template: BUYER_STEPS, ...plan, signals: liveSignals(signals, plan.steps) });
+  } catch (err) {
+    console.error('buyer plan read failed:', err);
+    res.status(500).json({ error: 'Could not load the buyer plan' });
+  }
+});
+
+app.patch('/api/deals/:id/steps/:key', requireAuth, async (req, res) => {
+  const key = String(req.params.key);
+  const { status, note, dueDate, choice, dismissSignal } = req.body || {};
+  if (!BUYER_STEP_KEYS.has(key)) return res.status(400).json({ error: 'Unknown step' });
+  if (status !== undefined && !STEP_STATUSES.includes(status)) {
+    return res.status(400).json({ error: 'Unknown status' });
+  }
+  try {
+    await ensureDealTables();
+    await ensureDealStepTables();
+    if (!(await ownsDeal(req.user.orgId, req.params.id))) return res.status(404).json(DENY);
+
+    const [before] = await sql`
+      SELECT status FROM deal_steps
+      WHERE deal_id::text = ${String(req.params.id)} AND step_key = ${key}`.catch(() => []);
+
+    await sql`
+      INSERT INTO deal_steps (org_id, deal_id, step_key, status, note, due_date, choice,
+                              signal_dismissed, completed_at, updated_at)
+      VALUES (${String(req.user.orgId)}, ${String(req.params.id)}, ${key},
+              ${status || 'todo'}, ${note === undefined ? null : note},
+              ${dueDate || null}, ${choice === undefined ? null : choice},
+              ${dismissSignal === true},
+              ${status === 'done' ? new Date().toISOString() : null}, NOW())
+      ON CONFLICT (deal_id, step_key) DO UPDATE SET
+        signal_dismissed = COALESCE(${dismissSignal === undefined ? null : !!dismissSignal}, deal_steps.signal_dismissed),
+        status     = COALESCE(${status === undefined ? null : status}, deal_steps.status),
+        note       = COALESCE(${note === undefined ? null : note}, deal_steps.note),
+        due_date   = COALESCE(${dueDate === undefined ? null : (dueDate || null)}, deal_steps.due_date),
+        choice     = COALESCE(${choice === undefined ? null : choice}, deal_steps.choice),
+        completed_at = CASE WHEN ${status === undefined ? null : status} = 'done'
+                            THEN COALESCE(deal_steps.completed_at, NOW())
+                            WHEN ${status === undefined ? null : status} IS NULL THEN deal_steps.completed_at
+                            ELSE NULL END,
+        updated_at = NOW()`;
+
+    const plan = await buyerPlan(req.params.id);
+    // Leadership reads the activity feed, so a step moving is worth recording.
+    if (status && (!before || before.status !== status)) {
+      const verb = status === 'done' ? 'completed' : status === 'doing' ? 'started' : 'reopened';
+      await logActivity({
+        orgId: req.user.orgId, dealId: req.params.id, kind: 'buyer_step',
+        title: `Buyer step ${verb}: ${BUYER_STEP_LABEL[key]}`,
+        body: `${plan.done} of ${plan.total} steps complete.`,
+        payload: { key, status, pct: plan.pct },
+      }).catch(() => {});
+    }
+    const signals = await buyerStepSignals(req.params.id);
+    res.json({ template: BUYER_STEPS, ...plan, signals: liveSignals(signals, plan.steps) });
+  } catch (err) {
+    console.error('buyer step update failed:', err);
+    res.status(500).json({ error: 'Could not save that step' });
+  }
+});
+
 app.delete('/api/deals/:id', requireAuth, async (req, res) => {
   try {
     await ensureDealTables();
     const [deal] = await sql`SELECT id FROM deals WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
     if (!deal) return res.status(404).json({ error: 'Deal not found' });
     await sql`UPDATE boards SET deal_id = NULL WHERE deal_id = ${deal.id}`.catch(() => {});
+    await sql`DELETE FROM deal_steps WHERE deal_id::text = ${String(deal.id)}
+              AND org_id::text = ${String(req.user.orgId)}`.catch(() => {});
     await sql`DELETE FROM deals WHERE id = ${deal.id}`;
     res.json({ ok: true });
   } catch (err) {
@@ -4878,11 +5170,13 @@ app.get('/api/leadership', requireAuth, async (req, res) => {
     const openValue = open.reduce((t, d) => t + amt(d), 0);
 
     // ── Per-deal risk and ROI, gathered once and reused everywhere below
+    await ensureDealStepTables();
     const detail = [];
     for (const d of open) {
       const risk = await dealRisk(d);
       const roi = await loadRoi(d.id, d.amount);
-      detail.push({ deal: d, risk, roi });
+      const plan = await buyerPlan(d.id).catch(() => null);
+      detail.push({ deal: d, risk, roi, plan });
     }
 
     const atRisk = detail.filter(x => x.risk.health === 'at_risk' || x.risk.health === 'critical');
@@ -5015,6 +5309,26 @@ app.get('/api/leadership', requireAuth, async (req, res) => {
         atRisk: atRisk.length, atRiskValue: atRisk.reduce((t, x) => t + amt(x.deal), 0),
         singleThreaded: singleThreaded.length, noEconomicBuyer: noEcon.length,
         noCompellingEvent: noEvent.length, avgStakeholders, rolesPct,
+      },
+      // Where the buyer is, as opposed to where the rep says the deal is.
+      // A deal can sit in Evaluation for weeks with procurement untouched.
+      buyerPlan: {
+        avgPct: detail.length
+          ? Math.round(detail.reduce((t, x) => t + ((x.plan && x.plan.pct) || 0), 0) / detail.length) : 0,
+        notStarted: detail.filter(x => !x.plan || x.plan.done + x.plan.doing === 0).length,
+        noSignatureDate: detail.filter(x => !x.plan || !x.plan.signatureDate).length,
+        inProcurement: detail.filter(x => x.plan && /procurement|budget|sign/i.test(x.plan.current || '')).length,
+        deals: detail
+          .map(x => ({
+            id: x.deal.id, name: x.deal.name, account: x.deal.account,
+            stage: x.deal.stage, amount: x.deal.amount,
+            pct: (x.plan && x.plan.pct) || 0,
+            done: (x.plan && x.plan.done) || 0,
+            total: (x.plan && x.plan.total) || 0,
+            current: (x.plan && x.plan.current) || null,
+            signatureDate: (x.plan && x.plan.signatureDate) || null,
+          }))
+          .sort((a, b) => a.pct - b.pct),
       },
       outcomes, roi: roiSummary, reps, demos, attention,
     });
