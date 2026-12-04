@@ -73,7 +73,7 @@ app.get('/login', (req, res) => {
 });
 // Printed on boot and served at /api/version, so "is the new build actually
 // live?" is a question with an answer rather than a guess.
-const BUILD_STAMP = '2026-12-04.23:15';
+const BUILD_STAMP = '2026-12-05.00:20';
 const BOOT_AT = new Date().toISOString();
 app.get('/api/version', (req, res) => res.json({ build: BUILD_STAMP, startedAt: BOOT_AT }));
 
@@ -915,10 +915,10 @@ app.post('/api/boards/:id/resend', requireAuth, async (req, res) => {
 
 app.get('/api/rooms', requireAuth, async (req, res) => {
   try {
-    const rooms = await sql`
-      SELECT * FROM rooms WHERE org_id = ${req.user.orgId} ORDER BY created_at DESC
-    `.catch(() => []);
-    res.json(rooms);
+    // There is no rooms table and never has been; the Deal Rooms screen is not
+    // reachable from the sidebar. Returning the empty list directly avoids a
+    // failed query on every dashboard load.
+    res.json([]);
   } catch (err) {
     res.json([]);
   }
@@ -1177,10 +1177,13 @@ app.get('/api/share/:token', async (req, res) => {
     // The share page is often the first thing hit after a deploy, so run the
     // schema migration here too — otherwise board_videos is never converted.
     await ensureBoardTables().catch(() => {});
+    // LEFT JOIN, and type-agnostic: an inner join here meant a board whose
+    // organization row was missing returned "Demo not found" and the share
+    // link was simply dead. The org name is decoration; the demo is not.
     const [board] = await sql`
       SELECT b.*, o.name as org_name
       FROM boards b
-      JOIN organizations o ON o.id = b.org_id
+      LEFT JOIN organizations o ON o.id::text = b.org_id::text
       WHERE b.share_token = ${req.params.token}
     `;
     if (!board) return res.status(404).json({ error: 'Demo not found' });
@@ -6745,15 +6748,16 @@ app.get('/api/ext/me', requireAuthOrKey, async (req, res) => {
   try {
     await ensureProfileColumns().catch(() => {});
     const [u] = await sql`
-      SELECT u.id, u.email, u.full_name, u.avatar_url, u.title
-      FROM users u WHERE u.id::text = ${String(req.user.userId)} LIMIT 1`;
+      SELECT u.id, u.email, u.full_name, u.avatar_url, u.job_title
+      FROM users u WHERE u.id::text = ${String(req.user.userId)} LIMIT 1`
+      .catch(() => []);
     const [org] = await sql`
       SELECT name FROM organizations WHERE id::text = ${String(req.user.orgId)} LIMIT 1`;
     res.json({
       ok: true,
       name: (u && (u.full_name || u.email)) || req.user.email || 'there',
       email: (u && u.email) || req.user.email || '',
-      title: (u && u.title) || '',
+      title: (u && u.job_title) || '',
       avatarUrl: (u && u.avatar_url) || null,
       org: (org && org.name) || '',
       role: req.user.role || 'member'
