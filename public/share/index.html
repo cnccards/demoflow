@@ -1791,9 +1791,10 @@ function renderQA(board, recipient) {
         <textarea id="qa-text" placeholder="Ask anything about the demo, pricing, integrations…"></textarea>
         <input id="qa-name" type="text" placeholder="Your name (optional)" style="width:100%;padding:8px 12px;border-radius:8px;border:1px solid #1c1c2e;background:#0d0d1a;color:#f0f0ff;font-size:13px;margin-top:8px;"/>
         <input id="qa-email" type="email" placeholder="Your email (so we can reply)" style="width:100%;padding:8px 12px;border-radius:8px;border:1px solid #1c1c2e;background:#0d0d1a;color:#f0f0ff;font-size:13px;margin-top:8px;"/>
-        <button class="qa-submit" onclick="submitQuestion()" style="margin-top:10px;">Send Question →</button>
+        <button class="qa-submit" id="qa-send" onclick="submitQuestion()" style="margin-top:10px;">Send Question →</button>
       </div>
       <div id="qa-thanks" style="display:none;color:#10b981;font-size:13px;padding:12px 0;">✅ Question sent! We'll reply to your email shortly.</div>
+      <div id="qa-error" style="display:none;color:#f87171;font-size:13px;padding:8px 0;">That didn't send. Please try again, or email us directly.</div>
     </div>`;
 }
 
@@ -1843,8 +1844,17 @@ function attachVideoEvents(v, i, board, allVideos) {
   // A new session each time playback starts from stopped, so the server can
   // collapse progress pings into one row and still tell a rewatch apart.
   let sessionKey = null;
+  // Which 5% slices of this video actually got played. Marked as it plays, so
+  // skipping shows up as gaps instead of being smoothed into a progress bar.
+  let slices = new Array(20).fill(0);
   const newSession = () => (sessionKey =
     (v.id + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8)));
+  const markSlice = () => {
+    const dur = vid.duration || v.duration || 0;
+    if (!dur || !isFinite(dur)) return;
+    const i = Math.max(0, Math.min(19, Math.floor((vid.currentTime / dur) * 20)));
+    slices[i] = 1;
+  };
 
   // Watch time used to be reported ONLY on 'ended'. A viewer who watched 90%
   // and closed the tab recorded nothing at all, so the engagement bars stayed
@@ -1865,6 +1875,7 @@ function attachVideoEvents(v, i, board, allVideos) {
       seconds: secs,
       duration: Math.round(vid.duration || v.duration || 0),
       sessionKey: sessionKey,
+      segments: slices.join(''),
     });
 
     // keepalive lets the request survive the page being closed, which is
@@ -1883,12 +1894,13 @@ function attachVideoEvents(v, i, board, allVideos) {
 
   vid.addEventListener('play', () => {
     // Starting again after a stop is a new play, which is what a rewatch is.
-    if (!watchStart) newSession();
+    if (!watchStart) { newSession(); slices = new Array(20).fill(0); }
     watchStart = Date.now();
   });
 
   // Every few seconds while playing, so a partial watch is never invisible.
-  vid.addEventListener('timeupdate', () => { reportWatch(); });
+  // The slice is marked on every tick; only the upload is throttled.
+  vid.addEventListener('timeupdate', () => { markSlice(); reportWatch(); });
 
   vid.addEventListener('pause', () => {
     if (watchStart) { totalWatched += (Date.now()-watchStart)/1000; watchStart = null; }
@@ -2077,7 +2089,8 @@ async function toggleMAP(id, done, boardId, el) {
 
 // ── Q&A ──
 async function loadQA(boardId) {
-  const data = await fetch(`/api/boards/${boardId}/qa`).then(r=>r.json()).catch(()=>[]);
+  // By share token, not board id: the board route is the rep's and needs a login.
+  const data = await fetch(`/api/share/${token}/qa`).then(r=>r.json()).catch(()=>[]);
   const container = document.getElementById('qa-list');
   if (!container || !data.length) return;
   container.innerHTML = data.map(q=>`
@@ -2093,10 +2106,26 @@ async function submitQuestion() {
   const askerName = document.getElementById('qa-name')?.value.trim();
   const askerEmail = document.getElementById('qa-email')?.value.trim();
   if (!question) return;
-  await fetch(`/api/share/${token}/qa`,{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({question,askerName,askerEmail})}).catch(()=>{});
+  const btn = document.getElementById('qa-send');
+  if (btn) { btn.disabled = true; btn.textContent = 'Sending…'; }
+  // This used to show the thank-you whatever happened, so a question that
+  // never saved still looked sent. Silence here is how notes went missing.
+  const ok = await fetch(`/api/share/${token}/qa`,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(viewerBody({question,askerName,askerEmail}))})
+    .then(r=>r.ok).catch(()=>false);
+  if (btn) { btn.disabled = false; btn.textContent = 'Send Question →'; }
+  if (!ok) {
+    const err = document.getElementById('qa-error');
+    if (err) { err.style.display = 'block'; }
+    showToast('That did not send. Please try again.');
+    return;
+  }
+  const errEl = document.getElementById('qa-error');
+  if (errEl) errEl.style.display = 'none';
   document.getElementById('qa-form').style.display = 'none';
   document.getElementById('qa-thanks').style.display = 'block';
+  // Show it in the list straight away, so the asker can see it landed.
+  if (boardData && boardData.board) loadQA(boardData.board.id);
 }
 
 // ── Pricing modal ──
