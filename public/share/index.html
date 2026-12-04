@@ -152,13 +152,14 @@ body{background:#0a0a12;color:#f0f0ff;font-family:-apple-system,BlinkMacSystemFo
 .plan-owner.both{background:#1f1f30;color:#9ca3af;border:1px solid #2a2a3e;}
 .plan-kids{margin:8px 0 0 30px;}
 .plan-kid{display:flex;align-items:flex-start;gap:9px;padding:6px 0;font-size:12.5px;color:#c9cbd6;}
+.plan-tick-sm{width:16px;height:16px;font-size:9px;}
 .plan-kid.is-done .plan-kid-t{color:#6b7280;text-decoration:line-through;}
 .plan-kid-t{flex:1;min-width:0;line-height:1.45;}
-.plan-field{display:flex;align-items:center;gap:9px;padding:6px 0;}
-.plan-field input{flex:1;background:#0c0c14;border:1px solid #242436;border-radius:7px;padding:7px 10px;
+.plan-field{display:flex;align-items:center;gap:9px;padding:6px 0;min-width:0;}
+.plan-field input{flex:1;min-width:0;background:#0c0c14;border:1px solid #242436;border-radius:7px;padding:7px 10px;
   color:#e8edf8;font-size:12px;font-family:inherit;outline:none;}
 .plan-field input:focus{border-color:var(--accent,#7C3AED);}
-.plan-field-l{font-size:11.5px;color:#9ca3af;flex-shrink:0;}
+.plan-field-l{font-size:11.5px;color:#9ca3af;flex-shrink:0;min-width:0;}
 .plan-add{display:flex;gap:8px;margin-top:14px;padding-top:14px;border-top:1px solid #1a1a28;}
 .plan-add input{flex:1;background:#0c0c14;border:1px solid #242436;border-radius:9px;padding:9px 12px;
   color:#e8edf8;font-size:12.5px;font-family:inherit;outline:none;}
@@ -428,6 +429,55 @@ body{background:#0a0a12;color:#f0f0ff;font-family:-apple-system,BlinkMacSystemFo
 .btn-primary{background:#7C3AED;color:#fff;border:none;padding:12px 20px;border-radius:8px;font-weight:700;font-size:13px;cursor:pointer;width:100%;margin-bottom:8px;}
 .btn-secondary{background:none;border:1px solid #1c1c2e;color:#9ca3af;padding:10px 20px;border-radius:8px;font-size:13px;cursor:pointer;width:100%;}
 .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#1c1c2e;border:1px solid #2d2d4e;color:#f0f0ff;padding:10px 20px;border-radius:10px;font-size:13px;font-weight:600;z-index:9999;transition:opacity .3s;white-space:nowrap;}
+
+/* ── Phones. Buyers forward these links and execs open them on a phone. ── */
+@media (max-width: 560px) {
+  /* The journey rail scrolls inside itself; it must not scroll the page. */
+  .journey{margin-left:-16px;margin-right:-16px;}
+  .journey-head{padding:0 16px;}
+  .journey-rail{padding:0 16px 4px;scroll-snap-type:x mandatory;}
+  .jcard{scroll-snap-align:start;min-width:72vw;max-width:78vw;}
+
+  /* Any field inside a scrollable row has to stay inside the viewport. */
+  .plan-field{flex-direction:column;align-items:stretch;gap:5px;}
+  .plan-field-l{flex-shrink:1;}
+  .plan-field input, .roi-f-i, .gap-input, .pack-input,
+  .share-input, .share-note{max-width:100%;box-sizing:border-box;}
+  .roi-grid{grid-template-columns:1fr 1fr;}
+  .roi-heads{gap:16px;}
+  .roi-h-v{font-size:21px;}
+
+  /* Fingers are not mice: 44px is the smallest reliable tap target. */
+  /* Keep the box small but give the finger a 44px target around it. */
+  .plan-tick, .plan-tick-sm{position:relative;}
+  .plan-tick::after, .plan-tick-sm::after{content:'';position:absolute;
+    top:50%;left:50%;transform:translate(-50%,-50%);width:44px;height:44px;}
+  .plan-tick{width:24px;height:24px;}
+  .plan-tick-sm{width:20px;height:20px;font-size:10px;}
+  .plan-step, .plan-kid{padding-top:7px;padding-bottom:7px;}
+  .gap-chip, .case-copy, .roi-toggle, .host-btn{min-height:40px;padding-top:10px;padding-bottom:10px;}
+  .pack-doc{padding-top:14px;padding-bottom:14px;}
+
+  .hostcard{flex-direction:column;}
+  .case-top{flex-direction:column;align-items:stretch;gap:10px;}
+  .case-copy{align-self:flex-start;}
+}
+/* Nothing should ever make the page itself scroll sideways. */
+html, body { overflow-x: hidden; }
+
+
+/* Colour alone never carries the meaning. */
+.tl-l{display:none;}
+.tl-key{display:flex;gap:14px;flex-wrap:wrap;font-size:10.5px;color:#6B7280;margin-bottom:11px;}
+.tl-key span{display:inline-flex;align-items:center;gap:5px;}
+.tl-ic{font-size:12px;line-height:1;}
+@media (max-width: 560px){
+  .triage-row .tl{flex-wrap:wrap;}
+  .tl-key{display:none;}
+  .tl-l{display:inline;font-size:10px;margin-left:5px;}
+  .triage-row .tl button{display:inline-flex;align-items:center;min-height:38px;padding:0 9px;}
+}
+
 </style>
 </head>
 <body>
@@ -683,6 +733,11 @@ function renderTriageRows(videos) {
              (watched ? ` ${watched} of ${videos.length} watched.` : '');
   }
   return `
+    <div class="tl-key">
+      <span><span class="tl-ic">✅</span>Very important</span>
+      <span><span class="tl-ic">⭐</span>Somewhat important</span>
+      <span><span class="tl-ic">🛑</span>Don\u2019t need to see today</span>
+    </div>
     ${videos.map(v => {
       const r = ratings[v.id];
       return `
@@ -691,9 +746,9 @@ function renderTriageRows(videos) {
         <div class="triage-name">${escHtml(v.title || 'Untitled video')}</div>
         ${v.duration > 0 ? `<div class="triage-dur">${fmtDur(v.duration)}</div>` : ''}
         <div class="tl">
-          <button class="g ${r === 'green' ? 'on' : ''}"  title="Show me this first"  onclick="setRating('${v.id}','green')">\u{1F7E2}</button>
-          <button class="y ${r === 'yellow' ? 'on' : ''}" title="Maybe \u2014 if there's time" onclick="setRating('${v.id}','yellow')">\u{1F7E1}</button>
-          <button class="r ${r === 'red' ? 'on' : ''}"    title="Not relevant to me"   onclick="setRating('${v.id}','red')">\u{1F534}</button>
+          <button class="g ${r === 'green' ? 'on' : ''}"  title="Very important" aria-label="Very important" onclick="setRating('${v.id}','green')">✅<span class="tl-l">Very important</span></button>
+          <button class="y ${r === 'yellow' ? 'on' : ''}" title="Somewhat important" aria-label="Somewhat important" onclick="setRating('${v.id}','yellow')">⭐<span class="tl-l">Somewhat</span></button>
+          <button class="r ${r === 'red' ? 'on' : ''}"    title="Don\u2019t need to see today" aria-label="Don\u2019t need to see today" onclick="setRating('${v.id}','red')">🛑<span class="tl-l">Not today</span></button>
         </div>
       </div>`;
     }).join('')}
@@ -828,12 +883,34 @@ function renderTour(tour) {
     </div>`;
 }
 
+let tourStepAt = 0;
+
 function tourGo(i) {
   const steps = (boardData && boardData.tour && boardData.tour.steps) || [];
   if (i < 0 || i >= steps.length) return;
+  // Log the step they are leaving, then move. Without this the rep sees
+  // nothing at all for a tour the prospect walked all the way through.
+  logTourStep(tourStep, steps);
   tourStep = i;
+  tourStepAt = Date.now();
   const el = document.getElementById('tour-card');
   if (el) el.outerHTML = renderTour(boardData.tour);
+  // The last step only counts as finished once they reach it.
+  if (i >= steps.length - 1) logTourStep(i, steps, true);
+}
+
+function logTourStep(i, steps, completed) {
+  const st = steps && steps[i];
+  if (!st) return;
+  const dwell = tourStepAt ? Date.now() - tourStepAt : 0;
+  tourStepAt = Date.now();
+  try {
+    fetch(`/api/share/${token}/tour-step`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
+      body: JSON.stringify({ stepId: st.id, stepIndex: i, totalSteps: steps.length,
+        viewerKey: viewerKey || '', dwellMs: dwell, completed: !!completed }),
+    }).catch(() => {});
+  } catch (e) { /* analytics must never break the tour */ }
 }
 
 // ── STEP 1: who's watching ───────────────────────────────────────────────────
@@ -983,7 +1060,7 @@ function renderGateTriage() {
       ${renderStepDots('triage')}
       <div class="gate rise">
         <div class="gate-eyebrow">Step 2 of 3</div>
-        <div class="gate-h">\u{1F6A6} What matters to you?</div>
+        <div class="gate-h">What matters to you?</div>
         <div class="gate-sub">Mark each one and the demo reorders itself \u2014 what you care about first, the rest out of your way. Takes about 10 seconds.</div>
         <div id="triage-slot">${renderTriageRows(videos)}</div>
         <button class="gate-btn" style="margin-top:18px" onclick="skipToStep('demo')">
@@ -1149,6 +1226,10 @@ function renderBoard({ board, videos, recipient }) {
 
   sortByPriority(videos).forEach((v, i) => attachVideoEvents(v, i, board, videos));
   loadPlan();
+  if (boardData && boardData.tour && (boardData.tour.steps || []).length) {
+    tourStepAt = Date.now();
+    logTourStep(0, boardData.tour.steps);
+  }
   loadCoverage();
   loadCase();
   loadRoi();
@@ -1170,8 +1251,8 @@ function renderVideoCard(v, i) {
       </div>
       <div class="video-info">
         <div class="video-title">${escHtml(v.title)}${v.important ? '<span class="important-badge">⭐ Key</span>' : ''}${
-        ratings[v.id] === 'green' ? '<span class="priority-tag g">YOUR PRIORITY</span>'
-        : ratings[v.id] === 'yellow' ? '<span class="priority-tag y">IF TIME</span>' : ''}</div>
+        ratings[v.id] === 'green' ? '<span class="priority-tag g">VERY IMPORTANT</span>'
+        : ratings[v.id] === 'yellow' ? '<span class="priority-tag y">SOMEWHAT</span>' : ''}</div>
         ${v.description ? `<div class="video-meta" style="margin-top:4px">${escHtml(v.description)}</div>` : ''}
         ${chapters.length > 0 ? `<div class="chapters">${chapters.map(ch=>`<div class="chapter-pill" onclick="seekVideo('${v.id}',${ch.time})">${escHtml(ch.label)}</div>`).join('')}</div>` : ''}
       </div>
@@ -1629,7 +1710,7 @@ function renderPlanKid(k) {
   }
   return `
     <div class="plan-kid ${k.status === 'done' ? 'is-done' : ''}" id="pkid-${k.id}">
-      <div class="plan-tick ${k.status === 'done' ? 'done' : ''}" style="width:16px;height:16px;font-size:9px"
+      <div class="plan-tick plan-tick-sm ${k.status === 'done' ? 'done' : ''}"
            onclick="togglePlan('${k.id}','${k.status}')">${k.status === 'done' ? '\u2713' : ''}</div>
       <div class="plan-kid-t">${escHtml(k.title)}</div>
     </div>`;
@@ -1757,21 +1838,82 @@ function attachVideoEvents(v, i, board, allVideos) {
 
   let watchStart = null;
   let totalWatched = 0;
-  vid.addEventListener('play', () => { watchStart = Date.now(); });
+  let lastSent = 0;          // seconds of watch time at the last report
+  let sending = false;
+  // A new session each time playback starts from stopped, so the server can
+  // collapse progress pings into one row and still tell a rewatch apart.
+  let sessionKey = null;
+  const newSession = () => (sessionKey =
+    (v.id + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8)));
+
+  // Watch time used to be reported ONLY on 'ended'. A viewer who watched 90%
+  // and closed the tab recorded nothing at all, so the engagement bars stayed
+  // empty for every real session. Progress is now reported as it happens.
+  function reportWatch(opts) {
+    const o = opts || {};
+    const live = watchStart ? (Date.now() - watchStart) / 1000 : 0;
+    const secs = Math.round(totalWatched + live);
+    // Don't spam the server with no news, unless the page is going away.
+    if (!o.force && secs - lastSent < 8) return;
+    if (sending && !o.force) return;
+    lastSent = secs;
+    sending = true;
+
+    if (!sessionKey) newSession();
+    const payload = viewerBody({
+      videoId: v.id,
+      seconds: secs,
+      duration: Math.round(vid.duration || v.duration || 0),
+      sessionKey: sessionKey,
+    });
+
+    // keepalive lets the request survive the page being closed, which is
+    // exactly when the most interesting watch data would otherwise be lost.
+    const req = fetch(`/api/share/${token}/watch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      keepalive: true,
+    });
+    req.then(r => r.json())
+       .then(d => { if (d && typeof d.score === 'number') updateMeter(d.score); })
+       .catch(() => {})
+       .finally(() => { sending = false; });
+  }
+
+  vid.addEventListener('play', () => {
+    // Starting again after a stop is a new play, which is what a rewatch is.
+    if (!watchStart) newSession();
+    watchStart = Date.now();
+  });
+
+  // Every few seconds while playing, so a partial watch is never invisible.
+  vid.addEventListener('timeupdate', () => { reportWatch(); });
+
   vid.addEventListener('pause', () => {
     if (watchStart) { totalWatched += (Date.now()-watchStart)/1000; watchStart = null; }
-    // After 15 seconds of watching, show share panel
+    reportWatch({ force: true });
+    // After a minute of watching, show the share panel
     if (totalWatched > 60) revealSharePanel(allVideos);
+  });
+
+  vid.addEventListener('seeked', () => { reportWatch({ force: true }); });
+
+  // Closing the tab or switching away is the most common way a session ends.
+  const flush = () => {
+    if (watchStart) { totalWatched += (Date.now()-watchStart)/1000; watchStart = null; }
+    if (totalWatched > 0) reportWatch({ force: true });
+  };
+  window.addEventListener('pagehide', flush);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flush();
   });
 
   vid.addEventListener('ended', () => {
     if (watchStart) { totalWatched += (Date.now()-watchStart)/1000; watchStart = null; }
 
-    // Report watch time
-    fetch(`/api/share/${token}/watch`, {
-      method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify(viewerBody({ videoId: v.id, seconds: Math.round(totalWatched), duration: Math.round(vid.duration || v.duration || 0) }))
-    }).then(r=>r.json()).then(d=>{ if (d && typeof d.score === 'number') updateMeter(d.score); }).catch(()=>{});
+    reportWatch({ force: true });
+    sessionKey = null;   // next play is a rewatch
 
     // Mark this video watched in the triage panel
     watchedVideos.add(v.id);
