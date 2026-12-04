@@ -73,7 +73,7 @@ app.get('/login', (req, res) => {
 });
 // Printed on boot and served at /api/version, so "is the new build actually
 // live?" is a question with an answer rather than a guess.
-const BUILD_STAMP = '2026-12-04.19:20';
+const BUILD_STAMP = '2026-12-04.20:40';
 const BOOT_AT = new Date().toISOString();
 app.get('/api/version', (req, res) => res.json({ build: BUILD_STAMP, startedAt: BOOT_AT }));
 
@@ -478,6 +478,17 @@ app.post('/api/boards', requireAuth, async (req, res) => {
 
   try {
     await ensureBoardTables();
+    // A tour id arrives from the client, so confirm it is this org's tour
+    // before storing it. Otherwise a board could point at another company's
+    // tour, and the share page renders whatever tour_id it finds.
+    let safeTourId = null;
+    if (tourId) {
+      const [t] = await sql`
+        SELECT id FROM tours
+        WHERE id::text = ${String(tourId)} AND org_id::text = ${String(req.user.orgId)}`.catch(() => []);
+      if (!t) return res.status(400).json({ error: 'That tour was not found in your library' });
+      safeTourId = String(tourId);
+    }
     const boardId = uuidv4();
     const resourcesJson = JSON.stringify(resources || []);
     const { prospectLogoUrl } = req.body;
@@ -486,7 +497,7 @@ app.post('/api/boards', requireAuth, async (req, res) => {
     const shareToken = crypto.randomBytes(12).toString('hex');
     const [board] = await sql`
       INSERT INTO boards (id, org_id, created_by, title, demo_package, prospect_org, prospect_color, prospect_logo_url, resources, intro_video_url, expires_at, share_token, personalized_intro, tour_id)
-      VALUES (${boardId}, ${req.user.orgId}, ${req.user.userId}, ${title}, ${demoPackage || ''}, ${prospectOrg}, ${prospectColor || '#6C63FF'}, ${prospectLogoUrl || null}, ${resourcesJson}::jsonb, ${introVideoUrl || null}, ${expiresAt || null}, ${shareToken}, ${personalizedIntro || null}, ${tourId || null})
+      VALUES (${boardId}, ${req.user.orgId}, ${req.user.userId}, ${title}, ${demoPackage || ''}, ${prospectOrg}, ${prospectColor || '#6C63FF'}, ${prospectLogoUrl || null}, ${resourcesJson}::jsonb, ${introVideoUrl || null}, ${expiresAt || null}, ${shareToken}, ${personalizedIntro || null}, ${safeTourId})
       RETURNING *
     `;
     if (!board.share_token) board.share_token = shareToken;
@@ -807,6 +818,18 @@ app.patch('/api/boards/:id', requireAuth, async (req, res) => {
     const resourcesJson = JSON.stringify(
       resources === undefined ? (existing.resources || []) : (resources || [])
     );
+    // Same ownership check as create: a tour id from the client is not trusted.
+    let nextTourId = existing.tour_id;
+    if (tourId !== undefined) {
+      if (!tourId) nextTourId = null;
+      else {
+        const [t] = await sql`
+          SELECT id FROM tours
+          WHERE id::text = ${String(tourId)} AND org_id::text = ${String(req.user.orgId)}`.catch(() => []);
+        if (!t) return res.status(400).json({ error: 'That tour was not found in your library' });
+        nextTourId = String(tourId);
+      }
+    }
     const [board] = await sql`
       UPDATE boards SET
         title              = ${pick(title, existing.title)},
@@ -816,7 +839,7 @@ app.patch('/api/boards/:id', requireAuth, async (req, res) => {
         intro_video_url    = ${pick(introVideoUrl, existing.intro_video_url)},
         prospect_logo_url  = ${pick(prospectLogoUrl, existing.prospect_logo_url)},
         booking_url        = ${pick(bookingUrl, existing.booking_url)},
-        tour_id            = ${tourId === undefined ? existing.tour_id : (tourId || null)},
+        tour_id            = ${nextTourId},
         expires_at         = ${expiresAt === undefined ? existing.expires_at : (expiresAt || null)},
         resources          = ${resourcesJson}::jsonb
       WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}
@@ -954,6 +977,21 @@ async function ensureVideosTable() {
   await sql`ALTER TABLE videos ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW()`.catch(() => {});
   await sql`ALTER TABLE videos ADD COLUMN IF NOT EXISTS tag TEXT DEFAULT 'other'`.catch(() => {});
   await sql`ALTER TABLE videos ADD COLUMN IF NOT EXISTS important BOOLEAN DEFAULT false`.catch(() => {});
+  // Folders for the video library. org_id is TEXT-compared everywhere below so
+  // this works whether organizations.id is a uuid or a slug.
+  await sql`CREATE TABLE IF NOT EXISTS video_folders (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    org_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    sort_order INT DEFAULT 0,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+  )`.catch(() => {});
+  await sql`CREATE INDEX IF NOT EXISTS video_folders_org_idx ON video_folders (org_id)`.catch(() => {});
+  // Two folders of the same name in one org is a filing mistake, not a feature.
+  await sql`CREATE UNIQUE INDEX IF NOT EXISTS video_folders_org_name_uniq
+            ON video_folders (org_id, lower(name))`.catch(() => {});
+  await sql`ALTER TABLE videos ADD COLUMN IF NOT EXISTS folder_id UUID`.catch(() => {});
+  await sql`CREATE INDEX IF NOT EXISTS videos_folder_idx ON videos (folder_id)`.catch(() => {});
   await sql`ALTER TABLE videos ADD COLUMN IF NOT EXISTS chapters TEXT DEFAULT '[]'`.catch(() => {});
   await sql`ALTER TABLE videos ADD COLUMN IF NOT EXISTS avg_watch_seconds INT DEFAULT 0`.catch(() => {});
   });
@@ -1000,17 +1038,123 @@ app.patch('/api/videos/:id/chapters', requireAuth, async (req, res) => {
 });
 
 app.patch('/api/videos/:id/tag', requireAuth, async (req, res) => {
-  const { tag } = req.body;
+  const { tag, important } = req.body;
   try {
-    await sql`ALTER TABLE videos ADD COLUMN IF NOT EXISTS tag TEXT DEFAULT 'other'`.catch(() => {});
+    await ensureVideosTable();
+    // `important` arrived in the body all along and was dropped on the floor,
+    // so the Key star flipped in the UI and reverted on the next load. It
+    // decides whether the viewer is offered Request Pricing, so it matters.
     const [video] = await sql`
-      UPDATE videos SET tag = ${tag}
-      WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}
+      UPDATE videos SET
+        tag = COALESCE(${tag === undefined ? null : String(tag)}, tag),
+        important = COALESCE(${important === undefined ? null : !!important}, important)
+      WHERE id::text = ${String(req.params.id)} AND org_id::text = ${String(req.user.orgId)}
       RETURNING *
     `;
-    res.json(video || { ok: true });
+    if (!video) return res.status(404).json({ error: 'Video not found' });
+    res.json(video);
   } catch (err) {
-    res.status(500).json({ error: 'Failed to update tag' });
+    console.error('video tag update failed:', err);
+    res.status(500).json({ error: 'Failed to update video' });
+  }
+});
+
+// ── Video folders ───────────────────────────────────────────────────────────
+app.get('/api/folders', requireAuth, async (req, res) => {
+  try {
+    await ensureVideosTable();
+    const rows = await sql`
+      SELECT f.id, f.name, f.sort_order, f.created_at,
+             COUNT(v.id)::int AS video_count
+      FROM video_folders f
+      LEFT JOIN videos v ON v.folder_id::text = f.id::text
+      WHERE f.org_id::text = ${String(req.user.orgId)}
+      GROUP BY f.id, f.name, f.sort_order, f.created_at
+      ORDER BY f.sort_order ASC, lower(f.name) ASC`;
+    res.json(rows);
+  } catch (err) {
+    console.error('folders read failed:', err);
+    res.json([]);
+  }
+});
+
+app.post('/api/folders', requireAuth, async (req, res) => {
+  const name = String(req.body?.name || '').trim().slice(0, 60);
+  if (!name) return res.status(400).json({ error: 'A folder needs a name' });
+  try {
+    await ensureVideosTable();
+    const [folder] = await sql`
+      INSERT INTO video_folders (org_id, name)
+      VALUES (${String(req.user.orgId)}, ${name})
+      RETURNING id, name, sort_order, created_at, 0 AS video_count`;
+    res.json(folder);
+  } catch (err) {
+    if (String(err.message || '').includes('video_folders_org_name_uniq')) {
+      return res.status(409).json({ error: 'You already have a folder with that name' });
+    }
+    console.error('folder create failed:', err);
+    res.status(500).json({ error: 'Could not create that folder' });
+  }
+});
+
+app.patch('/api/folders/:id', requireAuth, async (req, res) => {
+  const name = String(req.body?.name || '').trim().slice(0, 60);
+  if (!name) return res.status(400).json({ error: 'A folder needs a name' });
+  try {
+    const [folder] = await sql`
+      UPDATE video_folders SET name = ${name}
+      WHERE id::text = ${String(req.params.id)} AND org_id::text = ${String(req.user.orgId)}
+      RETURNING id, name, sort_order, created_at`;
+    if (!folder) return res.status(404).json({ error: 'Folder not found' });
+    res.json(folder);
+  } catch (err) {
+    if (String(err.message || '').includes('video_folders_org_name_uniq')) {
+      return res.status(409).json({ error: 'You already have a folder with that name' });
+    }
+    res.status(500).json({ error: 'Could not rename that folder' });
+  }
+});
+
+// Deleting a folder files its videos back to Unfiled. Nobody expects deleting
+// a folder to delete the videos inside it.
+app.delete('/api/folders/:id', requireAuth, async (req, res) => {
+  try {
+    const [folder] = await sql`
+      SELECT id FROM video_folders
+      WHERE id::text = ${String(req.params.id)} AND org_id::text = ${String(req.user.orgId)}`;
+    if (!folder) return res.status(404).json({ error: 'Folder not found' });
+    await sql`UPDATE videos SET folder_id = NULL
+              WHERE folder_id::text = ${String(req.params.id)}
+                AND org_id::text = ${String(req.user.orgId)}`.catch(() => {});
+    await sql`DELETE FROM video_folders
+              WHERE id::text = ${String(req.params.id)} AND org_id::text = ${String(req.user.orgId)}`;
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('folder delete failed:', err);
+    res.status(500).json({ error: 'Could not delete that folder' });
+  }
+});
+
+// Move a video into a folder, or out of all of them with folderId = null.
+app.patch('/api/videos/:id/folder', requireAuth, async (req, res) => {
+  const folderId = req.body?.folderId ? String(req.body.folderId) : null;
+  try {
+    await ensureVideosTable();
+    if (folderId) {
+      const [folder] = await sql`
+        SELECT id FROM video_folders
+        WHERE id::text = ${folderId} AND org_id::text = ${String(req.user.orgId)}`;
+      if (!folder) return res.status(404).json({ error: 'Folder not found' });
+    }
+    const [video] = await sql`
+      UPDATE videos SET folder_id = ${folderId}
+      WHERE id::text = ${String(req.params.id)} AND org_id::text = ${String(req.user.orgId)}
+      RETURNING *`;
+    if (!video) return res.status(404).json({ error: 'Video not found' });
+    res.json(video);
+  } catch (err) {
+    console.error('video move failed:', err);
+    res.status(500).json({ error: 'Could not move that video' });
   }
 });
 
@@ -1061,7 +1205,9 @@ app.get('/api/share/:token', async (req, res) => {
     // Include the attached tour so the prospect can step through it inline.
     let tour = null;
     if (board.tour_id) {
-      const [t] = await sql`SELECT id, title FROM tours WHERE id = ${board.tour_id}`.catch(() => [null]);
+      const [t] = await sql`
+        SELECT id, title FROM tours
+        WHERE id::text = ${String(board.tour_id)} AND org_id::text = ${String(board.org_id)}`.catch(() => [null]);
       if (t) {
         const steps = await sql`
           SELECT id, image_url, title, description, hotspots FROM tour_steps
