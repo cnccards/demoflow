@@ -1027,6 +1027,44 @@ function LoadError({msg,onRetry}){
     </div>);
 }
 
+// ── ENGAGEMENT METER ──
+// Cold is red and it warms toward green as they watch. The fill is a gradient
+// so the colour of the leading edge reads as "where this deal has got to".
+const HEAT_STOPS=[[0,'#ef4444'],[20,'#f97316'],[45,'#f59e0b'],[70,'#a3e635'],[100,'#22c55e']];
+function heatColor(p){
+  const v=Math.max(0,Math.min(100,Number(p)||0));
+  let last=HEAT_STOPS[0];
+  for(const s of HEAT_STOPS){ if(v>=s[0]) last=s; else break; }
+  return last[1];
+}
+function heatLabel(p){
+  const v=Number(p)||0;
+  return v>=70?'Highly engaged':v>=45?'Engaged':v>=20?'Warming up':v>0?'Just started':'Not opened';
+}
+
+function EngagementMeter({pct,viewers,width=112,showLabel=true}){
+  const v=Math.max(0,Math.min(100,Number(pct)||0));
+  const c=heatColor(v);
+  const cold=v===0;
+  return(
+    <div title={`${v}% watched · ${heatLabel(v)}${viewers?` · ${viewers} viewer${viewers===1?'':'s'}`:''}`}
+      style={{display:'flex',alignItems:'center',gap:8,minWidth:0}}>
+      <div style={{width,height:7,borderRadius:20,background:'#1A1A2E',overflow:'hidden',flexShrink:0,
+        boxShadow:cold?'inset 0 0 0 1px #ef444433':'none'}}>
+        <div style={{height:'100%',width:`${cold?100:v}%`,borderRadius:20,
+          transition:'width .55s cubic-bezier(.4,0,.2,1), background .4s',
+          background:cold?'repeating-linear-gradient(90deg,#ef444430 0 5px,transparent 5px 10px)'
+            :'linear-gradient(90deg,#ef4444 0%,#f97316 22%,#f59e0b 48%,#a3e635 72%,#22c55e 100%)',
+          backgroundSize:cold?'auto':`${v>0?(100/v)*100:100}% 100%`}}/>
+      </div>
+      {showLabel?(
+        <span style={{fontSize:10,fontWeight:700,color:c,minWidth:30,flexShrink:0}}>
+          {cold?'—':v+'%'}
+        </span>):null}
+    </div>
+  );
+}
+
 // ── SELF-GUIDED DEMO: settings, branching and the drop-off ──
 function TourStudio({tourId,onClose,toast}){
   const say=toast||(m=>alert(m));
@@ -4794,11 +4832,11 @@ function Dashboard(){
                 </div>
               ):(
                 <div style={{background:'#0D0D16',border:`1px solid #1A1A2E`,borderRadius:13,overflow:'hidden'}}>
-                  <div style={{display:'grid',gridTemplateColumns:'140px 140px 1fr 100px 80px 90px',padding:'10px 17px',borderBottom:'1px solid #1A1A2E',gap:8}}>
-                    {['Organization','Sent To','Demo Title','Sent','Views',''].map((h,i)=><div key={i} style={{color:C.muted,fontSize:9,fontWeight:700,textTransform:'uppercase',letterSpacing:'.07em'}}>{h}</div>)}
+                  <div style={{display:'grid',gridTemplateColumns:'140px 140px minmax(120px,1fr) 160px 92px 66px 200px',padding:'10px 17px',borderBottom:'1px solid #1A1A2E',gap:8}}>
+                    {['Organization','Sent To','Demo Title','Engagement','Sent','Views',''].map((h,i)=><div key={i} style={{color:C.muted,fontSize:9,fontWeight:700,textTransform:'uppercase',letterSpacing:'.07em'}}>{h}</div>)}
                   </div>
                   {filtered.map((b,bi)=>(
-                    <div key={b.id} style={{display:'grid',gridTemplateColumns:'140px 140px 1fr 100px 80px 90px',padding:'13px 17px',gap:8,alignItems:'center',borderBottom:bi<filtered.length-1?'1px solid #161622':'none',background:bi%2===0?'#0D0D16':'#09090F',cursor:'default'}}
+                    <div key={b.id} style={{display:'grid',gridTemplateColumns:'140px 140px minmax(120px,1fr) 160px 92px 66px 200px',padding:'13px 17px',gap:8,alignItems:'center',borderBottom:bi<filtered.length-1?'1px solid #161622':'none',background:bi%2===0?'#0D0D16':'#09090F',cursor:'default'}}
                       onMouseEnter={e=>e.currentTarget.style.background='#14141F'} onMouseLeave={e=>e.currentTarget.style.background=bi%2===0?'#0D0D16':'#09090F'}>
                       <div style={{fontSize:12,fontWeight:600,display:'flex',gap:5,alignItems:'center'}}>
                         <span style={{width:7,height:7,borderRadius:'50%',background:b.prospect_color||C.accent,flexShrink:0,display:'inline-block'}}/>
@@ -4808,18 +4846,23 @@ function Dashboard(){
                         {b.recipient_name?(<><Avatar name={b.recipient_name} size={20} color={b.prospect_color||C.accent}/><span style={{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',fontWeight:500}}>{b.recipient_name}</span></>):<span style={{color:C.muted}}>—</span>}
                       </div>
                       <div style={{fontSize:11,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',color:C.muted}}>{b.title}</div>
+                      <div>
+                        <EngagementMeter pct={b.engagement} viewers={b.stakeholders}/>
+                        <div style={{fontSize:8.5,color:C.muted,marginTop:3,letterSpacing:'.02em'}}>
+                          {heatLabel(b.engagement)}{b.stakeholders>1?` · ${b.stakeholders} people`:''}
+                        </div>
+                      </div>
                       <div style={{fontSize:11,color:C.muted}}>{new Date(b.created_at).toLocaleDateString()}</div>
-                      <div style={{textAlign:'center',fontSize:12,fontWeight:500,color:b.views>0?C.text:C.muted}}>{b.views||'—'}{b.avg_watch_seconds>0?<span style={{fontSize:8,color:C.muted,marginLeft:3}}>~{Math.round(b.avg_watch_seconds/60)}m</span>:null}</div>
-                        <div style={{fontSize:14,marginTop:2}} title="Deal heat">{boardHeat[b.id]||'❄️'}</div>
+                      <div style={{display:'flex',alignItems:'center',justifyContent:'center',gap:6}}>
+                        <span style={{fontSize:12,fontWeight:500,color:b.views>0?C.text:C.muted}}>
+                          {b.views||'—'}
+                          {b.avg_watch_seconds>0?<span style={{fontSize:8,color:C.muted,marginLeft:3}}>~{Math.round(b.avg_watch_seconds/60)}m</span>:null}
+                        </span>
+                        <span style={{fontSize:13}} title="Deal heat">{boardHeat[b.id]||'❄️'}</span>
+                      </div>
                       <div style={{display:'flex',gap:5}}>
                         <button onClick={()=>setQaModal(b.id)} title="Q&A" style={{width:28,height:28,background:'none',border:`1px solid ${C.border}`,borderRadius:6,color:C.muted,cursor:'pointer',fontSize:12,display:'flex',alignItems:'center',justifyContent:'center'}} onMouseEnter={e=>{e.currentTarget.style.borderColor='#F59E0B';e.currentTarget.style.color='#F59E0B';}} onMouseLeave={e=>{e.currentTarget.style.borderColor=C.border;e.currentTarget.style.color=C.muted;}}>❓</button>
                         <button onClick={()=>setMapModal(b.id)} title="Mutual Action Plan" style={{width:28,height:28,background:'none',border:`1px solid ${C.border}`,borderRadius:6,color:C.muted,cursor:'pointer',fontSize:12,display:'flex',alignItems:'center',justifyContent:'center'}} onMouseEnter={e=>{e.currentTarget.style.borderColor=C.green;e.currentTarget.style.color=C.green;}} onMouseLeave={e=>{e.currentTarget.style.borderColor=C.border;e.currentTarget.style.color=C.muted;}}>✅</button>
-                        <span title={`${b.engagement||0}% watched${b.stakeholders?` · ${b.stakeholders} stakeholder${b.stakeholders!==1?'s':''}`:''}`} style={{display:'inline-flex',alignItems:'center',gap:5,marginRight:8}}>
-                          <span style={{width:34,height:5,background:C.border,borderRadius:20,overflow:'hidden',display:'inline-block'}}>
-                            <span style={{display:'block',height:'100%',width:`${b.engagement||0}%`,background:(b.engagement_band&&b.engagement_band.color)||'#6b7280',borderRadius:20}}/>
-                          </span>
-                          <span style={{fontSize:9.5,color:(b.engagement_band&&b.engagement_band.color)||C.muted,fontWeight:700,minWidth:22}}>{b.engagement||0}%</span>
-                        </span>
                         <button onClick={()=>setEditBoard(b.id)} title="Edit board" style={{width:28,height:28,background:'none',border:`1px solid ${C.border}`,borderRadius:6,color:C.muted,cursor:'pointer',fontSize:12,display:'flex',alignItems:'center',justifyContent:'center'}} onMouseEnter={e=>{e.currentTarget.style.borderColor='#7C3AED';e.currentTarget.style.color='#7C3AED';}} onMouseLeave={e=>{e.currentTarget.style.borderColor=C.border;e.currentTarget.style.color=C.muted;}}>✏️</button>
                         <button onClick={()=>setModal(b.id)} title="Analytics" style={{width:28,height:28,background:'none',border:`1px solid ${C.border}`,borderRadius:6,color:C.muted,cursor:'pointer',fontSize:12,display:'flex',alignItems:'center',justifyContent:'center'}} onMouseEnter={e=>{e.currentTarget.style.borderColor=C.accent;e.currentTarget.style.color=C.accent;}} onMouseLeave={e=>{e.currentTarget.style.borderColor=C.border;e.currentTarget.style.color=C.muted;}}>⊞</button>
                         <button onClick={()=>{navigator.clipboard?.writeText(`${window.location.origin}/share/${b.share_token}`);toast('🔗 Share link copied!');}} title="Copy link" style={{width:28,height:28,background:'none',border:`1px solid ${C.border}`,borderRadius:6,color:C.muted,cursor:'pointer',fontSize:12,display:'flex',alignItems:'center',justifyContent:'center'}} onMouseEnter={e=>{e.currentTarget.style.borderColor=C.green;e.currentTarget.style.color=C.green;}} onMouseLeave={e=>{e.currentTarget.style.borderColor=C.border;e.currentTarget.style.color=C.muted;}}>🔗</button>
