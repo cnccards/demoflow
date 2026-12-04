@@ -83,7 +83,7 @@ app.get('/login', (req, res) => {
 });
 // Printed on boot and served at /api/version, so "is the new build actually
 // live?" is a question with an answer rather than a guess.
-const BUILD_STAMP = '2026-12-05.01:05';
+const BUILD_STAMP = '2026-12-05.01:40';
 const BOOT_AT = new Date().toISOString();
 app.get('/api/version', (req, res) => res.json({ build: BUILD_STAMP, startedAt: BOOT_AT }));
 
@@ -3649,6 +3649,12 @@ async function buyerStepSignals(dealId) {
   }
   return out;
 }
+
+// The template on its own, so the panel can show what the plan looks like
+// before the first deal exists. An empty screen explains nothing.
+app.get('/api/buyer-steps/template', requireAuth, (req, res) => {
+  res.json({ template: BUYER_STEPS, total: BUYER_LEAF_KEYS.length });
+});
 
 app.get('/api/deals/:id/steps', requireAuth, async (req, res) => {
   try {
