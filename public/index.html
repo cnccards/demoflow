@@ -3458,15 +3458,39 @@ function RecordModal({onClose,onSave,toast}){
 
 // ── DEMOLYTICS PANEL ──
 function fmtDate(s){if(!s)return'Never';const d=new Date(s);return d.toLocaleDateString('en-US',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});}
-function HeatBar({heatmap}){
+function HeatBar({heatmap,real,dropOffAt,perViewer}){
+  const buckets=heatmap||[];
+  if(!buckets.length)return <div style={{height:28,background:`${C.border}55`,borderRadius:4}}/>;
+  const anyWatched=buckets.some(b=>(b.count||0)>0);
+  const dropIdx=(dropOffAt!==null&&dropOffAt!==undefined)?Math.round(dropOffAt/(100/buckets.length)):-1;
   return(
-    <div style={{display:'flex',gap:1,height:28,alignItems:'flex-end',borderRadius:4,overflow:'hidden'}}>
-      {(heatmap||[]).map((b,i)=>(
-        <div key={i} title={`${b.pct}–${b.pct+5}%: ${b.count} views`}
-          style={{flex:1,height:`${Math.max(8,Math.round(b.intensity*100))}%`,
-            background:b.intensity>0.6?C.accent:b.intensity>0.3?`${C.accent}99`:`${C.accent}44`,
-            borderRadius:'2px 2px 0 0'}}/>
-      ))}
+    <div>
+      <div style={{display:'flex',gap:1,height:28,alignItems:'flex-end',borderRadius:4,overflow:'hidden'}}>
+        {buckets.map((b,i)=>{
+          const n=b.count||0, inten=Number.isFinite(b.intensity)?b.intensity:0;
+          // An unwatched slice must not look like a lightly watched one, so it
+          // renders as a flat grey floor instead of a faint accent stub.
+          const empty=n===0;
+          const label=perViewer
+            ? `${b.pct}\u2013${b.pct+5}%: ${n?'watched':'skipped'}`
+            : `${b.pct}\u2013${b.pct+5}%: ${n} ${n===1?'viewer':'viewers'}`;
+          return(
+            <div key={i} title={label}
+              style={{flex:1,height:empty?'10%':`${Math.max(14,Math.round(inten*100))}%`,
+                background:empty?`${C.border}88`:inten>0.6?C.accent:inten>0.3?`${C.accent}99`:`${C.accent}55`,
+                borderRadius:'2px 2px 0 0',
+                boxShadow:i===dropIdx?`inset -1px 0 0 ${C.amber}`:'none'}}/>
+          );
+        })}
+      </div>
+      {(anyWatched&&(real===false||(real&&dropIdx>0)))&&(
+        <div style={{display:'flex',gap:8,fontSize:9,color:C.muted,marginTop:3,flexWrap:'wrap'}}>
+          {/* A drop-off is only meaningful from real slice data. On older rows
+              the "drop" is just where their furthest point was. */}
+          {real&&dropIdx>0&&<span style={{color:C.amber}}>Drops off at {dropOffAt}%</span>}
+          {real===false&&<span>Approximate — recorded before slice tracking</span>}
+        </div>
+      )}
     </div>
   );
 }
@@ -3907,7 +3931,7 @@ function DemoDetail({data}){
           </div>
           <div style={{marginBottom:10}}>
             <div style={{fontSize:10,color:C.muted,marginBottom:5}}>Watch heatmap</div>
-            <HeatBar heatmap={v.heatmap}/>
+            <HeatBar heatmap={v.heatmap} real={v.heatmapReal} dropOffAt={v.dropOffAt}/>
             <div style={{display:'flex',justifyContent:'space-between',fontSize:9,color:C.muted,marginTop:2}}><span>0%</span><span>50%</span><span>100%</span></div>
           </div>
           {(v.recipientStats||[]).filter(r=>r.plays>0).map(r=>(
@@ -3964,7 +3988,7 @@ function DemoDetail({data}){
                     <span style={{fontSize:10,fontWeight:600,color:v.maxPct>60?C.green:v.maxPct>30?C.amber:C.muted}}>{v.maxPct}%</span>
                     {v.watchDuration>0&&<span style={{fontSize:9,color:C.muted}}>{v.watchDuration>=60?`${Math.floor(v.watchDuration/60)}m${v.watchDuration%60}s`:`${v.watchDuration}s`}</span>}
                   </div>
-                  <HeatBar heatmap={v.heatmap}/>
+                  <HeatBar heatmap={v.heatmap} real={v.heatmapReal} perViewer/>
                 </div>
               ))}
             </div>
@@ -3994,7 +4018,7 @@ function DemoDetail({data}){
                     <span style={{fontSize:10,fontWeight:600,color:v.maxPct>60?C.green:v.maxPct>30?C.amber:C.muted}}>{v.maxPct}%</span>
                     {v.watchDuration>0&&<span style={{fontSize:9,color:C.muted}}>{v.watchDuration>=60?`${Math.floor(v.watchDuration/60)}m${v.watchDuration%60}s`:`${v.watchDuration}s`}</span>}
                   </div>
-                  <HeatBar heatmap={v.heatmap}/>
+                  <HeatBar heatmap={v.heatmap} real={v.heatmapReal} perViewer/>
                 </div>
               ))}
             </div>
@@ -4844,7 +4868,7 @@ function Dashboard(){
   if(loading)return <div style={{height:'100vh',display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:16}}><Spinner/><div style={{color:C.muted,fontSize:13}}>Loading DemoFlow…</div></div>;
 
   // Grouped, and the panels that duplicated Deals (Deal Rooms, Hub) are gone.
-  const BUILD_STAMP='2026-12-04.12:40';
+  const BUILD_STAMP='2026-12-04.19:20';
   const NAV=[
     {group:'Sell'},
     {id:'boards',icon:'⊞',label:'DemoBoards'},
