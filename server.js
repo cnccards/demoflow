@@ -71,6 +71,12 @@ app.get('/', (req, res) => {
 app.get('/login', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'login.html'));
 });
+// Printed on boot and served at /api/version, so "is the new build actually
+// live?" is a question with an answer rather than a guess.
+const BUILD_STAMP = '2026-12-03.20:52';
+const BOOT_AT = new Date().toISOString();
+app.get('/api/version', (req, res) => res.json({ build: BUILD_STAMP, startedAt: BOOT_AT }));
+
 app.get('/app', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
@@ -278,6 +284,7 @@ app.get('/api/boards', requireAuth, async (req, res) => {
                MAX(created_at) AS last_at
         FROM board_view_log WHERE board_id::text = ANY(${ids})
         GROUP BY board_id`.catch(() => []);
+      const tourStats = await boardTourStats(ids).catch(() => ({}));
       boards.forEach(b => {
         const bid = String(b.id);
         const avail = (durations.find(d => String(d.board_id) === bid) || {}).total || 0;
@@ -294,6 +301,13 @@ app.get('/api/boards', requireAuth, async (req, res) => {
         // often empty for boards this app created.
         const logged = (opens.find(o => o.board_id === bid) || {}).n || 0;
         b.views = Math.max(Number(b.views) || 0, logged, b.stakeholders);
+        // A tour explored end to end is engagement, even with no video watched.
+        const tourPct = (tourStats[bid] || {}).pct || 0;
+        if (tourPct > b.engagement) {
+          b.engagement = tourPct;
+          b.engagement_band = engagementBand(tourPct);
+        }
+        b.tour = tourStats[bid] || null;
         if (!b.last_activity_at) {
           b.last_activity_at = (opens.find(o => o.board_id === bid) || {}).last_at || null;
         }
@@ -554,8 +568,22 @@ app.get('/api/boards/:id', requireAuth, async (req, res) => {
 
     // Shape the detail modal expects. Per-video watch events aren't recorded
     // yet, so these come back empty rather than undefined.
+    const tourStats = await boardTourStats([String(board.id)]).catch(() => ({}));
+    let tourInfo = null;
+    if (board.tour_id) {
+      const [t] = await sql`SELECT id, title FROM tours WHERE id = ${board.tour_id}`.catch(() => []);
+      const [cnt] = await sql`
+        SELECT COUNT(*)::int AS n FROM tour_steps WHERE tour_id = ${board.tour_id}`.catch(() => [{ n: 0 }]);
+      tourInfo = {
+        id: board.tour_id, title: (t && t.title) || 'Product tour',
+        totalSteps: (cnt && cnt.n) || 0,
+        ...(tourStats[String(board.id)] || { sessions: 0, completed: 0, stepsSeen: 0, pct: 0 }),
+      };
+    }
+
     res.json({
       board,
+      tour: tourInfo,
       recipients: recipients.map(r => ({ ...r, ratings: r.ratings || {}, videoStats: [] })),
       videos,
       events: [],
@@ -2169,6 +2197,8 @@ async function ensureViewerTables() {
   )`.catch(() => {});
   await sql`ALTER TABLE board_forwards ADD COLUMN IF NOT EXISTS forward_token TEXT`.catch(() => {});
   await sql`ALTER TABLE board_forwards ADD COLUMN IF NOT EXISTS video_ids JSONB DEFAULT '[]'::jsonb`.catch(() => {});
+  // Where the share came from: gmail, outlook, sms or api.
+  await sql`ALTER TABLE board_forwards ADD COLUMN IF NOT EXISTS source TEXT`.catch(() => {});
   });
 }
 
@@ -5507,8 +5537,10 @@ const hashKey = raw => crypto.createHash('sha256').update(String(raw)).digest('h
 app.get('/api/v1/keys', requireAuth, async (req, res) => {
   try {
     await ensureApiKeyTable();
+    await ensureApiKeyUserColumn();
     const keys = await sql`
-      SELECT id, name, key_prefix, active, last_used_at, created_at
+      SELECT id, name, key_prefix, active, last_used_at, created_at,
+             (user_id IS NOT NULL) AS rep_scoped
       FROM api_keys WHERE org_id::text = ${String(req.user.orgId)}
       ORDER BY created_at DESC`;
     res.json(keys);
@@ -5522,11 +5554,12 @@ app.post('/api/v1/keys', requireAuth, async (req, res) => {
   const { name } = req.body || {};
   try {
     await ensureApiKeyTable();
+    await ensureApiKeyUserColumn();
     const raw = 'df_live_' + crypto.randomBytes(24).toString('hex');
     const [row] = await sql`
-      INSERT INTO api_keys (org_id, name, key_hash, key_prefix, created_by)
+      INSERT INTO api_keys (org_id, name, key_hash, key_prefix, created_by, user_id)
       VALUES (${String(req.user.orgId)}, ${name || 'Untitled key'}, ${hashKey(raw)},
-              ${raw.slice(0, 16)}, ${req.user.email || ''})
+              ${raw.slice(0, 16)}, ${req.user.email || ''}, ${String(req.user.userId)})
       RETURNING id, name, key_prefix, active, created_at`;
     // The only time the raw key is ever returned.
     res.json({ ...row, key: raw });
@@ -5805,6 +5838,328 @@ app.get('/api/tours/:id/funnel', requireAuth, async (req, res) => {
   }
 });
 
+
+// ── Tours attached to a demo board were invisible ───────────────────────────
+// The board renders its tour inline and the prospect steps through it, but
+// nothing was recorded, so a board whose tour was fully explored still read as
+// no activity. Steps now log against the same tables the standalone viewer
+// uses, tagged with the board, so both paths report the same way.
+
+app.post('/api/share/:token/tour-step', async (req, res) => {
+  res.json({ ok: true });   // never make the prospect wait on analytics
+  const { stepId, stepIndex, totalSteps, viewerKey, dwellMs, completed } = req.body || {};
+  try {
+    const [board] = await sql`SELECT id, tour_id FROM boards WHERE share_token = ${req.params.token}`;
+    if (!board || !board.tour_id) return;
+    await ensureTour2Tables();
+
+    const key = (viewerKey ? String(viewerKey) : 'anon') + ':' + String(board.id);
+    const [existing] = await sql`
+      SELECT id FROM tour_sessions WHERE tour_id = ${board.tour_id} AND session_key = ${key} LIMIT 1`.catch(() => []);
+    let sessionId = existing && existing.id;
+    if (!sessionId) {
+      const [s] = await sql`
+        INSERT INTO tour_sessions (tour_id, session_key, board_id, referrer)
+        VALUES (${board.tour_id}, ${key}, ${String(board.id)}, 'demo board')
+        RETURNING id`;
+      sessionId = s && s.id;
+    }
+    if (!sessionId) return;
+
+    if (stepId) {
+      await sql`
+        INSERT INTO tour_step_views (session_id, tour_id, step_id, dwell_ms)
+        VALUES (${sessionId}, ${board.tour_id}, ${stepId}, ${Number(dwellMs) || 0})`.catch(() => {});
+    }
+    const done = completed === true ||
+      (Number(totalSteps) > 0 && Number(stepIndex) >= Number(totalSteps) - 1);
+    await sql`
+      UPDATE tour_sessions SET steps_seen = steps_seen + 1,
+        completed = ${!!done} OR completed, last_at = NOW()
+      WHERE id = ${sessionId}`.catch(() => {});
+    await logActivity({ boardId: board.id, kind: 'tour_step',
+      title: done ? 'Finished the interactive tour' : 'Stepped through the interactive tour',
+      payload: { stepIndex: Number(stepIndex) || 0, totalSteps: Number(totalSteps) || 0 } }).catch(() => {});
+  } catch (err) {
+    console.error('tour step log failed:', err.message);
+  }
+});
+
+// How far the tour on each board has been explored.
+async function boardTourStats(boardIds) {
+  const ids = (Array.isArray(boardIds) ? boardIds : [boardIds]).map(String).filter(Boolean);
+  if (!ids.length) return {};
+  await ensureTour2Tables();
+  const rows = await sql`
+    SELECT s.board_id::text AS board_id, s.tour_id,
+           COUNT(DISTINCT s.id)::int AS sessions,
+           COUNT(*) FILTER (WHERE s.completed)::int AS completed,
+           COALESCE(MAX(s.steps_seen), 0)::int AS best_steps,
+           MAX(s.last_at) AS last_at
+    FROM tour_sessions s
+    WHERE s.board_id IS NOT NULL AND s.board_id::text = ANY(${ids})
+    GROUP BY s.board_id, s.tour_id`.catch(() => []);
+  if (!rows.length) return {};
+  const tourIds = [...new Set(rows.map(r => String(r.tour_id)))];
+  const counts = await sql`
+    SELECT tour_id::text AS tour_id, COUNT(*)::int AS n FROM tour_steps
+    WHERE tour_id::text = ANY(${tourIds}) GROUP BY tour_id`.catch(() => []);
+  const totalBy = {};
+  counts.forEach(c => { totalBy[c.tour_id] = c.n; });
+
+  const out = {};
+  rows.forEach(r => {
+    const total = totalBy[String(r.tour_id)] || 0;
+    const seen = Math.min(r.best_steps, total || r.best_steps);
+    out[r.board_id] = {
+      sessions: r.sessions, completed: r.completed,
+      stepsSeen: seen, totalSteps: total,
+      pct: total > 0 ? Math.min(100, Math.round((seen / total) * 100)) : (r.completed ? 100 : 0),
+      lastAt: r.last_at,
+    };
+  });
+  return out;
+}
+
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  EXTENSION API  —  what the Gmail and Outlook add-ins talk to
+//  A rep composing an email should be able to drop in a demo without leaving
+//  the window. The add-in holds an API key, not a password, so the rep can
+//  revoke it without changing how they sign in.
+// ══════════════════════════════════════════════════════════════════════════════
+
+// api_keys predates this: it recorded only the creating org and the creator's
+// email. An add-in has to act as one named rep, so the key needs a user.
+async function ensureApiKeyUserColumn() {
+  return runOnce('ensureApiKeyUserColumn', async () => {
+    await sql`ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS user_id TEXT`.catch(() => {});
+    await sql`CREATE INDEX IF NOT EXISTS api_keys_hash_idx ON api_keys (key_hash)`.catch(() => {});
+    // Keys minted before the column existed can still be matched by email.
+    await sql`
+      UPDATE api_keys k SET user_id = u.id::text
+      FROM users u
+      JOIN memberships m ON m.user_id::text = u.id::text
+      WHERE k.user_id IS NULL
+        AND COALESCE(k.created_by, '') <> ''
+        AND LOWER(u.email) = LOWER(k.created_by)
+        AND m.org_id::text = k.org_id::text`.catch(() => {});
+  });
+}
+
+// Resolve a raw key to the rep it belongs to, or null. Returns the same shape
+// requireAuth puts on req.user, so every ownership guard downstream is
+// untouched and cannot tell the difference.
+async function userFromKey(raw) {
+  if (!raw || !String(raw).startsWith('df_live_')) return null;
+  await ensureApiKeyTable();
+  await ensureApiKeyUserColumn();
+  const [key] = await sql`
+    SELECT id, org_id, user_id FROM api_keys
+    WHERE key_hash = ${hashKey(raw)} AND active = TRUE LIMIT 1`;
+  if (!key || !key.user_id) return null;   // org-only keys cannot act as a rep
+  // The membership join is what makes the key die when the rep leaves the org.
+  const [u] = await sql`
+    SELECT u.id, u.email, u.full_name, m.role, m.org_id
+    FROM users u
+    JOIN memberships m ON m.user_id::text = u.id::text
+    WHERE u.id::text = ${String(key.user_id)}
+      AND m.org_id::text = ${String(key.org_id)}
+    LIMIT 1`;
+  if (!u) return null;
+  sql`UPDATE api_keys SET last_used_at = NOW() WHERE id = ${key.id}`.catch(() => {});
+  return { userId: u.id, orgId: u.org_id, email: u.email,
+           name: u.full_name || '', role: u.role, viaKey: true };
+}
+
+// Accepts a browser session OR an add-in key on the same header.
+function requireAuthOrKey(req, res, next) {
+  const header = req.headers.authorization || '';
+  // X-Api-Key is accepted too, because that is the header the Open API panel
+  // has been telling people to use.
+  const raw = header.startsWith('Bearer ')
+    ? header.slice(7)
+    : (req.headers['x-api-key'] || null);
+  if (!raw) return res.status(401).json({ error: 'No token' });
+  if (raw.startsWith('df_live_')) {
+    userFromKey(raw)
+      .then(u => {
+        if (!u) return res.status(401).json({ error: 'That key is not valid any more.' });
+        req.user = u;
+        next();
+      })
+      .catch(err => {
+        console.error('key auth error:', err);
+        res.status(401).json({ error: 'That key is not valid any more.' });
+      });
+    return;
+  }
+  try {
+    req.user = jwt.verify(raw, process.env.JWT_SECRET || 'dev-secret-change-me');
+    next();
+  } catch {
+    res.status(401).json({ error: 'Invalid token' });
+  }
+}
+
+function shareBase(req) {
+  return process.env.PUBLIC_BASE_URL
+    || `${req.headers['x-forwarded-proto'] || req.protocol || 'https'}://${req.headers.host}`;
+}
+
+// Who is this key? Lets the add-in show the rep their own name and photo
+// instead of asking them to trust an opaque text box.
+app.get('/api/ext/me', requireAuthOrKey, async (req, res) => {
+  try {
+    await ensureProfileColumns().catch(() => {});
+    const [u] = await sql`
+      SELECT u.id, u.email, u.full_name, u.avatar_url, u.title
+      FROM users u WHERE u.id::text = ${String(req.user.userId)} LIMIT 1`;
+    const [org] = await sql`
+      SELECT name FROM organizations WHERE id::text = ${String(req.user.orgId)} LIMIT 1`;
+    res.json({
+      ok: true,
+      name: (u && (u.full_name || u.email)) || req.user.email || 'there',
+      email: (u && u.email) || req.user.email || '',
+      title: (u && u.title) || '',
+      avatarUrl: (u && u.avatar_url) || null,
+      org: (org && org.name) || '',
+      role: req.user.role || 'member'
+    });
+  } catch (err) {
+    console.error('ext me error:', err);
+    res.status(500).json({ error: 'Could not load your profile' });
+  }
+});
+
+// Status for the Integrations page: has this rep connected the add-on, and is
+// it actually being used? Reported from real rows rather than a tick box, so
+// the card cannot claim a connection that does not exist.
+app.get('/api/integrations/gmail', requireAuth, async (req, res) => {
+  try {
+    await ensureApiKeyTable();
+    await ensureApiKeyUserColumn();
+    const [keys] = await sql`
+      SELECT COUNT(*)::int AS total,
+             COUNT(last_used_at)::int AS used,
+             MAX(last_used_at) AS last_used
+      FROM api_keys
+      WHERE org_id::text = ${String(req.user.orgId)}
+        AND user_id::text = ${String(req.user.userId)}
+        AND active = TRUE`;
+    let sends = 0;
+    try {
+      await ensureViewerTables();
+      const [s] = await sql`
+        SELECT COUNT(*)::int AS c
+        FROM board_forwards f
+        JOIN boards b ON b.id::text = f.board_id::text
+        WHERE b.org_id::text = ${String(req.user.orgId)}
+          AND f.source = 'gmail'
+          AND f.created_at > NOW() - INTERVAL '30 days'`;
+      sends = (s && s.c) || 0;
+    } catch { sends = 0; }
+    res.json({
+      keys: (keys && keys.total) || 0,
+      connected: !!(keys && keys.used > 0),
+      lastUsedAt: (keys && keys.last_used) || null,
+      sendsLast30: sends
+    });
+  } catch (err) {
+    console.error('gmail integration status error:', err);
+    res.status(500).json({ error: 'Could not read the add-on status' });
+  }
+});
+
+// The rep's demoboards, newest first. `q` filters by title or prospect so a
+// rep with 200 boards can still find one in a sidebar the size of a postcard.
+app.get('/api/ext/boards', requireAuthOrKey, async (req, res) => {
+  try {
+    await ensureBoardTables().catch(() => {});
+    const q = String(req.query.q || '').trim().toLowerCase();
+    const limit = Math.min(parseInt(req.query.limit, 10) || 25, 50);
+    const rows = q
+      ? await sql`
+          SELECT b.id, b.title, b.prospect_org, b.share_token, b.created_at, b.domain_lock
+          FROM boards b
+          WHERE b.org_id::text = ${String(req.user.orgId)}
+            AND (LOWER(COALESCE(b.title, '')) LIKE ${'%' + q + '%'}
+              OR LOWER(COALESCE(b.prospect_org, '')) LIKE ${'%' + q + '%'})
+          ORDER BY b.created_at DESC LIMIT ${limit}`
+      : await sql`
+          SELECT b.id, b.title, b.prospect_org, b.share_token, b.created_at, b.domain_lock
+          FROM boards b
+          WHERE b.org_id::text = ${String(req.user.orgId)}
+          ORDER BY b.created_at DESC LIMIT ${limit}`;
+    const base = shareBase(req);
+    res.json(rows.map(b => ({
+      id: b.id,
+      title: b.title || 'Untitled demo',
+      prospect: b.prospect_org || '',
+      url: `${base}/share/${b.share_token}`,
+      domainLock: !!b.domain_lock,
+      createdAt: b.created_at
+    })));
+  } catch (err) {
+    console.error('ext boards error:', err);
+    res.status(500).json({ error: 'Could not load your demos' });
+  }
+});
+
+// Called the moment the rep inserts a link. The recipient is optional: a rep
+// often picks the demo before filling in the To field. When it is supplied the
+// domain lock is enforced here, so a blocked send is caught before the email
+// goes out rather than when the prospect clicks a dead link.
+app.post('/api/ext/boards/:id/share', requireAuthOrKey, async (req, res) => {
+  const { email, source } = req.body || {};
+  const via = ['gmail', 'outlook', 'sms', 'api'].includes(String(source)) ? String(source) : 'api';
+  try {
+    await ensureViewerTables().catch(() => {});
+    if (!(await ownsBoard(req.user.orgId, req.params.id))) return res.status(404).json(DENY);
+    const [board] = await sql`SELECT * FROM boards WHERE id::text = ${String(req.params.id)}`;
+    if (!board) return res.status(404).json(DENY);
+
+    const base = shareBase(req);
+    const url = `${base}/share/${board.share_token}`;
+
+    if (email) {
+      const policy = await domainPolicy(board).catch(() => ({ on: false, allowed: [] }));
+      const verdict = domainAllows(policy, email);
+      if (!verdict.ok) {
+        await logActivity({ boardId: board.id, kind: 'share_blocked',
+          title: `Share from ${via} blocked`,
+          body: `${req.user.email || 'A rep'} tried to send this to ${email}.`,
+          payload: { to: email, via, domain: verdict.domain || '' } }).catch(() => {});
+        return res.status(403).json({ error: verdict.error, blocked: true, allowed: policy.allowed });
+      }
+    }
+
+    // Recorded so the send shows up in demolytics and on the deal timeline
+    // rather than looking like an anonymous link that appeared from nowhere.
+    // The source column belongs to ensureViewerTables, awaited at the top of
+    // this handler, which creates board_forwards before altering it.
+    if (email) {
+      await sql`
+        INSERT INTO board_forwards (board_id, forwarded_by_email, forwarded_to_email, forward_token, source)
+        VALUES (${board.id}, ${req.user.email || null}, ${email},
+                ${crypto.randomBytes(9).toString('hex')}, ${via})`.catch(e => {
+        console.error('ext share insert failed:', e.message);
+      });
+    }
+    await logActivity({
+      boardId: board.id, kind: 'share_sent',
+      title: email ? `Demo sent to ${email} from ${via}` : `Demo link copied from ${via}`,
+      body: `${req.user.name || req.user.email || 'A rep'} shared "${board.title || 'a demo'}".`,
+      payload: { to: email || '', via, boardId: board.id }
+    }).catch(() => {});
+
+    res.json({ ok: true, url, title: board.title || 'Untitled demo', via });
+  } catch (err) {
+    console.error('ext share error:', err);
+    res.status(500).json({ error: 'Could not prepare that link' });
+  }
+});
+
 app.use('/api', (req, res) => {
   res.status(404).json({ error: `No such API route: ${req.method} ${req.originalUrl}` });
 });
@@ -5814,6 +6169,7 @@ app.get('*', (req, res) => {
 });
 
 // ── START ─────────────────────────────────────────────────────────────────────────────
+console.log('DemoFlow server build', BUILD_STAMP, 'booted', BOOT_AT);
 app.listen(PORT, () => {
   console.log(`DemoFlow running on port ${PORT}`);
   console.log(`APP_URL: ${process.env.APP_URL || 'http://localhost:' + PORT}`);
