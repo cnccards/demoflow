@@ -2221,11 +2221,14 @@ function engagementScore(watchedSeconds, availableSeconds) {
   return Math.max(0, Math.min(100, Math.round((watchedSeconds / availableSeconds) * 100)));
 }
 
+// Cold starts red and warms toward green, so a row that needs attention looks
+// like it needs attention rather than looking merely absent.
 function engagementBand(score) {
   if (score >= 70) return { label: 'Highly engaged', color: '#22c55e' };
-  if (score >= 35) return { label: 'Warming up',     color: '#f59e0b' };
+  if (score >= 45) return { label: 'Engaged',        color: '#a3e635' };
+  if (score >= 20) return { label: 'Warming up',     color: '#f59e0b' };
   if (score > 0)   return { label: 'Just started',   color: '#f97316' };
-  return { label: 'Not started', color: '#6b7280' };
+  return { label: 'Not opened',   color: '#ef4444' };
 }
 
 // Per-viewer watch totals for a board: best pct seen per video, summed.
