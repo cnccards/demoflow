@@ -2369,6 +2369,7 @@ function LeadershipPanel({toast}){
   if(open)return <DealWorkspace dealId={open} toast={say} onBack={()=>{setOpen(null);load();}}/>;
 
   const {pipeline,health,outcomes,roi,reps,demos,attention}=d;
+  const bp=d.buyerPlan||null;
   const cov=pipeline.coverage;
   const covOk=cov!==null&&cov>=pipeline.coverageTarget;
   const Card=({children,style})=>(
@@ -2397,6 +2398,9 @@ function LeadershipPanel({toast}){
             color={cov===null?C.muted:(covOk?C.green:'#f97316')}/>
           <Big label="At risk" value={fmtMoney(health.atRiskValue)} sub={`${health.atRisk} deal${health.atRisk===1?'':'s'}`}
             color={health.atRisk?'#f97316':C.text}/>
+          {bp?<Big label="Buyer plan" value={`${bp.avgPct}%`}
+            sub={`avg across open deals`}
+            color={bp.avgPct>=60?C.green:bp.avgPct>=30?'#F59E0B':'#f97316'}/>:null}
           <Big label="Win rate" value={outcomes.winRate===null?'—':`${outcomes.winRate}%`}
             sub={outcomes.winRate===null?'no closed deals yet':`${outcomes.won} won · ${outcomes.lost} lost`}/>
           <Big label="Median cycle" value={outcomes.medianCycleDays===null?'—':`${outcomes.medianCycleDays}d`}
@@ -2538,6 +2542,42 @@ function LeadershipPanel({toast}){
             </div>))}
         </Card>
       </div>
+
+      {/* where the buyer actually is, per deal */}
+      {bp&&bp.deals&&bp.deals.length>0&&(
+        <Card style={{marginBottom:12}}>
+          <H right={`${bp.notStarted} not started · ${bp.noSignatureDate} with no signature date`}>
+            Buyer plan — where each deal actually sits
+          </H>
+          <div style={{fontSize:10.5,color:C.muted,marginBottom:10}}>
+            Stage is where the rep says the deal is. This is how far the buyer has actually got.
+          </div>
+          {bp.deals.map(x=>(
+            <div key={x.id} onClick={()=>setOpen(x.id)} style={{display:'flex',alignItems:'center',gap:11,
+              padding:'8px 0',borderBottom:`1px solid ${C.border}44`,cursor:'pointer'}}>
+              <div style={{width:150,flexShrink:0,minWidth:0}}>
+                <div style={{fontSize:12,color:C.text,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{x.name}</div>
+                <div style={{fontSize:10,color:C.muted}}>{STAGE_LABEL[x.stage]||x.stage}</div>
+              </div>
+              <div style={{flex:1,minWidth:60}}>
+                <div style={{height:6,background:C.border,borderRadius:3,overflow:'hidden'}}>
+                  <div style={{height:'100%',width:`${x.pct}%`,borderRadius:3,
+                    background:x.pct>=70?C.green:x.pct>=35?'#F59E0B':'#f97316'}}/>
+                </div>
+              </div>
+              <div style={{width:52,textAlign:'right',fontSize:11,color:C.muted,flexShrink:0}}>{x.done}/{x.total}</div>
+              <div style={{width:160,flexShrink:0,fontSize:10.5,color:C.muted,overflow:'hidden',
+                textOverflow:'ellipsis',whiteSpace:'nowrap'}} title={x.current||'Not started'}>
+                {x.current||'Not started'}
+              </div>
+              <div style={{width:82,flexShrink:0,fontSize:10.5,textAlign:'right',
+                color:x.signatureDate?C.muted:'#f97316'}}>
+                {x.signatureDate?String(x.signatureDate).slice(0,10):'no date'}
+              </div>
+            </div>
+          ))}
+        </Card>
+      )}
 
       {/* attention */}
       {attention.length>0&&(
@@ -4946,13 +4986,14 @@ function Dashboard(){
   if(loading)return <div style={{height:'100vh',display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:16}}><Spinner/><div style={{color:C.muted,fontSize:13}}>Loading DemoFlow…</div></div>;
 
   // Grouped, and the panels that duplicated Deals (Deal Rooms, Hub) are gone.
-  const BUILD_STAMP='2026-12-04.20:40';
+  const BUILD_STAMP='2026-12-04.22:10';
   const NAV=[
     {group:'Sell'},
     {id:'boards',icon:'⊞',label:'DemoBoards'},
     {id:'deals',icon:'🧭',label:'Deals'},
     {id:'videos',icon:'▶',label:'Video Library'},
     {id:'tours',icon:'🗺',label:'Tours'},
+    {id:'plan',icon:'☑',label:'Buyer Plan'},
     {group:'Intelligence'},
     {id:'leadership',icon:'📈',label:'Leadership'},
     {id:'inspect',icon:'🔍',label:'Deal Inspection'},
@@ -5028,11 +5069,11 @@ function Dashboard(){
       <div style={{flex:1,display:'flex',flexDirection:'column',overflow:'hidden'}}>
         <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'14px 24px',borderBottom:`1px solid ${C.border}`,background:C.surf,flexShrink:0}}>
           <div>
-            <div style={{fontSize:16,fontWeight:700}}>{tab==='admin'?'Admin':tab==='profile'?'Your Profile':tab==='leadership'?'Leadership':tab==='inspect'?'Deal Inspection':tab==='docs'?'Trust Pack':tab==='deals'?'Deals':tab==='crm'?'CRM Sync':tab==='boards'?'DemoBoards':tab==='rooms'?'Deal Rooms':tab==='videos'?'Video Library':tab==='tours'?'Interactive Tours':tab==='overview'?'Overview':tab==='api'?'Open API':tab==='team'?'Team Performance':tab==='demos'?'Demo Performance':tab==='signals'?'Signal Library':tab==='buyers'?'Buyer Groups':tab==='integrations'?'Integrations':tab==='nerve'?'Nerve Centre':tab==='leads'?'Tour Leads':'Demolytics'}</div>
-            <div style={{color:C.muted,fontSize:11,marginTop:1}}>{tab==='admin'?'Approve trials, and choose what each account can see':tab==='profile'?'Your name and face on every demo you send — buyers engage with a person':tab==='leadership'?'Pipeline, coverage, committee health and quantified ROI in one place':tab==='inspect'?'Every flag is something the buyer did or didn\u2019t do — not a rep\u2019s opinion':tab==='docs'?'Security, legal and privacy docs your champion can pull without chasing you':tab==='deals'?'Group demos into one journey — shared partner plan, notes and pipeline in one place':tab==='crm'?'Works with any CRM — webhook or REST, with your own field names':tab==='rooms'?'Champion enablement — build the internal business case':tab==='videos'?'Upload, record and manage your demo videos':tab==='tours'?'No-code product tours — upload screenshots, add hotspots, attach to boards':tab==='api'?'Integrate DemoFlow with your CRM, Slack, or any tool':tab==='team'?'Per-rep boards sent, views, and engagement rates':tab==='demos'?'Per-video performance across all boards and deals':tab==='buyers'?'All stakeholders per deal with organic viewer discovery':tab==='integrations'?'Connect DemoFlow to Slack, HubSpot, Zapier, Google Tag Manager, and more':tab==='nerve'?'AI engagement scores and deal signals — your hottest deals, ranked':'AI-powered demo automation with real-time engagement'}</div>
+            <div style={{fontSize:16,fontWeight:700}}>{tab==='admin'?'Admin':tab==='profile'?'Your Profile':tab==='leadership'?'Leadership':tab==='inspect'?'Deal Inspection':tab==='docs'?'Trust Pack':tab==='deals'?'Deals':tab==='crm'?'CRM Sync':tab==='boards'?'DemoBoards':tab==='rooms'?'Deal Rooms':tab==='videos'?'Video Library':tab==='plan'?'Buyer Plan':tab==='tours'?'Interactive Tours':tab==='overview'?'Overview':tab==='api'?'Open API':tab==='team'?'Team Performance':tab==='demos'?'Demo Performance':tab==='signals'?'Signal Library':tab==='buyers'?'Buyer Groups':tab==='integrations'?'Integrations':tab==='nerve'?'Nerve Centre':tab==='leads'?'Tour Leads':'Demolytics'}</div>
+            <div style={{color:C.muted,fontSize:11,marginTop:1}}>{tab==='admin'?'Approve trials, and choose what each account can see':tab==='profile'?'Your name and face on every demo you send — buyers engage with a person':tab==='leadership'?'Pipeline, coverage, committee health and quantified ROI in one place':tab==='inspect'?'Every flag is something the buyer did or didn\u2019t do — not a rep\u2019s opinion':tab==='docs'?'Security, legal and privacy docs your champion can pull without chasing you':tab==='deals'?'Group demos into one journey — shared partner plan, notes and pipeline in one place':tab==='crm'?'Works with any CRM — webhook or REST, with your own field names':tab==='rooms'?'Champion enablement — build the internal business case':tab==='videos'?'Upload, record and manage your demo videos':tab==='plan'?'The buyer\u2019s steps to a decision — tick each one off as it is worked or done':tab==='tours'?'No-code product tours — upload screenshots, add hotspots, attach to boards':tab==='api'?'Integrate DemoFlow with your CRM, Slack, or any tool':tab==='team'?'Per-rep boards sent, views, and engagement rates':tab==='demos'?'Per-video performance across all boards and deals':tab==='buyers'?'All stakeholders per deal with organic viewer discovery':tab==='integrations'?'Connect DemoFlow to Slack, HubSpot, Zapier, Google Tag Manager, and more':tab==='nerve'?'AI engagement scores and deal signals — your hottest deals, ranked':'AI-powered demo automation with real-time engagement'}</div>
           </div>
           <div style={{display:'flex',gap:9,alignItems:'center'}}>
-            {tab==='rooms'?<Btn onClick={()=>setCreateRoom(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>+ New Deal Room</Btn>:tab==='videos'?<Btn onClick={()=>setUploadModal(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>⬆ Upload Video</Btn>:(tab==='api'||tab==='team'||tab==='demos'||tab==='buyers'||tab==='analytics'||tab==='integrations'||tab==='nerve'||tab==='tours'||tab==='deals'||tab==='crm'||tab==='inspect'||tab==='docs'||tab==='leadership'||tab==='profile'||tab==='admin')?null:<><a href='/tour' target='_blank' rel='noopener' style={{color:C.muted,fontSize:12,textDecoration:'none',marginRight:12,opacity:0.75}}>🎬 See how it works</a><Btn onClick={()=>{navigator.clipboard?.writeText(`${window.location.origin}/tour`).then(()=>toast('🔗 Tour link copied!'));}} color={C.border} style={{fontSize:11,padding:'7px 13px',color:C.text,marginRight:6}} title="Copy shareable tour link">🗺 Tour Link</Btn><Btn onClick={()=>setSendModal(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>+ Create New Demo</Btn></>}
+            {tab==='rooms'?<Btn onClick={()=>setCreateRoom(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>+ New Deal Room</Btn>:tab==='videos'?<Btn onClick={()=>setUploadModal(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>⬆ Upload Video</Btn>:(tab==='plan'||tab==='api'||tab==='team'||tab==='demos'||tab==='buyers'||tab==='analytics'||tab==='integrations'||tab==='nerve'||tab==='tours'||tab==='deals'||tab==='crm'||tab==='inspect'||tab==='docs'||tab==='leadership'||tab==='profile'||tab==='admin')?null:<><a href='/tour' target='_blank' rel='noopener' style={{color:C.muted,fontSize:12,textDecoration:'none',marginRight:12,opacity:0.75}}>🎬 See how it works</a><Btn onClick={()=>{navigator.clipboard?.writeText(`${window.location.origin}/tour`).then(()=>toast('🔗 Tour link copied!'));}} color={C.border} style={{fontSize:11,padding:'7px 13px',color:C.text,marginRight:6}} title="Copy shareable tour link">🗺 Tour Link</Btn><Btn onClick={()=>setSendModal(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>+ Create New Demo</Btn></>}
           </div>
         </div>
         <div style={{flex:1,overflowY:'auto',padding:22}}>
@@ -5343,6 +5384,7 @@ function Dashboard(){
           {tab==='integrations'&&<IntegrationsPanel/>}{tab==='leads'&&<LeadsPanel/>}
           {tab==='api'&&<ApiPanel/>}
           {tab==='tours'&&<ToursPanel toast={toast}/>}
+          {tab==='plan'&&<BuyerPlanPanel toast={toast}/>}
         </div>
       </div>
 
@@ -5355,6 +5397,226 @@ function Dashboard(){
       {roomModal&&<RoomDetail roomId={roomModal} onClose={()=>setRoomModal(null)} toast={toast}/>}
       {org&&<Paywall org={org}/>}
       {notif&&<div style={{position:'fixed',bottom:20,right:20,background:C.surf,border:`1px solid ${C.border}`,borderRadius:12,padding:'11px 17px',boxShadow:'0 8px 32px rgba(0,0,0,.5)',zIndex:300,fontSize:12,fontWeight:500,animation:'slideUp .3s ease'}}>{notif}</div>}
+    </div>
+  );
+}
+
+// ── BUYER PLAN PANEL ──────────────────────────────────────────────────────────
+// The buyer's steps to a decision. Three states per step, because "being
+// worked" is the one a weekly forecast call actually argues about.
+const STEP_NEXT={todo:'doing',doing:'done',done:'todo'};
+const STEP_MARK={todo:{box:'○',color:'#6b7280',label:'Not started'},
+                 doing:{box:'◐',color:'#F59E0B',label:'Being worked'},
+                 done:{box:'✓',color:'#10b981',label:'Complete'}};
+
+function StepRow({step,row,onSet,indent,signal}){
+  const status=(row&&row.status)||'todo';
+  const mark=STEP_MARK[status];
+  const [noteOpen,setNoteOpen]=useState(false);
+  const hasExtra=step.notePrompt||step.datePrompt||step.choicePrompt;
+  return (
+    <div style={{borderBottom:`1px solid ${C.border}44`,padding:'9px 0 9px '+(indent?26:0)+'px'}}>
+      <div style={{display:'flex',alignItems:'center',gap:10}}>
+        <button onClick={()=>onSet(step.key,{status:STEP_NEXT[status]})}
+          title={`${mark.label} — click to mark ${STEP_MARK[STEP_NEXT[status]].label.toLowerCase()}`}
+          style={{width:22,height:22,flexShrink:0,borderRadius:6,cursor:'pointer',
+            border:`1px solid ${status==='todo'?C.border:mark.color}`,
+            background:status==='todo'?'none':mark.color+'22',
+            color:mark.color,fontSize:12,lineHeight:1,display:'flex',alignItems:'center',justifyContent:'center'}}>
+          {mark.box}
+        </button>
+        <div style={{flex:1,minWidth:0,fontSize:12.5,
+          color:status==='done'?C.muted:C.text,
+          textDecoration:status==='done'?'line-through':'none'}}>{step.label}</div>
+        {status==='doing'&&<span style={{fontSize:9,color:'#F59E0B',border:'1px solid #F59E0B55',
+          background:'#F59E0B18',borderRadius:20,padding:'2px 8px',flexShrink:0}}>In progress</span>}
+        {hasExtra&&(
+          <button onClick={()=>setNoteOpen(o=>!o)} title="Details"
+            style={{background:'none',border:'none',color:C.muted,cursor:'pointer',fontSize:11,flexShrink:0}}>
+            {noteOpen?'▴':'▾'} details
+          </button>
+        )}
+      </div>
+      {signal&&(
+        <div style={{marginLeft:32,marginTop:7,display:'flex',alignItems:'flex-start',gap:9,
+          background:`${C.accent}0e`,border:`1px solid ${C.accent}33`,borderRadius:8,padding:'8px 11px'}}>
+          <span style={{fontSize:11,flexShrink:0,marginTop:1}}>💡</span>
+          <div style={{flex:1,minWidth:0}}>
+            <div style={{fontSize:11,color:C.text,lineHeight:1.45}}>{signal.why}</div>
+            <div style={{display:'flex',gap:8,marginTop:6}}>
+              <button onClick={()=>onSet(step.key,{status:signal.suggest})}
+                style={{background:C.accent,border:'none',color:'#fff',borderRadius:6,
+                  padding:'4px 10px',fontSize:10.5,fontWeight:600,cursor:'pointer'}}>
+                Mark {signal.suggest==='done'?'complete':'being worked'}
+              </button>
+              <button onClick={()=>onSet(step.key,{dismissSignal:true})}
+                style={{background:'none',border:'none',color:C.muted,fontSize:10.5,cursor:'pointer'}}>
+                Not yet
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {hasExtra&&noteOpen&&(
+        <div style={{marginLeft:32,marginTop:8,display:'flex',flexDirection:'column',gap:7}}>
+          {step.notePrompt&&(
+            <div>
+              <div style={{fontSize:10,color:C.muted,marginBottom:3}}>{step.notePrompt}</div>
+              <textarea defaultValue={(row&&row.note)||''} rows={2}
+                onBlur={e=>onSet(step.key,{note:e.target.value})}
+                style={{width:'100%',padding:'6px 9px',borderRadius:7,border:`1px solid ${C.border}`,
+                  background:C.bg,color:C.text,fontSize:11.5,resize:'vertical',fontFamily:'inherit'}}/>
+            </div>
+          )}
+          {step.datePrompt&&(
+            <div>
+              <div style={{fontSize:10,color:C.muted,marginBottom:3}}>{step.datePrompt}</div>
+              <input type="date" defaultValue={(row&&row.due_date)?String(row.due_date).slice(0,10):''}
+                onChange={e=>onSet(step.key,{dueDate:e.target.value||null})}
+                style={{padding:'6px 9px',borderRadius:7,border:`1px solid ${C.border}`,
+                  background:C.bg,color:C.text,fontSize:11.5}}/>
+            </div>
+          )}
+          {step.choicePrompt&&(
+            <div>
+              <div style={{fontSize:10,color:C.muted,marginBottom:3}}>{step.choicePrompt}</div>
+              <select value={(row&&row.choice)||''} onChange={e=>onSet(step.key,{choice:e.target.value})}
+                style={{width:'100%',padding:'6px 9px',borderRadius:7,border:`1px solid ${C.border}`,
+                  background:C.bg,color:C.text,fontSize:11.5}}>
+                <option value="">— Choose —</option>
+                {(step.choices||[]).map(c=><option key={c} value={c}>{c}</option>)}
+              </select>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BuyerPlanPanel({toast}){
+  const[deals,setDeals]=useState([]);
+  const[dealId,setDealId]=useState('');
+  const[plan,setPlan]=useState(null);
+  const[loading,setLoading]=useState(true);
+  const[saving,setSaving]=useState(false);
+
+  useEffect(()=>{
+    api('/deals').then(d=>{
+      const list=Array.isArray(d)?d:[];
+      setDeals(list);
+      if(list.length)setDealId(list[0].id);
+      setLoading(false);
+    }).catch(()=>{setDeals([]);setLoading(false);});
+  },[]);
+
+  useEffect(()=>{
+    if(!dealId){setPlan(null);return;}
+    setPlan(null);
+    api(`/deals/${dealId}/steps`).then(r=>{if(r&&!r.error)setPlan(r);}).catch(()=>{});
+  },[dealId]);
+
+  const setStep=async(key,patch)=>{
+    if(!dealId)return;
+    setSaving(true);
+    const r=await api(`/deals/${dealId}/steps/${key}`,{method:'PATCH',body:JSON.stringify(patch)}).catch(()=>null);
+    setSaving(false);
+    if(!r||r.error){toast('Could not save that step');return;}
+    setPlan(r);
+    setDeals(ds=>ds.map(d=>d.id===dealId?{...d,buyerPlan:{done:r.done,doing:r.doing,total:r.total,pct:r.pct,current:r.current,signatureDate:r.signatureDate}}:d));
+  };
+
+  if(loading)return <div style={{color:C.muted,fontSize:12,padding:'30px 0'}}>Loading…</div>;
+  if(!deals.length)return (
+    <div style={{textAlign:'center',padding:'60px 20px',color:C.muted}}>
+      <div style={{fontSize:40,marginBottom:14}}>☑</div>
+      <div style={{fontSize:16,fontWeight:700,color:C.text,marginBottom:8}}>No deals yet</div>
+      <div style={{fontSize:13}}>Create a deal in the <strong style={{color:C.text}}>Deals</strong> tab, then track the buyer's steps here.</div>
+    </div>
+  );
+
+  const tpl=(plan&&plan.template)||[];
+  const rows=(plan&&plan.steps)||{};
+  const sigs=(plan&&plan.signals)||{};
+  const pct=(plan&&plan.pct)||0;
+
+  return (
+    <div>
+      <div style={{display:'flex',gap:12,alignItems:'center',marginBottom:16,flexWrap:'wrap'}}>
+        <select value={dealId} onChange={e=>setDealId(e.target.value)}
+          style={{padding:'8px 12px',borderRadius:8,border:`1px solid ${C.border}`,
+            background:C.card,color:C.text,fontSize:12.5,minWidth:230,cursor:'pointer'}}>
+          {deals.map(d=>(
+            <option key={d.id} value={d.id}>
+              {d.name}{d.account?` — ${d.account}`:''}{d.buyerPlan?` (${d.buyerPlan.pct}%)`:''}
+            </option>
+          ))}
+        </select>
+        {saving&&<span style={{fontSize:10,color:C.muted}}>Saving…</span>}
+      </div>
+
+      {!plan?(
+        <div style={{color:C.muted,fontSize:12,padding:'20px 0'}}>Loading the plan…</div>
+      ):(
+        <>
+          <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:'14px 18px',marginBottom:16}}>
+            <div style={{display:'flex',justifyContent:'space-between',alignItems:'baseline',marginBottom:8,flexWrap:'wrap',gap:8}}>
+              <div style={{fontSize:12,color:C.muted}}>
+                <strong style={{color:C.text,fontSize:15}}>{plan.done}</strong> of {plan.total} steps complete
+                {plan.doing>0&&<span style={{color:'#F59E0B'}}> · {plan.doing} being worked</span>}
+              </div>
+              <div style={{fontSize:11,color:C.muted}}>
+                {Object.keys(sigs).length>0&&(
+                  <span style={{color:C.accent,marginRight:10}}>
+                    💡 {Object.keys(sigs).length} suggested from buyer activity
+                  </span>
+                )}
+                {plan.current?<>Furthest: <strong style={{color:C.text}}>{plan.current}</strong></>:'Not started'}
+              </div>
+            </div>
+            <div style={{height:8,background:C.border,borderRadius:4,overflow:'hidden'}}>
+              <div style={{height:'100%',width:`${pct}%`,borderRadius:4,
+                background:pct>=70?'#10b981':pct>=35?'#F59E0B':C.accent,transition:'width .25s'}}/>
+            </div>
+            {plan.signatureDate&&(
+              <div style={{fontSize:11,color:C.muted,marginTop:8}}>
+                Mutually agreed signature date: <strong style={{color:C.text}}>{String(plan.signatureDate).slice(0,10)}</strong>
+                {plan.compellingEvent?<> · {plan.compellingEvent}</>:null}
+              </div>
+            )}
+          </div>
+
+          {/* Keyed on the deal: the note and date fields are uncontrolled, so the
+              rows must remount when you switch deals or you would be looking at
+              the previous deal's notes. */}
+          <div key={dealId} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:'4px 18px 10px'}}>
+            {tpl.map(step=>(
+              <div key={step.key}>
+                {step.children?(
+                  <div style={{paddingTop:12}}>
+                    <div style={{fontSize:10.5,fontWeight:700,color:C.muted,textTransform:'uppercase',
+                      letterSpacing:'.08em',padding:'4px 0 2px'}}>
+                      {step.label}
+                      <span style={{marginLeft:8,opacity:.7,textTransform:'none',letterSpacing:0,fontWeight:400}}>
+                        {step.children.filter(c=>rows[c.key]&&rows[c.key].status==='done').length}/{step.children.length}
+                      </span>
+                    </div>
+                    {step.children.map(c=>(
+                      <StepRow key={c.key} step={c} row={rows[c.key]} onSet={setStep} signal={sigs[c.key]} indent/>
+                    ))}
+                  </div>
+                ):(
+                  <StepRow step={step} row={rows[step.key]} onSet={setStep} signal={sigs[step.key]}/>
+                )}
+              </div>
+            ))}
+          </div>
+          <div style={{fontSize:10.5,color:C.muted,marginTop:10}}>
+            Click a box to cycle it: not started → being worked → complete. Progress and the
+            furthest step show on the Leadership dashboard.
+          </div>
+        </>
+      )}
     </div>
   );
 }
