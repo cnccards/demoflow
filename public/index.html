@@ -85,6 +85,7 @@ function SendBoardModal({onClose,onSent}){
   const[pdfUploading,setPdfUploading]=useState(false);
   const[logoUrl,setLogoUrl]=useState('');const[logoUploading,setLogoUploading]=useState(false);
   const[videoFilter,setVideoFilter]=useState('all');
+  const[tours,setTours]=useState([]);const[tourId,setTourId]=useState('');
 
   const uploadLogo=async(file)=>{
     if(!file)return;
@@ -139,6 +140,9 @@ function SendBoardModal({onClose,onSent}){
     setIntroBlob(null);setIntroPreviewUrl(null);setIntroRecordingPhase('idle');
   };
   useEffect(()=>{api('/videos').then(v=>{setVideos(v||[]);if(v&&v.length>0)setSelVids([v[0].id]);});},[]);
+  // The create form never offered a tour, so every tour had to be attached by
+  // reopening the board afterwards. The API accepted tourId on create all along.
+  useEffect(()=>{api('/tours').then(t=>setTours(Array.isArray(t)?t:[])).catch(()=>setTours([]));},[]);
   const toggle=id=>setSelVids(v=>v.includes(id)?v.filter(x=>x!==id):[...v,id]);
 
   const uploadIntroVideo=async(file)=>{
@@ -191,7 +195,7 @@ function SendBoardModal({onClose,onSent}){
     const selectedVids=videos.filter(v=>selVids.includes(v.id));
     const data=await api('/boards',{
       method:'POST',
-      body:JSON.stringify({title:demoTitle||`${prospect} Demo`,prospectOrg:prospect,prospectColor:color,prospectLogoUrl:logoUrl||undefined,videoIds:selVids,demoPackage:selectedVids.map(v=>v.title).join(', '),recipientName:name,recipientEmail:email,recipientRole:role,personalizedIntro:intro,resources,introVideoUrl:introVideoUrl||undefined,expiresAt:expiresAt||undefined}),
+      body:JSON.stringify({title:demoTitle||`${prospect} Demo`,prospectOrg:prospect,prospectColor:color,prospectLogoUrl:logoUrl||undefined,videoIds:selVids,demoPackage:selectedVids.map(v=>v.title).join(', '),recipientName:name,recipientEmail:email,recipientRole:role,personalizedIntro:intro,resources,introVideoUrl:introVideoUrl||undefined,expiresAt:expiresAt||undefined,tourId:tourId||null}),
     });
     setLoading(false);
     if(data?.board){
@@ -337,9 +341,28 @@ function SendBoardModal({onClose,onSent}){
           )}
         </div>
 
+        {/* INTERACTIVE TOUR */}
+        <div style={{marginBottom:14}}>
+          <label style={{fontSize:11,color:C.muted,display:'block',marginBottom:7}}>🗺 Interactive Demo Tour (optional)</label>
+          {tours.length===0?(
+            <div style={{border:`1px dashed ${C.border}`,borderRadius:8,padding:'11px 13px',color:C.muted,fontSize:11}}>
+              No tours yet — build one in the <strong style={{color:C.text}}>Tours</strong> tab, then attach it here.
+            </div>
+          ):(
+            <select value={tourId} onChange={e=>setTourId(e.target.value)}
+              style={{width:'100%',padding:'9px 11px',borderRadius:8,border:`1px solid ${C.border}`,background:C.bg,color:C.text,fontSize:12,cursor:'pointer'}}>
+              <option value="">— No tour —</option>
+              {tours.map(t=>(
+                <option key={t.id} value={t.id}>{t.title} ({t.step_count||0} steps)</option>
+              ))}
+            </select>
+          )}
+          <div style={{fontSize:10,color:C.muted,marginTop:4}}>The prospect clicks through this alongside the videos.</div>
+        </div>
+
         {/* RESOURCES */}
         <div style={{marginBottom:14}}>
-          <label style={{fontSize:11,color:C.muted,display:'block',marginBottom:7}}>📎 Resources & Links (optional)</label><button onClick={()=>{const tourUrl=window.location.origin+'/tour';if(!resources.find(r=>r.url===tourUrl)){setResources(prev=>[...prev,{type:'demo',title:'Interactive Product Tour',url:tourUrl}]);}}} style={{background:C.accent+'22',border:'1px solid '+C.accent+'55',color:C.accent,borderRadius:6,padding:'4px 10px',fontSize:11,cursor:'pointer',marginBottom:8,display:'block'}}>🎬 Add Interactive Tour</button>
+          <label style={{fontSize:11,color:C.muted,display:'block',marginBottom:7}}>📎 Resources & Links (optional)</label>
           {resources.map((r,i)=>(
             <div key={i} style={{display:'flex',gap:8,alignItems:'center',padding:'7px 10px',background:C.card,border:`1px solid ${C.border}`,borderRadius:8,marginBottom:6}}>
               <span style={{fontSize:13}}>{r.type==='pdf'?'📄':r.type==='demo'?'▶':'🔗'}</span>
@@ -4821,9 +4844,64 @@ function Dashboard(){
   const[tab,setTab]=useState('boards');const[sendModal,setSendModal]=useState(false);const[createRoom,setCreateRoom]=useState(false);
   const[modal,setModal]=useState(null);const[roomModal,setRoomModal]=useState(null);const[notif,setNotif]=useState(null);const[search,setSearch]=useState('');
   const[uploadModal,setUploadModal]=useState(false);const[recordModal,setRecordModal]=useState(false);const[videoFilter,setVideoFilter]=useState('all');
+  const[folders,setFolders]=useState([]);const[folderFilter,setFolderFilter]=useState('all');const[videoSearch,setVideoSearch]=useState('');
   const[boardHeat,setBoardHeat]=useState({});const[qaModal,setQaModal]=useState(null);const[mapModal,setMapModal]=useState(null);const[editBoard,setEditBoard]=useState(null);
 
   const toast=msg=>{setNotif(msg);setTimeout(()=>setNotif(null),4000);};
+
+  // ── Video folders ──
+  const createFolder=async()=>{
+    const name=(prompt('Name this folder')||'').trim();
+    if(!name)return;
+    const r=await api('/folders',{method:'POST',body:JSON.stringify({name})}).catch(e=>({error:String(e&&e.message||e)}));
+    if(!r||r.error){toast(r&&r.error?r.error:'Could not create that folder');return;}
+    setFolders(f=>[...f,r]);
+    setFolderFilter(r.id);
+    toast(`📁 ${r.name} created`);
+  };
+  const renameFolder=async(folder)=>{
+    const name=(prompt('Rename folder',folder.name)||'').trim();
+    if(!name||name===folder.name)return;
+    const r=await api(`/folders/${folder.id}`,{method:'PATCH',body:JSON.stringify({name})}).catch(e=>({error:String(e&&e.message||e)}));
+    if(!r||r.error){toast(r&&r.error?r.error:'Could not rename that folder');return;}
+    setFolders(f=>f.map(x=>x.id===folder.id?{...x,name:r.name}:x));
+    toast('Folder renamed');
+  };
+  const deleteFolder=async(id)=>{
+    const folder=folders.find(f=>f.id===id);
+    if(!folder)return;
+    const n=folder.video_count||0;
+    if(!confirm(`Delete the folder "${folder.name}"?` + (n?`\n\nThe ${n} video${n===1?'':'s'} inside will move to Unfiled, not be deleted.`:''))) return;
+    const r=await api(`/folders/${id}`,{method:'DELETE'}).catch(e=>({error:String(e&&e.message||e)}));
+    if(!r||r.error){toast('Could not delete that folder');return;}
+    setFolders(f=>f.filter(x=>x.id!==id));
+    setVideos(vs=>vs.map(v=>v.folder_id===id?{...v,folder_id:null}:v));
+    setFolderFilter('all');
+    toast('Folder deleted — its videos are in Unfiled');
+  };
+  // Counts live on the folder rows, so they have to move with the video.
+  const moveVideo=async(video,folderId)=>{
+    const prev=video.folder_id||null;
+    const next=folderId||null;
+    if(prev===next)return;
+    setVideos(vs=>vs.map(v=>v.id===video.id?{...v,folder_id:next}:v));
+    setFolders(fs=>fs.map(f=>{
+      if(f.id===prev)return{...f,video_count:Math.max(0,(f.video_count||0)-1)};
+      if(f.id===next)return{...f,video_count:(f.video_count||0)+1};
+      return f;
+    }));
+    const r=await api(`/videos/${video.id}/folder`,{method:'PATCH',body:JSON.stringify({folderId:next})}).catch(e=>({error:String(e&&e.message||e)}));
+    if(!r||r.error){
+      // Put it back rather than leaving the screen disagreeing with the server.
+      setVideos(vs=>vs.map(v=>v.id===video.id?{...v,folder_id:prev}:v));
+      setFolders(fs=>fs.map(f=>{
+        if(f.id===next)return{...f,video_count:Math.max(0,(f.video_count||0)-1)};
+        if(f.id===prev)return{...f,video_count:(f.video_count||0)+1};
+        return f;
+      }));
+      toast('Could not move that video');
+    }
+  };
   // If the account is moved to sandbox while someone is on a hidden tab,
   // send them somewhere that still exists rather than a blank pane.
   useEffect(()=>{
@@ -4847,7 +4925,7 @@ function Dashboard(){
       setUser(data.user);setOrg(data.org);
       setTier(data.tier||'full');setIsAdmin(!!data.isAdmin);
       setSandboxTabs(Array.isArray(data.sandboxTabs)&&data.sandboxTabs.length?data.sandboxTabs:['boards','videos','tours','profile']);
-      Promise.all([api('/boards'),api('/rooms').catch(()=>[]),api('/videos').catch(()=>[])]).then(([b,r,v])=>{setBoards(b||[]);setRooms(r||[]);setVideos(v||[]);setLoading(false);}).catch(()=>setLoading(false));
+      Promise.all([api('/boards'),api('/rooms').catch(()=>[]),api('/videos').catch(()=>[]),api('/folders').catch(()=>[])]).then(([b,r,v,f])=>{setBoards(b||[]);setRooms(r||[]);setVideos(v||[]);setFolders(f||[]);setLoading(false);}).catch(()=>setLoading(false));
     });
   },[]);
 
@@ -4868,7 +4946,7 @@ function Dashboard(){
   if(loading)return <div style={{height:'100vh',display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:16}}><Spinner/><div style={{color:C.muted,fontSize:13}}>Loading DemoFlow…</div></div>;
 
   // Grouped, and the panels that duplicated Deals (Deal Rooms, Hub) are gone.
-  const BUILD_STAMP='2026-12-04.19:20';
+  const BUILD_STAMP='2026-12-04.20:40';
   const NAV=[
     {group:'Sell'},
     {id:'boards',icon:'⊞',label:'DemoBoards'},
@@ -5090,16 +5168,64 @@ function Dashboard(){
               )}
             </div>
           )}
-          {tab==='videos'&&(
+          {tab==='videos'&&(()=>{
+            // Tag chips used to set state that nothing read, so clicking one
+            // highlighted it and showed the same grid. All three filters and
+            // the search box now actually narrow the list.
+            const q=videoSearch.trim().toLowerCase();
+            const shownVideos=videos.filter(v=>{
+              if(videoFilter!=='all'&&(v.tag||'other')!==videoFilter)return false;
+              if(folderFilter==='unfiled'&&v.folder_id)return false;
+              if(folderFilter!=='all'&&folderFilter!=='unfiled'&&v.folder_id!==folderFilter)return false;
+              if(q&&!String(v.title||'').toLowerCase().includes(q))return false;
+              return true;
+            });
+            return (
             <div>
               <div style={{display:'flex',gap:10,marginBottom:12,flexWrap:'wrap',alignItems:'center'}}>
                 <Btn onClick={()=>setUploadModal(true)} color={C.accent} style={{fontSize:12,padding:'9px 16px'}}>⬆ Upload Video</Btn>
                 <Btn onClick={()=>setRecordModal(true)} color='#7C3AED' style={{fontSize:12,padding:'9px 16px'}}>⏺ Record Screen</Btn>
                 <div style={{flex:1}}/>
+                <input value={videoSearch} onChange={e=>setVideoSearch(e.target.value)} placeholder="Search videos…"
+                  style={{padding:'6px 11px',borderRadius:8,border:`1px solid ${C.border}`,background:C.bg,color:C.text,fontSize:11,width:170}}/>
                 {['all','demo','product','intro','training','other'].map(tag=>(
                   <button key={tag} onClick={()=>setVideoFilter(tag)} style={{padding:'5px 12px',borderRadius:20,border:`1px solid ${videoFilter===tag?C.accent:C.border}`,background:videoFilter===tag?C.accent+'22':'none',color:videoFilter===tag?C.accent:C.muted,fontSize:11,cursor:'pointer',fontWeight:videoFilter===tag?700:400}}>{tag==='all'?'All':tag.charAt(0).toUpperCase()+tag.slice(1)}</button>
                 ))}
               </div>
+              {/* Folder rail */}
+              <div style={{display:'flex',gap:7,marginBottom:14,flexWrap:'wrap',alignItems:'center',
+                paddingBottom:12,borderBottom:`1px solid ${C.border}`}}>
+                <span style={{fontSize:10,color:C.muted,fontWeight:700,textTransform:'uppercase',letterSpacing:'.08em',marginRight:2}}>Folders</span>
+                {[{id:'all',name:'All videos',video_count:videos.length},
+                  ...folders,
+                  {id:'unfiled',name:'Unfiled',video_count:videos.filter(v=>!v.folder_id).length}].map(f=>(
+                  <button key={f.id} onClick={()=>setFolderFilter(f.id)}
+                    onDoubleClick={()=>{ if(f.id==='all'||f.id==='unfiled')return; renameFolder(f); }}
+                    title={f.id==='all'||f.id==='unfiled'?'':'Double-click to rename'}
+                    style={{padding:'5px 12px',borderRadius:8,cursor:'pointer',fontSize:11,
+                      border:`1px solid ${folderFilter===f.id?C.accent:C.border}`,
+                      background:folderFilter===f.id?C.accent+'22':'none',
+                      color:folderFilter===f.id?C.accent:C.muted,
+                      fontWeight:folderFilter===f.id?700:400}}>
+                    {f.id==='all'?'▦':f.id==='unfiled'?'○':'📁'} {f.name}
+                    <span style={{opacity:.6,marginLeft:5}}>{f.video_count||0}</span>
+                  </button>
+                ))}
+                <button onClick={createFolder} style={{padding:'5px 11px',borderRadius:8,cursor:'pointer',fontSize:11,
+                  border:`1px dashed ${C.border}`,background:'none',color:C.muted}}>+ New folder</button>
+                {folderFilter!=='all'&&folderFilter!=='unfiled'&&(
+                  <button onClick={()=>deleteFolder(folderFilter)} style={{padding:'5px 10px',borderRadius:8,cursor:'pointer',
+                    fontSize:11,border:`1px solid ${C.border}`,background:'none',color:'#f87171',marginLeft:'auto'}}
+                    title="Delete this folder — the videos inside it stay, and move to Unfiled">🗑 Delete folder</button>
+                )}
+              </div>
+              {videos.length>0&&shownVideos.length===0&&(
+                <div style={{textAlign:'center',padding:'40px 20px',color:C.muted,fontSize:13}}>
+                  No videos match {videoSearch?<>“{videoSearch}”</>:'these filters'}.
+                  <button onClick={()=>{setVideoSearch('');setVideoFilter('all');setFolderFilter('all');}}
+                    style={{marginLeft:8,background:'none',border:'none',color:C.accent,cursor:'pointer',fontSize:13}}>Clear filters</button>
+                </div>
+              )}
               {videos.length===0?(
                 <div style={{textAlign:'center',padding:'60px 20px',color:C.muted}}>
                   <div style={{fontSize:40,marginBottom:16}}>🎬</div>
@@ -5112,7 +5238,7 @@ function Dashboard(){
                 </div>
               ):(
                 <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(240px,1fr))',gap:14}}>
-                  {videos.map(v=>(
+                  {shownVideos.map(v=>(
                     <div key={v.id} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,overflow:'hidden'}}>
                       <div style={{background:C.surf,aspectRatio:'16/9',display:'flex',alignItems:'center',justifyContent:'center',position:'relative',cursor:'pointer'}} onClick={()=>window.open(v.url,'_blank')}>
                         {v.thumbnail_url?<img src={v.thumbnail_url} style={{width:'100%',height:'100%',objectFit:'cover'}} alt=""/>:<div style={{fontSize:32}}>▶</div>}
@@ -5122,12 +5248,19 @@ function Dashboard(){
                         <div style={{fontWeight:600,fontSize:13,marginBottom:4,color:C.text}}>{v.title||'Untitled video'}</div>
                         <div style={{fontSize:11,color:C.muted}}>{v.created_at&&!isNaN(new Date(v.created_at))?new Date(v.created_at).toLocaleDateString():'—'} · {v.views||0} views</div>
                         <div style={{marginTop:8}}>
-                          <select value={v.tag||'other'} onChange={async e=>{const t=e.target.value;await api(`/videos/${v.id}/tag`,{method:'PATCH',body:JSON.stringify({tag:t})});setVideos(vids=>vids.map(x=>x.id===v.id?{...x,tag:t}:x));}} style={{width:'100%',padding:'4px 8px',borderRadius:6,border:`1px solid ${C.border}`,background:C.card,color:C.muted,fontSize:10,marginBottom:6}}>
-                            {['demo','product','intro','training','other'].map(t=><option key={t} value={t}>{t.charAt(0).toUpperCase()+t.slice(1)}</option>)}
-                          </select>
+                          <div style={{display:'flex',gap:5,marginBottom:6}}>
+                            <select value={v.tag||'other'} onChange={async e=>{const t=e.target.value;const prev=v.tag||'other';setVideos(vids=>vids.map(x=>x.id===v.id?{...x,tag:t}:x));const r=await api(`/videos/${v.id}/tag`,{method:'PATCH',body:JSON.stringify({tag:t})}).catch(()=>null);if(!r||r.error){setVideos(vids=>vids.map(x=>x.id===v.id?{...x,tag:prev}:x));toast('Could not change that tag');}}} style={{flex:1,minWidth:0,padding:'4px 8px',borderRadius:6,border:`1px solid ${C.border}`,background:C.card,color:C.muted,fontSize:10}}>
+                              {['demo','product','intro','training','other'].map(t=><option key={t} value={t}>{t.charAt(0).toUpperCase()+t.slice(1)}</option>)}
+                            </select>
+                            <select value={v.folder_id||''} onChange={e=>moveVideo(v,e.target.value||null)} title="Move to a folder"
+                              style={{flex:1,minWidth:0,padding:'4px 8px',borderRadius:6,border:`1px solid ${C.border}`,background:C.card,color:v.folder_id?C.text:C.muted,fontSize:10}}>
+                              <option value="">○ Unfiled</option>
+                              {folders.map(f=><option key={f.id} value={f.id}>📁 {f.name}</option>)}
+                            </select>
+                          </div>
                         </div>
                         <div style={{display:'flex',gap:8}}>
-                          <Btn onClick={()=>{api(`/videos/${v.id}/tag`,{method:'PATCH',body:JSON.stringify({tag:v.tag||'other',important:!v.important})}).then(()=>setVideos(vids=>vids.map(x=>x.id===v.id?{...x,important:!v.important}:x)));}} color={v.important?'#92400e':'none'} style={{fontSize:10,padding:'5px 10px',border:`1px solid ${v.important?'#F59E0B':C.border}`,color:v.important?'#F59E0B':C.muted}} title={v.important?'Marked as key video':'Mark as key video (shows Request Pricing)'}>{v.important?'⭐ Key':'☆ Key'}</Btn>
+                          <Btn onClick={async()=>{const want=!v.important;setVideos(vids=>vids.map(x=>x.id===v.id?{...x,important:want}:x));const r=await api(`/videos/${v.id}/tag`,{method:'PATCH',body:JSON.stringify({important:want})}).catch(()=>null);if(!r||r.error){setVideos(vids=>vids.map(x=>x.id===v.id?{...x,important:!want}:x));toast('Could not save that');}else{toast(want?'⭐ Marked as a key video':'Key flag removed');}}} color={v.important?'#92400e':'none'} style={{fontSize:10,padding:'5px 10px',border:`1px solid ${v.important?'#F59E0B':C.border}`,color:v.important?'#F59E0B':C.muted}} title={v.important?'Marked as key video':'Mark as key video (shows Request Pricing)'}>{v.important?'⭐ Key':'☆ Key'}</Btn>
                           <Btn onClick={()=>navigator.clipboard.writeText(v.url).then(()=>toast('Link copied!'))} color={C.border} style={{flex:1,fontSize:10,padding:'5px 8px',color:C.text}}>Copy Link</Btn>
                           <Btn onClick={async()=>{if(confirm('Delete this video?')){await api(`/videos/${v.id}`,{method:'DELETE'});setVideos(vids=>vids.filter(x=>x.id!==v.id));}}} color='#7F1D1D' style={{fontSize:10,padding:'5px 10px'}}>🗑</Btn>
                         </div>
@@ -5168,7 +5301,8 @@ function Dashboard(){
               {uploadModal&&<UploadVideoModal onClose={()=>setUploadModal(false)} onSave={v=>{if(!v||!v.id)return;setVideos(vids=>[v,...vids]);setUploadModal(false);toast('Video uploaded!');}} toast={toast}/>}
               {recordModal&&<RecordModal onClose={()=>setRecordModal(false)} onSave={v=>{if(!v||!v.id)return;setVideos(vids=>[v,...vids]);setRecordModal(false);toast('Recording saved!');}} toast={toast}/>}
             </div>
-          )}
+            );
+          })()}
           {tab==='overview'&&(
             <div>
               <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:12,marginBottom:20}}>
