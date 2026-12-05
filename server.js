@@ -129,7 +129,7 @@ app.get('/login', (req, res) => {
 });
 // Printed on boot and served at /api/version, so "is the new build actually
 // live?" is a question with an answer rather than a guess.
-const BUILD_STAMP = '2026-12-05.13:05';
+const BUILD_STAMP = '2026-12-05.13:45';
 const BOOT_AT = new Date().toISOString();
 app.get('/api/version', (req, res) => res.json({ build: BUILD_STAMP, startedAt: BOOT_AT }));
 
@@ -328,6 +328,9 @@ app.get('/api/org', requireAuth, async (req, res) => {
 
 app.get('/api/boards', requireAuth, async (req, res) => {
   try {
+    // boards.template_id / public_embed are added by this migration. Without it a cold
+    // process queries a column that does not exist yet and the route 500s.
+    await ensureBoardTables().catch(() => {});
     const boards = await sql`
       SELECT b.*, bs.views, bs.recipient_count, bs.last_activity_at,
              r.name as recipient_name, r.email as recipient_email
@@ -1242,6 +1245,9 @@ app.patch('/api/videos/:id/folder', requireAuth, async (req, res) => {
 // Delete video
 app.delete('/api/videos/:id', requireAuth, async (req, res) => {
   try {
+    // boards.template_id / public_embed are added by this migration. Without it a cold
+    // process queries a column that does not exist yet and the route 500s.
+    await ensureBoardTables().catch(() => {});
     await sql`DELETE FROM videos WHERE id = ${req.params.id} AND org_id = ${req.user.orgId}`;
     res.json({ ok: true });
   } catch (err) {
@@ -1644,6 +1650,9 @@ async function ensureLeadTable() {
 // only for a board whose owner explicitly switched embedding on.
 app.get('/api/public/demo/:token', async (req, res) => {
   try {
+    // boards.template_id / public_embed are added by this migration. Without it a cold
+    // process queries a column that does not exist yet and the route 500s.
+    await ensureBoardTables().catch(() => {});
     const [board] = await sql`
       SELECT id, title, prospect_color, public_embed, booking_url, expires_at, org_id
       FROM boards WHERE share_token = ${req.params.token}`.catch(() => []);
@@ -1671,6 +1680,91 @@ app.get('/api/public/demo/:token', async (req, res) => {
   }
 });
 
+// Everything published to a website, with what came back from it.
+app.get('/api/website-demos', requireAuth, async (req, res) => {
+  try {
+    await ensureBoardTables();
+    const base = shareBase(req);
+    const demos = await sql`
+      SELECT id, title, share_token, created_at, prospect_color
+      FROM boards
+      WHERE org_id::text = ${String(req.user.orgId)} AND public_embed = TRUE
+      ORDER BY created_at DESC`.catch(() => []);
+    if (!demos.length) return res.json([]);
+
+    const ids = demos.map(d => String(d.id));
+    // One visitor is one child board, so the counts come from there.
+    const stats = await sql`
+      SELECT c.template_id::text AS tid,
+             COUNT(DISTINCT c.id)::int AS visitors,
+             MAX(bv.last_seen) AS last_visit,
+             COUNT(DISTINCT bv.email) FILTER (WHERE bv.email IS NOT NULL)::int AS people
+      FROM boards c
+      LEFT JOIN board_viewers bv ON bv.board_id::text = c.id::text
+      WHERE c.template_id::text = ANY(${ids}) AND c.org_id::text = ${String(req.user.orgId)}
+      GROUP BY c.template_id`.catch(() => []);
+    const watch = await sql`
+      SELECT c.template_id::text AS tid,
+             COALESCE(ROUND(AVG(w.pct)), 0)::int AS avg_pct,
+             COALESCE(SUM(w.seconds), 0)::int AS total_secs
+      FROM boards c
+      JOIN watch_events w ON w.board_id::text = c.id::text
+      WHERE c.template_id::text = ANY(${ids}) AND c.org_id::text = ${String(req.user.orgId)}
+      GROUP BY c.template_id`.catch(() => []);
+
+    const byId = {};
+    for (const r of stats) byId[r.tid] = { ...(byId[r.tid] || {}), ...r };
+    for (const r of watch) byId[r.tid] = { ...(byId[r.tid] || {}), ...r };
+
+    res.json(demos.map(d => {
+      const st = byId[String(d.id)] || {};
+      return {
+        id: d.id, title: d.title, createdAt: d.created_at, accent: d.prospect_color,
+        visitors: st.visitors || 0,
+        people: st.people || 0,
+        avgPct: st.avg_pct || 0,
+        totalSecs: st.total_secs || 0,
+        lastVisit: st.last_visit || null,
+        url: `${base}/embed/demo/${d.share_token}`,
+        snippet: `<iframe src="${base}/embed/demo/${d.share_token}" width="100%" height="640" `
+               + `style="border:0;border-radius:14px" loading="lazy" allowfullscreen `
+               + `title="Product demo"></iframe>`,
+      };
+    }));
+  } catch (err) {
+    console.error('website demos failed:', err);
+    res.json([]);
+  }
+});
+
+// Who has been through one of them.
+app.get('/api/website-demos/:id/visitors', requireAuth, async (req, res) => {
+  try {
+    // boards.template_id / public_embed are added by this migration. Without it a cold
+    // process queries a column that does not exist yet and the route 500s.
+    await ensureBoardTables().catch(() => {});
+    if (!(await ownsBoard(req.user.orgId, req.params.id))) return res.status(404).json(DENY);
+    const rows = await sql`
+      SELECT c.id AS board_id, c.created_at,
+             bv.name, bv.email, bv.role, bv.company, bv.last_seen,
+             COALESCE(ROUND(AVG(w.pct)), 0)::int AS avg_pct,
+             COALESCE(SUM(w.seconds), 0)::int AS secs,
+             COUNT(DISTINCT w.video_id)::int AS videos_watched
+      FROM boards c
+      LEFT JOIN board_viewers bv ON bv.board_id::text = c.id::text
+      LEFT JOIN watch_events w ON w.board_id::text = c.id::text
+      WHERE c.template_id::text = ${String(req.params.id)}
+        AND c.org_id::text = ${String(req.user.orgId)}
+      GROUP BY c.id, c.created_at, bv.name, bv.email, bv.role, bv.company, bv.last_seen
+      ORDER BY c.created_at DESC
+      LIMIT 300`.catch(() => []);
+    res.json(rows);
+  } catch (err) {
+    console.error('website demo visitors failed:', err);
+    res.json([]);
+  }
+});
+
 // The gate on a website demo. A visitor identifies themselves before watching,
 // which is the whole point: the customer gets a named lead and per-person
 // Demolytics rather than an anonymous view count. The board's domain lock is
@@ -1684,6 +1778,9 @@ app.post('/api/public/demo/:token/enter', contactLimit, async (req, res) => {
   }
   if (!String(name || '').trim()) return res.status(400).json({ error: 'Your name is required' });
   try {
+    // boards.template_id / public_embed are added by this migration. Without it a cold
+    // process queries a column that does not exist yet and the route 500s.
+    await ensureBoardTables().catch(() => {});
     const [board] = await sql`
       SELECT id, org_id, title, public_embed FROM boards WHERE share_token = ${req.params.token}`
       .catch(() => []);
@@ -1768,6 +1865,9 @@ app.post('/api/public/demo/:token/lead', contactLimit, async (req, res) => {
     return res.status(400).json({ error: 'A valid email is required' });
   }
   try {
+    // boards.template_id / public_embed are added by this migration. Without it a cold
+    // process queries a column that does not exist yet and the route 500s.
+    await ensureBoardTables().catch(() => {});
     const [board] = await sql`
       SELECT id, org_id, title, public_embed, created_by FROM boards
       WHERE share_token = ${req.params.token}`.catch(() => []);
@@ -1795,6 +1895,9 @@ app.post('/api/public/demo/:token/lead', contactLimit, async (req, res) => {
 // The snippet the customer pastes into their site.
 app.get('/api/boards/:id/embed', requireAuth, async (req, res) => {
   try {
+    // boards.template_id / public_embed are added by this migration. Without it a cold
+    // process queries a column that does not exist yet and the route 500s.
+    await ensureBoardTables().catch(() => {});
     if (!(await ownsBoard(req.user.orgId, req.params.id))) return res.status(404).json(DENY);
     const [board] = await sql`
       SELECT share_token, public_embed FROM boards
