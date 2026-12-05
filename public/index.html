@@ -3,9 +3,32 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>DemoFlow</title>
-<script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
-<script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
-<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<!-- Boot diagnostics. Must be first: capture=true catches <script> load failures,
+     which are what turn this page black when a CDN is unreachable. -->
+<script>
+(function(){
+  var boot = { errs: [], t0: Date.now() };
+  window.__DF_BOOT = boot;
+  window.addEventListener('error', function(e){
+    if (e && e.target && e.target.tagName === 'SCRIPT') {
+      boot.errs.push('Could not load script: ' + (e.target.src || '(inline)'));
+    } else if (e) {
+      boot.errs.push((e.message || String(e)) +
+        (e.filename ? '  [' + e.filename + ':' + e.lineno + ']' : ''));
+    }
+  }, true);
+  window.addEventListener('unhandledrejection', function(e){
+    var r = e && e.reason;
+    boot.errs.push('Unhandled promise rejection: ' + ((r && r.message) || r));
+  });
+})();
+</script>
+<!-- Versions are pinned deliberately. @babel/standalone was previously unpinned, which
+     means the tag resolved to whatever Babel published most recently; Babel 8 changed the
+     default JSX runtime in a way this UMD setup cannot survive. Do not drop the version. -->
+<script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:#08080F;font-family:-apple-system,'Inter',BlinkMacSystemFont,sans-serif;color:#F0F0FF;overflow:hidden}
@@ -5082,7 +5105,7 @@ function Dashboard(){
   if(loading)return <div style={{height:'100vh',display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:16}}><Spinner/><div style={{color:C.muted,fontSize:13}}>Loading DemoFlow…</div></div>;
 
   // Grouped, and the panels that duplicated Deals (Deal Rooms, Hub) are gone.
-  const BUILD_STAMP='2026-12-05.11:20';
+  const BUILD_STAMP='2026-12-05.13:45';
   const NAV=[
     {group:'Sell'},
     {id:'boards',icon:'⊞',label:'DemoBoards'},
@@ -5090,6 +5113,7 @@ function Dashboard(){
     {id:'videos',icon:'▶',label:'Video Library'},
     {id:'tours',icon:'🗺',label:'Tours'},
     {id:'plan',icon:'☑',label:'Buyer Plan'},
+    {id:'web',icon:'🌐',label:'Website Demos'},
     {group:'Intelligence'},
     {id:'leadership',icon:'📈',label:'Leadership'},
     {id:'inspect',icon:'🔍',label:'Deal Inspection'},
@@ -5165,11 +5189,11 @@ function Dashboard(){
       <div style={{flex:1,display:'flex',flexDirection:'column',overflow:'hidden'}}>
         <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'14px 24px',borderBottom:`1px solid ${C.border}`,background:C.surf,flexShrink:0}}>
           <div>
-            <div style={{fontSize:16,fontWeight:700}}>{tab==='admin'?'Admin':tab==='profile'?'Your Profile':tab==='leadership'?'Leadership':tab==='inspect'?'Deal Inspection':tab==='docs'?'Trust Pack':tab==='deals'?'Deals':tab==='crm'?'CRM Sync':tab==='boards'?'DemoBoards':tab==='rooms'?'Deal Rooms':tab==='videos'?'Video Library':tab==='plan'?'Buyer Plan':tab==='tours'?'Interactive Tours':tab==='overview'?'Overview':tab==='api'?'Open API':tab==='team'?'Team Performance':tab==='demos'?'Demo Performance':tab==='signals'?'Signal Library':tab==='buyers'?'Buyer Groups':tab==='integrations'?'Integrations':tab==='nerve'?'Nerve Centre':tab==='leads'?'Tour Leads':'Demolytics'}</div>
-            <div style={{color:C.muted,fontSize:11,marginTop:1}}>{tab==='admin'?'Approve trials, and choose what each account can see':tab==='profile'?'Your name and face on every demo you send — buyers engage with a person':tab==='leadership'?'Pipeline, coverage, committee health and quantified ROI in one place':tab==='inspect'?'Every flag is something the buyer did or didn\u2019t do — not a rep\u2019s opinion':tab==='docs'?'Security, legal and privacy docs your champion can pull without chasing you':tab==='deals'?'Group demos into one journey — shared partner plan, notes and pipeline in one place':tab==='crm'?'Works with any CRM — webhook or REST, with your own field names':tab==='rooms'?'Champion enablement — build the internal business case':tab==='videos'?'Upload, record and manage your demo videos':tab==='plan'?'The buyer\u2019s steps to a decision — tick each one off as it is worked or done':tab==='tours'?'No-code product tours — upload screenshots, add hotspots, attach to boards':tab==='api'?'Integrate DemoFlow with your CRM, Slack, or any tool':tab==='team'?'Per-rep boards sent, views, and engagement rates':tab==='demos'?'Per-video performance across all boards and deals':tab==='buyers'?'All stakeholders per deal with organic viewer discovery':tab==='integrations'?'Connect DemoFlow to Slack, HubSpot, Zapier, Google Tag Manager, and more':tab==='nerve'?'AI engagement scores and deal signals — your hottest deals, ranked':'AI-powered demo automation with real-time engagement'}</div>
+            <div style={{fontSize:16,fontWeight:700}}>{tab==='admin'?'Admin':tab==='profile'?'Your Profile':tab==='leadership'?'Leadership':tab==='inspect'?'Deal Inspection':tab==='docs'?'Trust Pack':tab==='deals'?'Deals':tab==='crm'?'CRM Sync':tab==='boards'?'DemoBoards':tab==='rooms'?'Deal Rooms':tab==='videos'?'Video Library':tab==='web'?'Website Demos':tab==='plan'?'Buyer Plan':tab==='tours'?'Interactive Tours':tab==='overview'?'Overview':tab==='api'?'Open API':tab==='team'?'Team Performance':tab==='demos'?'Demo Performance':tab==='signals'?'Signal Library':tab==='buyers'?'Buyer Groups':tab==='integrations'?'Integrations':tab==='nerve'?'Nerve Centre':tab==='leads'?'Tour Leads':'Demolytics'}</div>
+            <div style={{color:C.muted,fontSize:11,marginTop:1}}>{tab==='admin'?'Approve trials, and choose what each account can see':tab==='profile'?'Your name and face on every demo you send — buyers engage with a person':tab==='leadership'?'Pipeline, coverage, committee health and quantified ROI in one place':tab==='inspect'?'Every flag is something the buyer did or didn\u2019t do — not a rep\u2019s opinion':tab==='docs'?'Security, legal and privacy docs your champion can pull without chasing you':tab==='deals'?'Group demos into one journey — shared partner plan, notes and pipeline in one place':tab==='crm'?'Works with any CRM — webhook or REST, with your own field names':tab==='rooms'?'Champion enablement — build the internal business case':tab==='videos'?'Upload, record and manage your demo videos':tab==='web'?'Demos published on a website — every visitor identifies themselves and gets their own private demo':tab==='plan'?'The buyer\u2019s steps to a decision — tick each one off as it is worked or done':tab==='tours'?'No-code product tours — upload screenshots, add hotspots, attach to boards':tab==='api'?'Integrate DemoFlow with your CRM, Slack, or any tool':tab==='team'?'Per-rep boards sent, views, and engagement rates':tab==='demos'?'Per-video performance across all boards and deals':tab==='buyers'?'All stakeholders per deal with organic viewer discovery':tab==='integrations'?'Connect DemoFlow to Slack, HubSpot, Zapier, Google Tag Manager, and more':tab==='nerve'?'AI engagement scores and deal signals — your hottest deals, ranked':'AI-powered demo automation with real-time engagement'}</div>
           </div>
           <div style={{display:'flex',gap:9,alignItems:'center'}}>
-            {tab==='rooms'?<Btn onClick={()=>setCreateRoom(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>+ New Deal Room</Btn>:tab==='videos'?<Btn onClick={()=>setUploadModal(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>⬆ Upload Video</Btn>:(tab==='plan'||tab==='api'||tab==='team'||tab==='demos'||tab==='buyers'||tab==='analytics'||tab==='integrations'||tab==='nerve'||tab==='tours'||tab==='deals'||tab==='crm'||tab==='inspect'||tab==='docs'||tab==='leadership'||tab==='profile'||tab==='admin')?null:<><a href='/tour' target='_blank' rel='noopener' style={{color:C.muted,fontSize:12,textDecoration:'none',marginRight:12,opacity:0.75}}>🎬 See how it works</a><Btn onClick={()=>{navigator.clipboard?.writeText(`${window.location.origin}/tour`).then(()=>toast('🔗 Tour link copied!'));}} color={C.border} style={{fontSize:11,padding:'7px 13px',color:C.text,marginRight:6}} title="Copy shareable tour link">🗺 Tour Link</Btn><Btn onClick={()=>setSendModal(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>+ Create New Demo</Btn></>}
+            {tab==='rooms'?<Btn onClick={()=>setCreateRoom(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>+ New Deal Room</Btn>:tab==='videos'?<Btn onClick={()=>setUploadModal(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>⬆ Upload Video</Btn>:(tab==='web'||tab==='plan'||tab==='api'||tab==='team'||tab==='demos'||tab==='buyers'||tab==='analytics'||tab==='integrations'||tab==='nerve'||tab==='tours'||tab==='deals'||tab==='crm'||tab==='inspect'||tab==='docs'||tab==='leadership'||tab==='profile'||tab==='admin')?null:<><a href='/tour' target='_blank' rel='noopener' style={{color:C.muted,fontSize:12,textDecoration:'none',marginRight:12,opacity:0.75}}>🎬 See how it works</a><Btn onClick={()=>{navigator.clipboard?.writeText(`${window.location.origin}/tour`).then(()=>toast('🔗 Tour link copied!'));}} color={C.border} style={{fontSize:11,padding:'7px 13px',color:C.text,marginRight:6}} title="Copy shareable tour link">🗺 Tour Link</Btn><Btn onClick={()=>setSendModal(true)} color={C.accent} style={{fontSize:11,padding:'7px 13px'}}>+ Create New Demo</Btn></>}
           </div>
         </div>
         <div style={{flex:1,overflowY:'auto',padding:22}}>
@@ -5482,6 +5506,7 @@ function Dashboard(){
           {tab==='api'&&<ApiPanel/>}
           {tab==='tours'&&<ToursPanel toast={toast}/>}
           {tab==='plan'&&<BuyerPlanPanel toast={toast}/>}
+          {tab==='web'&&<WebsiteDemoPanel toast={toast}/>}
         </div>
       </div>
 
@@ -5902,6 +5927,105 @@ function EmbedBoardModal({boardId,onClose,toast,onChange}){
   );
 }
 
+// ── WEBSITE DEMOS ─────────────────────────────────────────────────────────────
+function WebsiteDemoPanel({toast}){
+  const[demos,setDemos]=useState(null);
+  const[open,setOpen]=useState(null);
+  const[visitors,setVisitors]=useState(null);
+  const[copied,setCopied]=useState(null);
+
+  useEffect(()=>{api('/website-demos').then(d=>setDemos(Array.isArray(d)?d:[])).catch(()=>setDemos([]));},[]);
+  useEffect(()=>{
+    if(!open){setVisitors(null);return;}
+    setVisitors(null);
+    api(`/website-demos/${open}/visitors`).then(d=>setVisitors(Array.isArray(d)?d:[])).catch(()=>setVisitors([]));
+  },[open]);
+
+  const fmtSecs=n=>{n=Math.round(n||0);const m=Math.floor(n/60);return m?`${m}m ${n%60}s`:`${n}s`;};
+  const ago=d=>{if(!d)return 'never';const h=(Date.now()-new Date(d))/36e5;
+    if(h<1)return 'just now'; if(h<24)return Math.round(h)+'h ago'; return Math.round(h/24)+'d ago';};
+
+  if(demos===null)return <div style={{color:C.muted,fontSize:12,padding:'30px 0'}}>Loading…</div>;
+  if(!demos.length)return (
+    <div style={{textAlign:'center',padding:'60px 20px',color:C.muted}}>
+      <div style={{fontSize:40,marginBottom:14}}>🌐</div>
+      <div style={{fontSize:16,fontWeight:700,color:C.text,marginBottom:8}}>No website demos yet</div>
+      <div style={{fontSize:13,maxWidth:420,margin:'0 auto',lineHeight:1.6}}>
+        In <strong style={{color:C.text}}>DemoBoards</strong>, create a new demo and choose
+        <strong style={{color:C.text}}> 🌐 Put on my website</strong>. You get an embed code to paste
+        into your site, and everyone who watches shows up here.
+      </div>
+    </div>
+  );
+
+  return (
+    <div style={{display:'flex',flexDirection:'column',gap:12}}>
+      {demos.map(d=>(
+        <div key={d.id} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:'15px 18px'}}>
+          <div style={{display:'flex',gap:12,alignItems:'flex-start',flexWrap:'wrap'}}>
+            <div style={{flex:1,minWidth:200}}>
+              <div style={{fontSize:14,fontWeight:700,color:C.text}}>{d.title}</div>
+              <div style={{fontSize:10.5,color:C.muted,marginTop:3}}>
+                Published {new Date(d.createdAt).toLocaleDateString()} · last visit {ago(d.lastVisit)}
+              </div>
+            </div>
+            <div style={{display:'flex',gap:22,flexShrink:0}}>
+              {[[d.visitors,'visitors'],[d.people,'named'],[d.avgPct+'%','avg watched'],[fmtSecs(d.totalSecs),'watch time']].map(([v,l])=>(
+                <div key={l} style={{textAlign:'right'}}>
+                  <div style={{fontSize:17,fontWeight:800,color:d.visitors?C.text:C.muted}}>{v}</div>
+                  <div style={{fontSize:9.5,color:C.muted,textTransform:'uppercase',letterSpacing:'.06em'}}>{l}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div style={{display:'flex',gap:9,alignItems:'center',marginTop:12,flexWrap:'wrap'}}>
+            <button onClick={()=>{navigator.clipboard?.writeText(d.snippet);setCopied(d.id);setTimeout(()=>setCopied(null),2000);}}
+              style={{background:copied===d.id?'none':C.accent,border:copied===d.id?`1px solid ${C.green}`:'none',
+                color:copied===d.id?C.green:'#fff',borderRadius:7,padding:'6px 13px',fontSize:11,
+                fontWeight:700,cursor:'pointer'}}>
+              {copied===d.id?'✓ Copied':'Copy embed code'}
+            </button>
+            <a href={d.url} target="_blank" rel="noopener" style={{fontSize:11,color:C.accent,textDecoration:'none'}}>Preview →</a>
+            <button onClick={()=>setOpen(open===d.id?null:d.id)}
+              style={{background:'none',border:'none',color:C.muted,fontSize:11,cursor:'pointer',marginLeft:'auto'}}>
+              {open===d.id?'▴ Hide visitors':`▾ ${d.visitors} visitor${d.visitors===1?'':'s'}`}
+            </button>
+          </div>
+
+          {open===d.id&&(
+            <div style={{marginTop:12,borderTop:`1px solid ${C.border}`,paddingTop:11}}>
+              {visitors===null?(
+                <div style={{fontSize:11,color:C.muted}}>Loading…</div>
+              ):!visitors.length?(
+                <div style={{fontSize:11.5,color:C.muted,padding:'8px 0'}}>
+                  Nobody has been through this one yet. Paste the embed code into your site to start.
+                </div>
+              ):visitors.map(v=>(
+                <div key={v.board_id} style={{display:'flex',gap:11,alignItems:'center',padding:'8px 0',
+                  borderBottom:`1px solid ${C.border}44`,flexWrap:'wrap'}}>
+                  <div style={{flex:1,minWidth:170}}>
+                    <div style={{fontSize:12.5,color:C.text}}>{v.name||'(did not finish the form)'}</div>
+                    <div style={{fontSize:10.5,color:C.muted}}>
+                      {[v.role,v.company].filter(Boolean).join(' · ')||v.email||'—'}
+                    </div>
+                  </div>
+                  <div style={{fontSize:11,color:C.muted,minWidth:120}}>{v.email||''}</div>
+                  <div style={{fontSize:11,color:C.muted,width:92,textAlign:'right'}}>
+                    {v.videos_watched} video{v.videos_watched===1?'':'s'}
+                  </div>
+                  <div style={{width:58,textAlign:'right',fontSize:12,fontWeight:700,
+                    color:v.avg_pct>=60?C.green:v.avg_pct>=25?'#F59E0B':C.muted}}>{v.avg_pct}%</div>
+                  <div style={{width:64,textAlign:'right',fontSize:10.5,color:C.muted}}>{ago(v.last_seen)}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // ── TOURS PANEL ───────────────────────────────────────────────────────────────
 // ── DEMO HUB PANEL ────────────────────────────────────────────────────────────
 function HubPanel({tours}){
@@ -6315,6 +6439,65 @@ function ToursPanel({toast}){
 }
 
 ReactDOM.createRoot(document.getElementById('root')).render(<Dashboard/>);
+</script>
+<script>
+/* If React never mounts, say so instead of showing an empty black page. */
+(function(){
+  function panel(){
+    var root = document.getElementById('root');
+    if (root && root.children.length) return;          // mounted: nothing to do
+
+    var missing = [];
+    if (!window.React)    missing.push('React');
+    if (!window.ReactDOM) missing.push('ReactDOM');
+    if (!window.Babel)    missing.push('Babel');
+    var boot = window.__DF_BOOT || { errs: [] };
+
+    var wrap = document.createElement('div');
+    wrap.setAttribute('style', 'position:fixed;inset:0;z-index:99999;overflow:auto;' +
+      'background:#0B0817;color:#E6E3F2;padding:40px 24px;' +
+      "font:14px/1.6 -apple-system,'Segoe UI',system-ui,sans-serif");
+    var box = document.createElement('div');
+    box.setAttribute('style','max-width:620px;margin:0 auto');
+
+    function add(tag, style, text){
+      var el = document.createElement(tag);
+      if (style) el.setAttribute('style', style);
+      if (text != null) el.textContent = text;         // textContent: never inject markup
+      box.appendChild(el);
+      return el;
+    }
+
+    add('div','font-size:19px;font-weight:700;margin-bottom:10px','DemoFlow could not start');
+
+    if (missing.length) {
+      add('p','margin-bottom:14px;color:#B9B2D6',
+        'These libraries did not load: ' + missing.join(', ') + '.');
+      add('p','margin-bottom:14px;color:#B9B2D6',
+        'They are served from unpkg.com. If you are online and other sites work, ' +
+        'unpkg is most likely the problem rather than anything in your account.');
+    } else {
+      add('p','margin-bottom:14px;color:#B9B2D6',
+        'The libraries loaded, so this is an error inside the app itself.');
+    }
+
+    if (boot.errs.length) {
+      add('div','font-weight:700;margin:18px 0 6px','What the browser reported');
+      var pre = add('pre','white-space:pre-wrap;word-break:break-word;background:#15112A;' +
+        'border:1px solid #2A2345;border-radius:8px;padding:12px;font-size:12px;color:#D6D0EC');
+      pre.textContent = boot.errs.slice(0, 8).join('\n\n');
+    }
+
+    var btn = add('button','margin-top:20px;background:#6C63FF;color:#fff;border:0;' +
+      'border-radius:8px;padding:9px 18px;font-size:13px;font-weight:600;cursor:pointer',
+      'Reload');
+    btn.onclick = function(){ location.reload(); };
+
+    wrap.appendChild(box);
+    document.body.appendChild(wrap);
+  }
+  setTimeout(panel, 12000);
+})();
 </script>
 </body>
 </html>
