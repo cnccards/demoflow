@@ -76,7 +76,7 @@ function Paywall({org}){
 }
 
 // ── SEND BOARD MODAL ──
-function SendBoardModal({onClose,onSent}){
+function SendBoardModal({onClose,onSent,onGoToTours}){
   const[name,setName]=useState('');const[email,setEmail]=useState('');const[role,setRole]=useState('');
   const[prospect,setProspect]=useState('');const[demoTitle,setDemoTitle]=useState('');
   const[selVids,setSelVids]=useState([]);const[color,setColor]=useState('#6C63FF');
@@ -246,6 +246,63 @@ function SendBoardModal({onClose,onSent}){
           <textarea value={intro} onChange={e=>setIntro(e.target.value)} placeholder={`Hi ${name||'there'}, I put together this demo specifically for ${prospect||'your team'}...`} rows={2} style={{width:'100%',boxSizing:'border-box',background:C.card,border:`1px solid ${C.border}`,borderRadius:8,padding:'9px 12px',color:C.text,fontSize:12,outline:'none',resize:'vertical'}}/>
         </div>
 
+        {/* INTERACTIVE TOUR */}
+        <div style={{marginBottom:16,border:`1px solid ${tourId?C.accent:C.border}`,borderRadius:10,
+          padding:'13px 15px',background:tourId?`${C.accent}0e`:'transparent'}}>
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:8,gap:10}}>
+            <label style={{fontSize:12.5,color:C.text,fontWeight:700}}>🗺 Interactive tour</label>
+            {tours.length>0&&(
+              <span style={{fontSize:10,color:tourId?C.accent:C.muted}}>
+                {tourId?'Attached':`${tours.length} available`}
+              </span>
+            )}
+          </div>
+          {tours.length===0?(
+            <div>
+              <div style={{color:C.muted,fontSize:11.5,marginBottom:9,lineHeight:1.5}}>
+                You haven't built a tour yet. A tour lets the prospect click through your
+                product themselves, at their own pace, instead of only watching video.
+              </div>
+              {onGoToTours&&(
+                <button onClick={onGoToTours} style={{background:'none',border:`1px solid ${C.accent}`,
+                  color:C.accent,borderRadius:7,padding:'6px 13px',fontSize:11,cursor:'pointer'}}>
+                  Build a tour →
+                </button>
+              )}
+            </div>
+          ):(
+            <>
+              <select value={tourId} onChange={e=>setTourId(e.target.value)}
+                style={{width:'100%',padding:'9px 11px',borderRadius:8,border:`1px solid ${C.border}`,
+                  background:C.bg,color:C.text,fontSize:12,cursor:'pointer'}}>
+                <option value="">— No tour —</option>
+                {tours.map(t=>(
+                  <option key={t.id} value={t.id}>
+                    {t.title} {t.step_count?`(${t.step_count} steps)`:'— no steps yet'}
+                  </option>
+                ))}
+              </select>
+              {(() => {
+                // A tour with no steps attaches without error and then renders
+                // nothing at all on the demo page. Say so rather than let it
+                // fail silently after the board has gone out.
+                const picked = tours.find(t => t.id === tourId);
+                if (picked && !picked.step_count) return (
+                  <div style={{fontSize:10.5,color:C.amber,marginTop:6,lineHeight:1.45}}>
+                    ⚠ "{picked.title}" has no steps yet, so nothing will show on the demo page.
+                    Add at least one step in the Tours tab first.
+                  </div>
+                );
+                return (
+                  <div style={{fontSize:10,color:C.muted,marginTop:6}}>
+                    The prospect clicks through this on the demo page, alongside the videos.
+                  </div>
+                );
+              })()}
+            </>
+          )}
+        </div>
+
         {/* INTRO VIDEO */}
         <div style={{marginBottom:14}}>
           <label style={{fontSize:11,color:C.muted,display:'block',marginBottom:7}}>🎥 Intro Video (optional — plays first for prospect)</label>
@@ -339,25 +396,6 @@ function SendBoardModal({onClose,onSent}){
           </div>
           </>
           )}
-        </div>
-
-        {/* INTERACTIVE TOUR */}
-        <div style={{marginBottom:14}}>
-          <label style={{fontSize:11,color:C.muted,display:'block',marginBottom:7}}>🗺 Interactive Demo Tour (optional)</label>
-          {tours.length===0?(
-            <div style={{border:`1px dashed ${C.border}`,borderRadius:8,padding:'11px 13px',color:C.muted,fontSize:11}}>
-              No tours yet — build one in the <strong style={{color:C.text}}>Tours</strong> tab, then attach it here.
-            </div>
-          ):(
-            <select value={tourId} onChange={e=>setTourId(e.target.value)}
-              style={{width:'100%',padding:'9px 11px',borderRadius:8,border:`1px solid ${C.border}`,background:C.bg,color:C.text,fontSize:12,cursor:'pointer'}}>
-              <option value="">— No tour —</option>
-              {tours.map(t=>(
-                <option key={t.id} value={t.id}>{t.title} ({t.step_count||0} steps)</option>
-              ))}
-            </select>
-          )}
-          <div style={{fontSize:10,color:C.muted,marginTop:4}}>The prospect clicks through this alongside the videos.</div>
         </div>
 
         {/* RESOURCES */}
@@ -928,21 +966,48 @@ function EditBoardModal({boardId,onClose,onSaved,toast}){
             <input value={bookingUrl} onChange={e=>setBookingUrl(e.target.value)} placeholder="https://calendly.com/…" style={inp}/></div>
         </div>
 
-        <div style={{marginBottom:14}}>
-          <label style={lbl}>🗺 Interactive Demo Tour (optional)</label>
+        <div style={{marginBottom:16,border:`1px solid ${tourId?C.accent:C.border}`,borderRadius:10,
+          padding:'13px 15px',background:tourId?`${C.accent}0e`:'transparent'}}>
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:8,gap:10}}>
+            <label style={{fontSize:12.5,color:C.text,fontWeight:700}}>🗺 Interactive tour</label>
+            {tours.length>0&&(
+              <span style={{fontSize:10,color:tourId?C.accent:C.muted}}>
+                {tourId?'Attached':`${tours.length} available`}
+              </span>
+            )}
+          </div>
           {tours.length===0?(
-            <div style={{border:`1px dashed ${C.border}`,borderRadius:8,padding:'11px 13px',color:C.muted,fontSize:11}}>
-              No tours yet — build one in the <strong style={{color:C.text}}>Tours</strong> tab, then attach it here.
+            <div style={{color:C.muted,fontSize:11.5,lineHeight:1.5}}>
+              You haven't built a tour yet. Build one in the <strong style={{color:C.text}}>Tours</strong> tab,
+              then reopen this board to attach it — the share link stays the same.
             </div>
           ):(
-            <select value={tourId} onChange={e=>setTourId(e.target.value)} style={{...inp,cursor:'pointer'}}>
-              <option value="">— No tour —</option>
-              {tours.map(t=>(
-                <option key={t.id} value={t.id}>{t.title} ({t.step_count||0} steps)</option>
-              ))}
-            </select>
+            <>
+              <select value={tourId} onChange={e=>setTourId(e.target.value)} style={{...inp,cursor:'pointer'}}>
+                <option value="">— No tour —</option>
+                {tours.map(t=>(
+                  <option key={t.id} value={t.id}>
+                    {t.title} {t.step_count?`(${t.step_count} steps)`:'— no steps yet'}
+                  </option>
+                ))}
+              </select>
+              {(() => {
+                const picked = tours.find(t => t.id === tourId);
+                if (picked && !picked.step_count) return (
+                  <div style={{fontSize:10.5,color:C.amber,marginTop:6,lineHeight:1.45}}>
+                    ⚠ "{picked.title}" has no steps yet, so nothing will show on the demo page.
+                    Add at least one step in the Tours tab first.
+                  </div>
+                );
+                return (
+                  <div style={{fontSize:10,color:C.muted,marginTop:6}}>
+                    Adding a tour to a board you already sent is safe — the link does not change,
+                    and anyone who opens it after you save will see the tour.
+                  </div>
+                );
+              })()}
+            </>
           )}
-          <div style={{fontSize:10,color:C.muted,marginTop:4}}>The prospect can click through this alongside the videos.</div>
         </div>
 
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
@@ -4986,7 +5051,7 @@ function Dashboard(){
   if(loading)return <div style={{height:'100vh',display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:16}}><Spinner/><div style={{color:C.muted,fontSize:13}}>Loading DemoFlow…</div></div>;
 
   // Grouped, and the panels that duplicated Deals (Deal Rooms, Hub) are gone.
-  const BUILD_STAMP='2026-12-05.01:40';
+  const BUILD_STAMP='2026-12-05.03:10';
   const NAV=[
     {group:'Sell'},
     {id:'boards',icon:'⊞',label:'DemoBoards'},
@@ -5391,7 +5456,7 @@ function Dashboard(){
       {qaModal&&<QAModal boardId={qaModal} onClose={()=>setQaModal(null)} toast={toast}/>}
       {mapModal&&<MAPModal boardId={mapModal} onClose={()=>setMapModal(null)} toast={toast}/>}
       {editBoard&&<EditBoardModal boardId={editBoard} toast={toast} onClose={()=>setEditBoard(null)} onSaved={ub=>{setBoards(prev=>prev.map(b=>b.id===ub.id?{...b,...ub}:b));}}/>}
-        {sendModal&&<SendBoardModal onClose={()=>setSendModal(false)} onSent={b=>{setBoards(prev=>[b,...prev]);toast('🚀 DemoBoard created');}}/>}
+        {sendModal&&<SendBoardModal onClose={()=>setSendModal(false)} onGoToTours={()=>{setSendModal(false);setTab('tours');}} onSent={b=>{setBoards(prev=>[b,...prev]);toast('🚀 DemoBoard created');}}/>}
       {createRoom&&<CreateRoomModal onClose={()=>setCreateRoom(false)} onCreated={r=>{setRooms(prev=>[r,...prev]);toast('🏛 Deal Room created! Copy the champion link to share.');}}/>}
       {modal&&<BoardModal boardId={modal} toast={toast} onClose={()=>setModal(null)}/>}
       {roomModal&&<RoomDetail roomId={roomModal} onClose={()=>setRoomModal(null)} toast={toast}/>}
