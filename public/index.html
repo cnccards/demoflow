@@ -4380,7 +4380,7 @@ function NerveCentrePanel(){
   useEffect(()=>{
     api('/boards').then(async d=>{
       if(!Array.isArray(d)){setLoading(false);return;}
-      setBoards(d);
+      setBoards(Array.isArray(d)?d:[]);
       // Load demolytics for each board to compute scores (up to 10 boards)
       const toLoad=d.slice(0,10);
       const scoreMap={};
@@ -4998,7 +4998,7 @@ function Dashboard(){
   const[user,setUser]=useState(null);const[org,setOrg]=useState(null);
   const[tier,setTier]=useState('full');const[isAdmin,setIsAdmin]=useState(false);
   const[sandboxTabs,setSandboxTabs]=useState(['boards','videos','tours','profile']);
-  const[boards,setBoards]=useState([]);const[rooms,setRooms]=useState([]);const[videos,setVideos]=useState([]);const[loading,setLoading]=useState(true);
+  const[boards,setBoards]=useState([]);const[rooms,setRooms]=useState([]);const[videos,setVideos]=useState([]);const[loading,setLoading]=useState(true);const[loadErr,setLoadErr]=useState('');
   const[tab,setTab]=useState('boards');const[sendModal,setSendModal]=useState(false);const[createRoom,setCreateRoom]=useState(false);
   const[modal,setModal]=useState(null);const[roomModal,setRoomModal]=useState(null);const[notif,setNotif]=useState(null);const[search,setSearch]=useState('');
   const[uploadModal,setUploadModal]=useState(false);const[recordModal,setRecordModal]=useState(false);const[videoFilter,setVideoFilter]=useState('all');
@@ -5084,7 +5084,7 @@ function Dashboard(){
       setUser(data.user);setOrg(data.org);
       setTier(data.tier||'full');setIsAdmin(!!data.isAdmin);
       setSandboxTabs(Array.isArray(data.sandboxTabs)&&data.sandboxTabs.length?data.sandboxTabs:['boards','videos','tours','profile']);
-      Promise.all([api('/boards'),api('/rooms').catch(()=>[]),api('/videos').catch(()=>[]),api('/folders').catch(()=>[])]).then(([b,r,v,f])=>{setBoards(b||[]);setRooms(r||[]);setVideos(v||[]);setFolders(f||[]);setLoading(false);}).catch(()=>setLoading(false));
+      Promise.all([api('/boards').catch(()=>[]),api('/rooms').catch(()=>[]),api('/videos').catch(()=>[]),api('/folders').catch(()=>[])]).then(([b,r,v,f])=>{/* api() returns the parsed body even on a 500, so an error object arrives here looking like data. An object passes a ||[] guard and then .filter throws, which unmounts the entire app. Coerce. */const arr=x=>Array.isArray(x)?x:[];if(!Array.isArray(b))setLoadErr('Could not load your demos. The server returned an error \u2014 try reloading.');setBoards(arr(b));setRooms(arr(r));setVideos(arr(v));setFolders(arr(f));setLoading(false);}).catch(()=>setLoading(false));
     });
   },[]);
 
@@ -5199,6 +5199,10 @@ function Dashboard(){
         <div style={{flex:1,overflowY:'auto',padding:22}}>
           {tab==='boards'&&(
             <div>
+              {loadErr&&<div style={{background:'#7F1D1D22',border:'1px solid #DC262655',color:'#FCA5A5',borderRadius:10,padding:'11px 14px',marginBottom:12,fontSize:12.5,display:'flex',alignItems:'center',justifyContent:'space-between',gap:12}}>
+                <span>{loadErr}</span>
+                <button onClick={()=>window.location.reload()} style={{background:'none',border:'1px solid #DC262655',color:'#FCA5A5',borderRadius:7,padding:'5px 11px',fontSize:11.5,fontWeight:600,cursor:'pointer',fontFamily:'inherit',flexShrink:0}}>Reload</button>
+              </div>}
               <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:14,gap:12}}>
                 <button onClick={()=>setSendModal(true)}
                   style={{display:'flex',alignItems:'center',gap:9,background:C.accent,border:'none',borderRadius:10,padding:'11px 18px',color:'#fff',fontSize:13,fontWeight:700,cursor:'pointer',fontFamily:'inherit',boxShadow:`0 8px 20px -8px ${C.accent}`,flexShrink:0}}
