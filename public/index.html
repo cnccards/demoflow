@@ -4949,6 +4949,7 @@ function Dashboard(){
   const[tab,setTab]=useState('boards');const[sendModal,setSendModal]=useState(false);const[createRoom,setCreateRoom]=useState(false);
   const[modal,setModal]=useState(null);const[roomModal,setRoomModal]=useState(null);const[notif,setNotif]=useState(null);const[search,setSearch]=useState('');
   const[uploadModal,setUploadModal]=useState(false);const[recordModal,setRecordModal]=useState(false);const[videoFilter,setVideoFilter]=useState('all');
+  const[embedBoard,setEmbedBoard]=useState(null);
   const[folders,setFolders]=useState([]);const[folderFilter,setFolderFilter]=useState('all');const[videoSearch,setVideoSearch]=useState('');
   const[boardHeat,setBoardHeat]=useState({});const[qaModal,setQaModal]=useState(null);const[mapModal,setMapModal]=useState(null);const[editBoard,setEditBoard]=useState(null);
 
@@ -5051,7 +5052,7 @@ function Dashboard(){
   if(loading)return <div style={{height:'100vh',display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:16}}><Spinner/><div style={{color:C.muted,fontSize:13}}>Loading DemoFlow…</div></div>;
 
   // Grouped, and the panels that duplicated Deals (Deal Rooms, Hub) are gone.
-  const BUILD_STAMP='2026-12-05.03:10';
+  const BUILD_STAMP='2026-12-05.09:30';
   const NAV=[
     {group:'Sell'},
     {id:'boards',icon:'⊞',label:'DemoBoards'},
@@ -5199,6 +5200,7 @@ function Dashboard(){
                         <button onClick={()=>setEditBoard(b.id)} title="Edit board" style={{width:28,height:28,background:'none',border:`1px solid ${C.border}`,borderRadius:6,color:C.muted,cursor:'pointer',fontSize:12,display:'flex',alignItems:'center',justifyContent:'center'}} onMouseEnter={e=>{e.currentTarget.style.borderColor='#7C3AED';e.currentTarget.style.color='#7C3AED';}} onMouseLeave={e=>{e.currentTarget.style.borderColor=C.border;e.currentTarget.style.color=C.muted;}}>✏️</button>
                         <button onClick={()=>setModal(b.id)} title="Analytics" style={{width:28,height:28,background:'none',border:`1px solid ${C.border}`,borderRadius:6,color:C.muted,cursor:'pointer',fontSize:12,display:'flex',alignItems:'center',justifyContent:'center'}} onMouseEnter={e=>{e.currentTarget.style.borderColor=C.accent;e.currentTarget.style.color=C.accent;}} onMouseLeave={e=>{e.currentTarget.style.borderColor=C.border;e.currentTarget.style.color=C.muted;}}>⊞</button>
                         <button onClick={()=>{navigator.clipboard?.writeText(`${window.location.origin}/share/${b.share_token}`);toast('🔗 Share link copied!');}} title="Copy link" style={{width:28,height:28,background:'none',border:`1px solid ${C.border}`,borderRadius:6,color:C.muted,cursor:'pointer',fontSize:12,display:'flex',alignItems:'center',justifyContent:'center'}} onMouseEnter={e=>{e.currentTarget.style.borderColor=C.green;e.currentTarget.style.color=C.green;}} onMouseLeave={e=>{e.currentTarget.style.borderColor=C.border;e.currentTarget.style.color=C.muted;}}>🔗</button>
+                        <button onClick={()=>setEmbedBoard(b.id)} title="Put this demo on a website" style={{width:28,height:28,background:'none',border:`1px solid ${b.public_embed?C.accent:C.border}`,borderRadius:6,color:b.public_embed?C.accent:C.muted,cursor:'pointer',fontSize:12,display:'flex',alignItems:'center',justifyContent:'center'}} onMouseEnter={e=>{e.currentTarget.style.borderColor=C.accent;e.currentTarget.style.color=C.accent;}} onMouseLeave={e=>{e.currentTarget.style.borderColor=b.public_embed?C.accent:C.border;e.currentTarget.style.color=b.public_embed?C.accent:C.muted;}}>{'</>'}</button>
                         <button onClick={()=>resendBoard(b.id)} title="Resend email" style={{width:28,height:28,background:'none',border:`1px solid ${C.border}`,borderRadius:6,color:C.muted,cursor:'pointer',fontSize:12,display:'flex',alignItems:'center',justifyContent:'center'}} onMouseEnter={e=>{e.currentTarget.style.borderColor=C.amber;e.currentTarget.style.color=C.amber;}} onMouseLeave={e=>{e.currentTarget.style.borderColor=C.border;e.currentTarget.style.color=C.muted;}}>↩</button>
                       </div>
                     </div>
@@ -5456,6 +5458,8 @@ function Dashboard(){
       {qaModal&&<QAModal boardId={qaModal} onClose={()=>setQaModal(null)} toast={toast}/>}
       {mapModal&&<MAPModal boardId={mapModal} onClose={()=>setMapModal(null)} toast={toast}/>}
       {editBoard&&<EditBoardModal boardId={editBoard} toast={toast} onClose={()=>setEditBoard(null)} onSaved={ub=>{setBoards(prev=>prev.map(b=>b.id===ub.id?{...b,...ub}:b));}}/>}
+        {embedBoard&&<EmbedBoardModal boardId={embedBoard} onClose={()=>setEmbedBoard(null)} toast={toast}
+          onChange={(id,en)=>setBoards(bs=>bs.map(x=>x.id===id?{...x,public_embed:en}:x))}/>}
         {sendModal&&<SendBoardModal onClose={()=>setSendModal(false)} onGoToTours={()=>{setSendModal(false);setTab('tours');}} onSent={b=>{setBoards(prev=>[b,...prev]);toast('🚀 DemoBoard created');}}/>}
       {createRoom&&<CreateRoomModal onClose={()=>setCreateRoom(false)} onCreated={r=>{setRooms(prev=>[r,...prev]);toast('🏛 Deal Room created! Copy the champion link to share.');}}/>}
       {modal&&<BoardModal boardId={modal} toast={toast} onClose={()=>setModal(null)}/>}
@@ -5754,6 +5758,116 @@ function BuyerPlanPanel({toast}){
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+// ── WEBSITE EMBED ─────────────────────────────────────────────────────────────
+// Puts a demo on the customer's own site. Boards are private by default, so
+// this is an explicit switch rather than something every share token allows.
+function EmbedBoardModal({boardId,onClose,toast,onChange}){
+  const[info,setInfo]=useState(null);
+  const[loading,setLoading]=useState(true);
+  const[busy,setBusy]=useState(false);
+  const[copied,setCopied]=useState(false);
+
+  useEffect(()=>{
+    api(`/boards/${boardId}/embed`).then(d=>{
+      if(d&&!d.error)setInfo(d);
+      setLoading(false);
+    }).catch(()=>setLoading(false));
+  },[boardId]);
+
+  const toggle=async(enabled)=>{
+    setBusy(true);
+    const d=await api(`/boards/${boardId}/embed`,{method:'PATCH',body:JSON.stringify({enabled})}).catch(()=>null);
+    setBusy(false);
+    if(!d||d.error){toast('Could not change that');return;}
+    setInfo(d);
+    onChange&&onChange(boardId,d.enabled);
+    toast(d.enabled?'Demo is live on the web':'Embedding turned off');
+  };
+
+  return (
+    <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.85)',zIndex:60,display:'flex',
+      alignItems:'center',justifyContent:'center',padding:20}} onClick={onClose}>
+    <div onClick={e=>e.stopPropagation()} style={{background:C.card,border:`1px solid ${C.border}`,
+      borderRadius:14,width:'100%',maxWidth:620,maxHeight:'88vh',overflowY:'auto',
+      animation:'slideUp .2s ease'}}>
+      <div style={{padding:'16px 20px',borderBottom:`1px solid ${C.border}`,display:'flex',
+        justifyContent:'space-between',alignItems:'center'}}>
+        <div style={{fontWeight:800,fontSize:16}}>Put this demo on a website</div>
+        <button onClick={onClose} style={{background:'none',border:'none',color:C.muted,
+          fontSize:19,cursor:'pointer',lineHeight:1}}>×</button>
+      </div>
+      <div style={{padding:'18px 20px'}}>
+      {loading?(
+        <div style={{color:C.muted,fontSize:12,padding:'20px 0'}}>Loading…</div>
+      ):!info?(
+        <div style={{color:C.muted,fontSize:12,padding:'20px 0'}}>Could not load the embed settings.</div>
+      ):(
+        <div style={{display:'flex',flexDirection:'column',gap:14}}>
+          <div style={{display:'flex',gap:13,alignItems:'flex-start',padding:'13px 15px',
+            border:`1px solid ${info.enabled?C.accent:C.border}`,borderRadius:10,
+            background:info.enabled?`${C.accent}0e`:'transparent'}}>
+            <div style={{flex:1}}>
+              <div style={{fontSize:13,fontWeight:700,color:C.text,marginBottom:4}}>
+                {info.enabled?'Live on the web':'Not published'}
+              </div>
+              <div style={{fontSize:11.5,color:C.muted,lineHeight:1.5}}>
+                {info.enabled
+                  ? 'Anyone with the embed code can watch this demo. No sign-in, no email required to press play.'
+                  : 'This demo is private. Turn this on to let anyone watch it from your website.'}
+              </div>
+            </div>
+            <Btn onClick={()=>toggle(!info.enabled)} color={info.enabled?C.border:C.accent}
+              style={{fontSize:11.5,padding:'8px 15px',flexShrink:0,
+                color:info.enabled?C.text:'#fff'}}>
+              {busy?'…':info.enabled?'Turn off':'Publish'}
+            </Btn>
+          </div>
+
+          {info.enabled&&(
+            <>
+              <div>
+                <div style={{fontSize:11,color:C.muted,marginBottom:6,display:'flex',
+                  justifyContent:'space-between',alignItems:'center'}}>
+                  <span>Paste this into the page where you want the demo</span>
+                  <button onClick={()=>{navigator.clipboard?.writeText(info.snippet);setCopied(true);setTimeout(()=>setCopied(false),2000);}}
+                    style={{background:'none',border:`1px solid ${C.border}`,color:copied?C.green:C.text,
+                      borderRadius:6,padding:'4px 11px',fontSize:11,cursor:'pointer'}}>
+                    {copied?'✓ Copied':'Copy'}
+                  </button>
+                </div>
+                <div style={{fontFamily:'monospace',fontSize:10.5,color:C.mutedL,background:C.surf,
+                  padding:'10px 12px',borderRadius:8,wordBreak:'break-all',lineHeight:1.6,
+                  border:`1px solid ${C.border}`}}>{info.snippet}</div>
+              </div>
+
+              <div style={{display:'flex',gap:9,alignItems:'center'}}>
+                <a href={info.url} target="_blank" rel="noopener"
+                  style={{fontSize:11.5,color:C.accent,textDecoration:'none'}}>
+                  Preview it →
+                </a>
+                <span style={{color:C.border}}>·</span>
+                <button onClick={()=>{navigator.clipboard?.writeText(info.url);toast('Link copied');}}
+                  style={{background:'none',border:'none',color:C.muted,fontSize:11.5,cursor:'pointer',padding:0}}>
+                  Copy the plain link
+                </button>
+              </div>
+
+              <div style={{fontSize:11,color:C.muted,lineHeight:1.6,borderTop:`1px solid ${C.border}`,paddingTop:12}}>
+                <strong style={{color:C.text}}>What you get back.</strong> Every visitor who watches
+                shows up in Demolytics with their watch time and heatmap, the same as a demo you sent —
+                marked as a website view so you can tell them apart. After someone finishes watching
+                they are asked for their details; anyone who leaves them appears under Tour Leads.
+              </div>
+            </>
+          )}
+        </div>
+      )}
+      </div>
+    </div>
     </div>
   );
 }
