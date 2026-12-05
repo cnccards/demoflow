@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Product demo</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;background:#0A0A12;color:#F0F0FF;
+    font-family:-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',sans-serif}
+  body{display:flex;flex-direction:column;overflow:hidden}
+  a{color:inherit}
+  .wrap{flex:1;display:flex;min-height:0}
+  .main{flex:1;display:flex;flex-direction:column;min-width:0;padding:14px}
+  .stage{flex:1;min-height:0;background:#000;border-radius:12px;overflow:hidden;
+    display:flex;align-items:center;justify-content:center;position:relative}
+  video{width:100%;height:100%;object-fit:contain;display:block;background:#000}
+  .side{width:232px;flex-shrink:0;border-left:1px solid #1C1C2E;padding:14px;
+    overflow-y:auto;display:flex;flex-direction:column;gap:8px}
+  .side h3{font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:#6B7280;
+    font-weight:700;margin-bottom:2px}
+  .vid{display:flex;gap:9px;align-items:center;padding:8px;border-radius:9px;cursor:pointer;
+    border:1px solid #1C1C2E;background:#111118;transition:border-color .15s,background .15s}
+  .vid:hover{border-color:#7C3AED66}
+  .vid.on{border-color:#7C3AED;background:#7C3AED14}
+  .vnum{width:21px;height:21px;border-radius:6px;background:#7C3AED22;color:#A778FF;
+    font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+  .vt{font-size:11.5px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  .bar{display:flex;align-items:center;gap:12px;padding:11px 16px;border-bottom:1px solid #1C1C2E;flex-shrink:0}
+  .title{font-size:13px;font-weight:700;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .cta{background:#7C3AED;color:#fff;text-decoration:none;font-size:11.5px;font-weight:700;
+    padding:7px 14px;border-radius:8px;white-space:nowrap}
+  .mid{height:100%;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;color:#6B7280}
+  .spin{width:22px;height:22px;border:2px solid #7C3AED33;border-top-color:#7C3AED;
+    border-radius:50%;animation:sp .8s linear infinite}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  .gate{position:absolute;inset:0;background:rgba(10,10,18,.94);display:flex;align-items:center;
+    justify-content:center;flex-direction:column;gap:9px;padding:24px;text-align:center;z-index:5}
+  .gate h4{font-size:16px}
+  .gate p{font-size:12px;color:#9CA3AF;max-width:300px;line-height:1.5}
+  .gate input{width:260px;padding:9px 11px;border-radius:8px;border:1px solid #2A2A40;
+    background:#111118;color:#F0F0FF;font-size:12.5px;font-family:inherit}
+  .gate button{padding:9px 20px;border-radius:8px;border:none;background:#7C3AED;color:#fff;
+    font-weight:700;font-size:12.5px;cursor:pointer;font-family:inherit}
+  .gate .skip{background:none;color:#6B7280;font-weight:500;font-size:11px}
+  .err{color:#F87171;font-size:11px;min-height:14px}
+  @media (max-width:720px){
+    .wrap{flex-direction:column}
+    .side{width:auto;border-left:none;border-top:1px solid #1C1C2E;max-height:150px;flex-direction:row}
+    .vid{min-width:170px}
+  }
+</style>
+</head>
+<body>
+<div class="bar">
+  <div class="title" id="title">Loading…</div>
+  <a class="cta" id="cta" style="display:none" target="_blank" rel="noopener"></a>
+</div>
+<div class="wrap">
+  <div class="main">
+    <div class="stage" id="stage"><div class="mid"><div class="spin"></div></div></div>
+  </div>
+  <div class="side" id="side"></div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var TOKEN = location.pathname.split('/').filter(Boolean).pop();
+  var SLICES = 20;
+  var data = null, idx = 0, videoEl = null;
+  var sessionKey = null, slices = new Array(SLICES).fill(0), lastSent = 0, gated = false;
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g,
+      function (c) { return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]); });
+  }
+  function newKey() { return Math.random().toString(36).slice(2) + Date.now().toString(36); }
+
+  // Same slice bitmap the hosted demo page records, so a view on a customer's
+  // website produces the same heatmap as a view of a link they sent.
+  function markSlice() {
+    if (!videoEl || !videoEl.duration) return;
+    var i = Math.min(SLICES - 1, Math.floor((videoEl.currentTime / videoEl.duration) * SLICES));
+    if (i >= 0) slices[i] = 1;
+  }
+  function report(force) {
+    if (!videoEl || !data || !data.videos[idx]) return;
+    var now = Date.now();
+    if (!force && now - lastSent < 8000) return;
+    lastSent = now;
+    try {
+      fetch('/api/share/' + encodeURIComponent(TOKEN) + '/watch', {
+        method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          videoId: data.videos[idx].id,
+          seconds: Math.round(videoEl.currentTime || 0),
+          duration: Math.round(videoEl.duration || 0),
+          sessionKey: sessionKey,
+          segments: slices.join(''),
+          source: 'embed'
+        })
+      }).catch(function () {});
+    } catch (e) {}
+  }
+
+  function renderList() {
+    document.getElementById('side').innerHTML =
+      '<h3>' + data.videos.length + (data.videos.length === 1 ? ' video' : ' videos') + '</h3>' +
+      data.videos.map(function (v, i) {
+        return '<div class="vid' + (i === idx ? ' on' : '') + '" data-i="' + i + '">' +
+               '<div class="vnum">' + (i + 1) + '</div>' +
+               '<div class="vt">' + esc(v.title || ('Video ' + (i + 1))) + '</div></div>';
+      }).join('');
+    Array.prototype.forEach.call(document.querySelectorAll('.vid'), function (el) {
+      el.addEventListener('click', function () { play(Number(el.getAttribute('data-i'))); });
+    });
+  }
+
+  function play(i) {
+    if (!data.videos[i]) return;
+    report(true);
+    idx = i;
+    slices = new Array(SLICES).fill(0);
+    sessionKey = newKey();
+    var v = data.videos[i];
+    document.getElementById('stage').innerHTML =
+      '<video id="v" controls playsinline preload="metadata" poster="' + esc(v.thumbnail_url || '') + '">' +
+      '<source src="' + esc(v.url || '') + '"></video>';
+    videoEl = document.getElementById('v');
+    bind();
+    renderList();
+    videoEl.play().catch(function () {});
+  }
+
+  function bind() {
+    videoEl.addEventListener('play', function () {
+      if (!sessionKey) sessionKey = newKey();
+    });
+    videoEl.addEventListener('timeupdate', function () { markSlice(); report(false); });
+    videoEl.addEventListener('pause', function () { markSlice(); report(true); });
+    videoEl.addEventListener('seeked', function () { markSlice(); report(true); });
+    videoEl.addEventListener('ended', function () {
+      markSlice(); report(true);
+      if (idx + 1 < data.videos.length) play(idx + 1);
+      else maybeGate();
+    });
+  }
+  window.addEventListener('pagehide', function () { markSlice(); report(true); });
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden') { markSlice(); report(true); }
+  });
+
+  // Asked only after they have watched something, never as a toll gate up front.
+  function maybeGate() {
+    if (gated) return;
+    try { if (sessionStorage.getItem('demo_lead_' + TOKEN)) return; } catch (e) {}
+    gated = true;
+    var g = document.createElement('div');
+    g.className = 'gate';
+    g.innerHTML =
+      '<h4>Want the follow-up?</h4>' +
+      '<p>Leave your details and we will send more, or get in touch.</p>' +
+      '<input id="ln" placeholder="Your name" autocomplete="name">' +
+      '<input id="le" placeholder="Work email" type="email" autocomplete="email">' +
+      '<input id="lc" placeholder="Company" autocomplete="organization">' +
+      '<div class="err" id="lerr"></div>' +
+      '<button id="lgo">Send it over</button>' +
+      '<button class="skip" id="lno">No thanks</button>';
+    document.getElementById('stage').appendChild(g);
+    document.getElementById('lno').onclick = function () { g.remove(); };
+    document.getElementById('lgo').onclick = function () {
+      var email = document.getElementById('le').value.trim();
+      var err = document.getElementById('lerr');
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { err.textContent = 'Please enter a valid email.'; return; }
+      err.textContent = '';
+      fetch('/api/public/demo/' + encodeURIComponent(TOKEN) + '/lead', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: document.getElementById('ln').value.trim(),
+          email: email,
+          company: document.getElementById('lc').value.trim()
+        })
+      }).then(function (r) { return r.json(); }).then(function (d) {
+        if (d && d.ok) {
+          try { sessionStorage.setItem('demo_lead_' + TOKEN, '1'); } catch (e) {}
+          g.innerHTML = '<h4>Thanks — that is on its way.</h4>';
+          setTimeout(function () { g.remove(); }, 2200);
+        } else { err.textContent = 'That did not send. Please try again.'; }
+      }).catch(function () { err.textContent = 'That did not send. Please try again.'; });
+    };
+  }
+
+  function fail(msg) {
+    document.getElementById('title').textContent = 'Demo unavailable';
+    document.getElementById('stage').innerHTML =
+      '<div class="mid"><div style="font-size:28px">\u{1F614}</div><div>' + esc(msg) + '</div></div>';
+  }
+
+  fetch('/api/public/demo/' + encodeURIComponent(TOKEN))
+    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+    .then(function (res) {
+      if (!res.ok || !res.j || res.j.error) return fail((res.j && res.j.error) || 'This demo is not available.');
+      data = res.j;
+      if (!data.videos || !data.videos.length) return fail('This demo has no videos yet.');
+      document.getElementById('title').textContent = data.title || 'Product demo';
+      document.title = data.title || 'Product demo';
+      if (data.accent) {
+        Array.prototype.forEach.call(document.querySelectorAll('.cta'), function (e) {
+          e.style.background = data.accent;
+        });
+      }
+      if (data.bookingUrl) {
+        var c = document.getElementById('cta');
+        c.href = data.bookingUrl; c.textContent = 'Book a call'; c.style.display = '';
+        if (data.accent) c.style.background = data.accent;
+      }
+      idx = 0; renderList(); play(0);
+    })
+    .catch(function () { fail('Could not load this demo.'); });
+})();
+</script>
+</body>
+</html>
