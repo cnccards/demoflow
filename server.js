@@ -63,6 +63,9 @@ app.get('/room/:token', (req, res) => {
 app.get('/hub/:slug', (req, res) => {
   sendHtml(res, path.join(__dirname, 'public', 'hub', 'index.html'));
 });
+app.get('/embed/demo/:token', (req, res) => {
+  sendHtml(res, path.join(__dirname, 'public', 'embed', 'demo.html'));
+});
 app.get('/embed/tour/:id', (req, res) => {
   sendHtml(res, path.join(__dirname, 'public', 'embed', 'tour.html'));
 });
@@ -83,7 +86,7 @@ app.get('/login', (req, res) => {
 });
 // Printed on boot and served at /api/version, so "is the new build actually
 // live?" is a question with an answer rather than a guess.
-const BUILD_STAMP = '2026-12-05.01:40';
+const BUILD_STAMP = '2026-12-05.09:30';
 const BOOT_AT = new Date().toISOString();
 app.get('/api/version', (req, res) => res.json({ build: BUILD_STAMP, startedAt: BOOT_AT }));
 
@@ -455,6 +458,12 @@ async function ensureBoardTables() {
   await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS intro_video_url TEXT`.catch(() => {});
   await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ`.catch(() => {});
   await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS resources JSONB DEFAULT '[]'::jsonb`.catch(() => {});
+  // A board is private by default. Putting one on a public website is an
+  // explicit choice, so the embed route serves only boards flagged here.
+  await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS public_embed BOOLEAN DEFAULT FALSE`.catch(() => {});
+  // Where a view came from, so a website view is distinguishable from a view
+  // of a demo link sent to a named prospect.
+  await sql`ALTER TABLE watch_events ADD COLUMN IF NOT EXISTS source TEXT`.catch(() => {});
   // board_videos is stored as TEXT on both id columns on purpose. The videos and
   // boards tables predate this file and their id columns are not guaranteed to be
   // UUID — a UUID link table silently rejects every insert when they aren't.
@@ -1520,38 +1529,173 @@ app.post('/api/share/:token/view', async (req, res) => {
 // TOUR LEADS — gated demo gate captures
 // ═══════════════════════════════════════════════════════════════════════════════
 
+async function ensureLeadTable() {
+  return runOnce('ensureLeadTable', async () => {
+    await sql`CREATE TABLE IF NOT EXISTS tour_leads (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      name TEXT, email TEXT NOT NULL, company TEXT,
+      source TEXT DEFAULT 'tour_gate',
+      board_id UUID,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    )`.catch(() => {});
+    // Without this every organization's leads list showed everyone's leads.
+    await sql`ALTER TABLE tour_leads ADD COLUMN IF NOT EXISTS org_id TEXT`.catch(() => {});
+    await sql`ALTER TABLE tour_leads ADD COLUMN IF NOT EXISTS board_id UUID`.catch(() => {});
+    await sql`CREATE INDEX IF NOT EXISTS tour_leads_org_idx ON tour_leads (org_id)`.catch(() => {});
+    // Backfill from the board each lead created, where there is one.
+    await sql`UPDATE tour_leads l SET org_id = b.org_id::text
+              FROM boards b WHERE b.id::text = l.board_id::text AND l.org_id IS NULL`.catch(() => {});
+  });
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  WEBSITE DEMO EMBED
+//  A customer puts one of their demos on their own site. Visitors watch it
+//  there, and the watching lands in the same Demolytics as a demo they sent.
+// ══════════════════════════════════════════════════════════════════════════════
+
+// Public, and deliberately thin: no recipient list, no personalised intro, no
+// attached resources. Only what a stranger on a marketing page should see, and
+// only for a board whose owner explicitly switched embedding on.
+app.get('/api/public/demo/:token', async (req, res) => {
+  try {
+    const [board] = await sql`
+      SELECT id, title, prospect_color, public_embed, booking_url, expires_at, org_id
+      FROM boards WHERE share_token = ${req.params.token}`.catch(() => []);
+    if (!board || board.public_embed !== true) {
+      return res.status(404).json({ error: 'This demo is not available' });
+    }
+    if (board.expires_at && new Date(board.expires_at) < new Date()) {
+      return res.status(410).json({ error: 'This demo has expired' });
+    }
+    const videos = await sql`
+      SELECT v.id, v.title, v.url, v.thumbnail_url, v.duration
+      FROM videos v
+      JOIN board_videos bv ON bv.video_id::text = v.id::text
+      WHERE bv.board_id::text = ${String(board.id)}
+      ORDER BY bv.sort_order ASC`.catch(() => []);
+    res.json({
+      title: board.title,
+      accent: board.prospect_color || '#7C3AED',
+      bookingUrl: board.booking_url || '',
+      videos,
+    });
+  } catch (err) {
+    console.error('public demo error:', err);
+    res.status(500).json({ error: 'Could not load this demo' });
+  }
+});
+
+// A visitor who leaves an address on a public page is a lead, not a gated
+// prospect, so the board's domain lock does not apply here.
+app.post('/api/public/demo/:token/lead', async (req, res) => {
+  const { name, email, company } = req.body || {};
+  if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(email))) {
+    return res.status(400).json({ error: 'A valid email is required' });
+  }
+  try {
+    const [board] = await sql`
+      SELECT id, org_id, title, public_embed, created_by FROM boards
+      WHERE share_token = ${req.params.token}`.catch(() => []);
+    if (!board || board.public_embed !== true) return res.status(404).json({ error: 'Not available' });
+    await ensureLeadTable();
+    await sql`
+      INSERT INTO tour_leads (name, email, company, source, board_id, org_id)
+      VALUES (${String(name || '').slice(0, 120)}, ${String(email).toLowerCase()},
+              ${String(company || '').slice(0, 120)}, 'website_demo',
+              ${String(board.id)}, ${String(board.org_id)})
+      ON CONFLICT DO NOTHING`;
+    await logActivity({
+      orgId: board.org_id, boardId: board.id, kind: 'website_lead',
+      title: `${name || email} watched your website demo`,
+      body: `Left their details on "${board.title}".`,
+      payload: { email: String(email).toLowerCase(), company: company || '' },
+    }).catch(() => {});
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('website lead failed:', err);
+    res.status(500).json({ error: 'Could not save that' });
+  }
+});
+
+// The snippet the customer pastes into their site.
+app.get('/api/boards/:id/embed', requireAuth, async (req, res) => {
+  try {
+    if (!(await ownsBoard(req.user.orgId, req.params.id))) return res.status(404).json(DENY);
+    const [board] = await sql`
+      SELECT share_token, public_embed FROM boards
+      WHERE id::text = ${String(req.params.id)} AND org_id::text = ${String(req.user.orgId)}`;
+    if (!board) return res.status(404).json(DENY);
+    const base = shareBase(req);
+    res.json({
+      enabled: board.public_embed === true,
+      url: `${base}/embed/demo/${board.share_token}`,
+      snippet: `<iframe src="${base}/embed/demo/${board.share_token}" width="100%" height="640" `
+             + `style="border:0;border-radius:14px" loading="lazy" allowfullscreen `
+             + `title="Product demo"></iframe>`,
+    });
+  } catch (err) {
+    console.error('board embed snippet failed:', err);
+    res.status(500).json({ error: 'Failed' });
+  }
+});
+
+app.patch('/api/boards/:id/embed', requireAuth, async (req, res) => {
+  const enabled = req.body?.enabled === true;
+  try {
+    if (!(await ownsBoard(req.user.orgId, req.params.id))) return res.status(404).json(DENY);
+    await ensureBoardTables();
+    const [board] = await sql`
+      UPDATE boards SET public_embed = ${enabled}
+      WHERE id::text = ${String(req.params.id)} AND org_id::text = ${String(req.user.orgId)}
+      RETURNING share_token, public_embed`;
+    if (!board) return res.status(404).json(DENY);
+    const base = shareBase(req);
+    res.json({
+      enabled: board.public_embed === true,
+      url: `${base}/embed/demo/${board.share_token}`,
+      snippet: `<iframe src="${base}/embed/demo/${board.share_token}" width="100%" height="640" `
+             + `style="border:0;border-radius:14px" loading="lazy" allowfullscreen `
+             + `title="Product demo"></iframe>`,
+    });
+  } catch (err) {
+    console.error('board embed toggle failed:', err);
+    res.status(500).json({ error: 'Failed' });
+  }
+});
+
 app.post('/api/tour-leads', async (req, res) => {
   const { name, email, company, source } = req.body;
   if (!email) return res.status(400).json({ error: 'email required' });
   try {
-    await sql`
-      CREATE TABLE IF NOT EXISTS tour_leads (
-        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        name TEXT, email TEXT NOT NULL, company TEXT,
-        source TEXT DEFAULT 'tour_gate',
-        board_id UUID,
-        created_at TIMESTAMPTZ DEFAULT NOW()
-      )
-    `;
-
-    await sql`
-      INSERT INTO tour_leads (name, email, company, source)
-      VALUES (${name||''}, ${email.toLowerCase()}, ${company||''}, ${source||'tour_gate'})
-      ON CONFLICT DO NOTHING
-    `;
+    await ensureLeadTable();
 
     const boardId = uuidv4();
     const prospectOrg = company || (email.split('@')[1] || 'your company');
     const boardTitle = `${name || email} — ${prospectOrg}`;
 
+    // This gate is on our own marketing site, so the lead belongs to one
+    // specific organization. Picking whichever org sorted first by id was
+    // right with a single tenant and silently wrong with two, so the target
+    // is explicit now and the fallback announces itself.
+    const marketingOrg = process.env.MARKETING_ORG_ID || null;
+    if (!marketingOrg) console.warn('MARKETING_ORG_ID not set; using the oldest owner org for this lead.');
     const [ownerOrg] = await sql`SELECT o.id as org_id, u.id as user_id, u.email as rep_email, u.full_name as rep_name
       FROM organizations o
       JOIN memberships m ON m.org_id = o.id
       JOIN users u ON u.id = m.user_id
       WHERE m.role = 'owner'
+        AND (${marketingOrg}::text IS NULL OR o.id::text = ${marketingOrg}::text)
       ORDER BY o.id ASC
       LIMIT 1
     `.catch(() => [null]);
+
+    await sql`
+      INSERT INTO tour_leads (name, email, company, source, org_id)
+      VALUES (${name||''}, ${email.toLowerCase()}, ${company||''}, ${source||'tour_gate'},
+              ${ownerOrg ? String(ownerOrg.org_id) : null})
+      ON CONFLICT DO NOTHING
+    `.catch(e => console.error('lead insert failed:', e.message));
 
     let shareUrl = null;
     if (ownerOrg) {
@@ -1568,7 +1712,6 @@ app.post('/api/tour-leads', async (req, res) => {
 
       shareUrl = `${process.env.APP_URL || 'https://demoflow.onrender.com'}/share/${board.share_token}`;
 
-      await sql`ALTER TABLE tour_leads ADD COLUMN IF NOT EXISTS board_id UUID`.catch(() => {});
       await sql`UPDATE tour_leads SET board_id = ${boardId} WHERE email = ${email.toLowerCase()}`.catch(()=>{});
 
       sendEmail({
@@ -1600,10 +1743,19 @@ app.post('/api/tour-leads', async (req, res) => {
 
 app.get('/api/tour-leads', requireAuth, async (req, res) => {
   try {
-    await sql`CREATE TABLE IF NOT EXISTS tour_leads (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), name TEXT, email TEXT NOT NULL, company TEXT, source TEXT DEFAULT 'tour_gate', created_at TIMESTAMPTZ DEFAULT NOW())`;
-    const leads = await sql`SELECT * FROM tour_leads ORDER BY created_at DESC LIMIT 500`;
+    await ensureLeadTable();
+    // This used to select every row in the table, so each org saw every other
+    // org's captured leads. Rows predating org_id are matched through the
+    // board they created; anything still unattributed stays hidden.
+    const leads = await sql`
+      SELECT l.* FROM tour_leads l
+      LEFT JOIN boards b ON b.id::text = l.board_id::text
+      WHERE l.org_id::text = ${String(req.user.orgId)}
+         OR (l.org_id IS NULL AND b.org_id::text = ${String(req.user.orgId)})
+      ORDER BY l.created_at DESC LIMIT 500`;
     res.json(leads);
   } catch (err) {
+    console.error('tour-leads read failed:', err);
     res.status(500).json({ error: 'Failed to load leads' });
   }
 });
@@ -1670,7 +1822,8 @@ setTimeout(checkUnviewedBoards, 5 * 60 * 1000);
 // ── Watch time tracking ──
 app.post('/api/share/:token/watch', async (req, res) => {
   try {
-    const { videoId, seconds, duration, viewerKey, fwd, sessionKey, segments } = req.body || {};
+    const { videoId, seconds, duration, viewerKey, fwd, sessionKey, segments, source } = req.body || {};
+    const src = source === 'embed' ? 'embed' : null;
     if (!videoId) return res.json({ ok: true });
     const [board] = await sql`SELECT id FROM boards WHERE share_token = ${req.params.token}`;
     if (!board) return res.json({ ok: true });
@@ -1689,9 +1842,9 @@ app.post('/api/share/:token/watch', async (req, res) => {
     // it just writes a row per ping as before.
     if (sessionKey) {
       const ok = await sql`
-        INSERT INTO watch_events (board_id, viewer_id, video_id, seconds, duration, pct, session_key, segments, updated_at)
+        INSERT INTO watch_events (board_id, viewer_id, video_id, seconds, duration, pct, session_key, segments, source, updated_at)
         VALUES (${String(board.id)}, ${viewer ? viewer.id : null}, ${String(videoId)},
-                ${secs}, ${dur}, ${pct}, ${String(sessionKey)}, ${segs}, NOW())
+                ${secs}, ${dur}, ${pct}, ${String(sessionKey)}, ${segs}, ${src}, NOW())
         ON CONFLICT (board_id, video_id, session_key)
           WHERE session_key IS NOT NULL
         DO UPDATE SET
@@ -1699,6 +1852,7 @@ app.post('/api/share/:token/watch', async (req, res) => {
           pct       = GREATEST(watch_events.pct, EXCLUDED.pct),
           duration  = GREATEST(watch_events.duration, EXCLUDED.duration),
           viewer_id = COALESCE(watch_events.viewer_id, EXCLUDED.viewer_id),
+          source    = COALESCE(watch_events.source, EXCLUDED.source),
           segments  = CASE
             WHEN EXCLUDED.segments IS NULL THEN watch_events.segments
             WHEN watch_events.segments IS NULL THEN EXCLUDED.segments
@@ -3111,10 +3265,16 @@ app.post('/api/demo-request', async (req, res) => {
   const { name, email, company, role, message } = req.body;
   if (!email) return res.status(400).json({ error: 'email required' });
   try {
+    // Same as the tour gate: this is our own marketing site, so route it to a
+    // named organization rather than whichever one happens to sort first.
+    const marketingOrg = process.env.MARKETING_ORG_ID || null;
+    if (!marketingOrg) console.warn('MARKETING_ORG_ID not set; using the oldest owner org for this demo request.');
     const [ownerOrg] = await sql`
       SELECT o.id as org_id, u.id as user_id, u.email as rep_email, u.full_name as rep_name
       FROM organizations o JOIN memberships m ON m.org_id = o.id JOIN users u ON u.id = m.user_id
-      WHERE m.role = 'owner' ORDER BY o.id ASC LIMIT 1
+      WHERE m.role = 'owner'
+        AND (${marketingOrg}::text IS NULL OR o.id::text = ${marketingOrg}::text)
+      ORDER BY o.id ASC LIMIT 1
     `.catch(() => [null]);
 
     let shareUrl = null;
