@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg: #08080F;
+      --bg: #0B0817;   /* a touch of purple in the base, not plain black */
       --card: #12121E;
       --border: #1E1E30;
       --border-light: #2A2A42;
@@ -35,15 +35,23 @@
       -webkit-font-smoothing: antialiased;
     }
 
+    /* The old glow was one 800x600 ellipse sitting mostly above the viewport,
+       so almost none of it landed on screen and the page read as near-black.
+       Three overlapping washes, sized in percentages so they scale with the
+       window rather than shrinking on a large monitor. */
     body::before {
       content: '';
       position: fixed;
-      top: -20%;
-      left: 50%;
-      transform: translateX(-50%);
-      width: 800px;
-      height: 600px;
-      background: radial-gradient(ellipse, rgba(124, 58, 237, 0.18) 0%, transparent 70%);
+      inset: 0;
+      background:
+        radial-gradient(ellipse 95% 85% at 50% -8%,
+          rgba(124, 58, 237, 0.34) 0%,
+          rgba(124, 58, 237, 0.10) 45%,
+          transparent 72%),
+        radial-gradient(ellipse 70% 65% at 12% 108%,
+          rgba(139, 92, 246, 0.17) 0%, transparent 66%),
+        radial-gradient(ellipse 58% 55% at 92% 92%,
+          rgba(109, 40, 217, 0.14) 0%, transparent 64%);
       pointer-events: none;
       z-index: 0;
     }
