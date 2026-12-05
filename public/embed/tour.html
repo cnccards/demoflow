@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Tour</title>
-<script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
-<script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
 <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
@@ -30,15 +30,63 @@ function EmbedViewer(){
   const[tour,setTour]=useState(null);const[loading,setLoading]=useState(true);const[error,setError]=useState(null);
   const[step,setStep]=useState(0);const[activeHs,setActiveHs]=useState(null);
   const[done,setDone]=useState(false);
+  const sessionId=useRef(null);
+  const stepStart=useRef(Date.now());
+  const clicks=useRef(0);
+  const reported=useRef(new Set());
 
   useEffect(()=>{
     if(!TOUR_ID){setError('No tour ID.');setLoading(false);return;}
-    // Fetch tour publicly — the embed endpoint returns public tour data
-    fetch(`/api/tours/${TOUR_ID}/embed-data`).then(r=>r.json()).then(d=>{
-      if(d?.error){setError(d.error);setLoading(false);return;}
-      setTour(d);setLoading(false);
+    // This used to call /api/tours/:id/embed-data, which has never existed, so
+    // every embedded tour loaded an error. The real public endpoint is below,
+    // and it also fills {{company}} style tokens from the query string.
+    const qs=window.location.search||'';
+    fetch(`/api/public/tours/${TOUR_ID}/full${qs}`).then(r=>r.json()).then(d=>{
+      if(!d||d.error){setError((d&&d.error)||'Tour not found');setLoading(false);return;}
+      setTour({
+        title:(d.tour&&d.tour.title)||'Product tour',
+        accent:(d.tour&&d.tour.accent)||C.accent,
+        ctaLabel:(d.tour&&d.tour.ctaLabel)||'',
+        ctaUrl:(d.tour&&d.tour.ctaUrl)||'',
+        // The API returns imageUrl; this view reads image_url.
+        steps:(d.steps||[]).map(s=>({...s,image_url:s.imageUrl||s.image_url||''})),
+      });
+      setLoading(false);
+      startSession();
     }).catch(()=>{setError('Failed to load tour.');setLoading(false);});
   },[]);
+
+  // Embedded tours record the same way the hosted ones do, so a tour on a
+  // marketing page shows up in analytics instead of disappearing.
+  function startSession(){
+    const p=new URLSearchParams(window.location.search);
+    let key=null;
+    try{
+      key=sessionStorage.getItem('tour_'+TOUR_ID);
+      if(!key){key=Math.random().toString(36).slice(2)+Date.now().toString(36);
+        sessionStorage.setItem('tour_'+TOUR_ID,key);}
+    }catch(e){key=Math.random().toString(36).slice(2)+Date.now().toString(36);}
+    fetch(`/api/public/tours/${TOUR_ID}/session`,{method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({sessionKey:key,referrer:document.referrer||'',
+        company:p.get('company')||'',name:p.get('name')||''})})
+      .then(r=>r.json()).then(d=>{if(d&&d.sessionId)sessionId.current=d.sessionId;})
+      .catch(()=>{});
+  }
+
+  function reportStep(stepObj,completed){
+    if(!sessionId.current||!stepObj)return;
+    const once=stepObj.id+(completed?':done':'');
+    if(reported.current.has(once))return;
+    reported.current.add(once);
+    fetch(`/api/public/tours/${TOUR_ID}/step`,{method:'POST',keepalive:true,
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({sessionId:sessionId.current,stepId:stepObj.id,
+        dwellMs:Date.now()-stepStart.current,hotspotClicks:clicks.current,
+        completed:!!completed})}).catch(()=>{});
+    stepStart.current=Date.now();
+    clicks.current=0;
+  }
 
   if(loading)return(
     <div style={{height:'100vh',display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:12}}>
@@ -54,11 +102,23 @@ function EmbedViewer(){
   );
 
   if(done)return(
-    <div style={{height:'100vh',display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:12,animation:'fadeUp .3s ease'}}>
+    <div style={{height:'100vh',display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:11,animation:'fadeUp .3s ease',padding:20,textAlign:'center'}}>
       <div style={{fontSize:36}}>✅</div>
       <div style={{fontSize:16,fontWeight:700}}>Tour complete</div>
       <div style={{fontSize:12,color:C.muted}}>{tour?.title}</div>
-      <button onClick={()=>{setStep(0);setDone(false);}} style={{marginTop:8,padding:'8px 18px',borderRadius:8,background:C.accent,color:'#fff',fontWeight:600,fontSize:12,cursor:'pointer',border:'none'}}>
+      {tour&&tour.ctaUrl&&tour.ctaLabel&&(
+        <a href={tour.ctaUrl} target="_blank" rel="noopener"
+           onClick={()=>{if(sessionId.current)fetch(`/api/public/tours/${TOUR_ID}/cta`,{method:'POST',keepalive:true,
+             headers:{'Content-Type':'application/json'},
+             body:JSON.stringify({sessionId:sessionId.current})}).catch(()=>{});}}
+           style={{marginTop:6,padding:'10px 22px',borderRadius:8,background:tour.accent||C.accent,
+             color:'#fff',fontWeight:700,fontSize:13,textDecoration:'none'}}>
+          {tour.ctaLabel}
+        </a>
+      )}
+      <button onClick={()=>{setStep(0);setDone(false);reported.current=new Set();stepStart.current=Date.now();}}
+        style={{marginTop:4,padding:'8px 18px',borderRadius:8,background:'transparent',color:C.muted,
+          fontWeight:600,fontSize:12,cursor:'pointer',border:`1px solid ${C.border}`}}>
         ↺ Replay
       </button>
     </div>
@@ -70,9 +130,16 @@ function EmbedViewer(){
   const hotspots=current.hotspots||[];
   const isLast=step===steps.length-1;
 
-  function goStep(n){setActiveHs(null);setStep(n);}
-  function goNext(){if(isLast){setDone(true);}else{goStep(step+1);}}
+  function goStep(n){reportStep(current,false);setActiveHs(null);setStep(n);}
+  function goNext(){
+    if(isLast){reportStep(current,true);setDone(true);}
+    else{goStep(step+1);}
+  }
   function goPrev(){if(step>0)goStep(step-1);}
+  function toggleHs(id){
+    if(activeHs!==id)clicks.current+=1;
+    setActiveHs(activeHs===id?null:id);
+  }
 
   return(
     <div style={{height:'100vh',display:'flex',flexDirection:'column',animation:'fadeUp .25s ease'}}>
@@ -96,7 +163,7 @@ function EmbedViewer(){
             <img src={current.image_url} alt={current.title||''} style={{maxWidth:'100%',maxHeight:'calc(100vh - 160px)',objectFit:'contain',borderRadius:8,display:'block',boxShadow:'0 8px 32px rgba(0,0,0,.6)'}}/>
             {hotspots.map((hs,hi)=>(
               <div key={hs.id} style={{position:'absolute',left:`${hs.x}%`,top:`${hs.y}%`,transform:'translate(-50%,-50%)',zIndex:10}}>
-                <div onClick={()=>setActiveHs(activeHs===hs.id?null:hs.id)}
+                <div onClick={()=>toggleHs(hs.id)}
                   style={{width:22,height:22,borderRadius:'50%',background:activeHs===hs.id?C.accent:`${C.accent}cc`,color:'#fff',display:'flex',alignItems:'center',justifyContent:'center',fontSize:10,fontWeight:700,cursor:'pointer',boxShadow:`0 0 0 3px ${C.accent}44`,animation:'pulse 2s infinite'}}>
                   {hi+1}
                 </div>
@@ -120,7 +187,7 @@ function EmbedViewer(){
           {hotspots.length>0&&(
             <div style={{display:'flex',flexDirection:'column',gap:5}}>
               {hotspots.map((hs,hi)=>(
-                <div key={hs.id} onClick={()=>setActiveHs(activeHs===hs.id?null:hs.id)}
+                <div key={hs.id} onClick={()=>toggleHs(hs.id)}
                   style={{display:'flex',gap:7,alignItems:'flex-start',cursor:'pointer',padding:'6px 8px',borderRadius:6,background:activeHs===hs.id?`${C.accent}18`:C.card,border:`1px solid ${activeHs===hs.id?C.accent:C.border}`,transition:'all .15s'}}>
                   <div style={{width:16,height:16,borderRadius:'50%',background:C.accent,color:'#fff',display:'flex',alignItems:'center',justifyContent:'center',fontSize:8,fontWeight:700,flexShrink:0}}>{hi+1}</div>
                   <div style={{fontSize:10,color:C.text,lineHeight:1.4,flex:1}}>{hs.tooltip||`Point ${hi+1}`}</div>
