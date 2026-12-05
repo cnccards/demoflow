@@ -86,6 +86,7 @@ function SendBoardModal({onClose,onSent,onGoToTours}){
   const[logoUrl,setLogoUrl]=useState('');const[logoUploading,setLogoUploading]=useState(false);
   const[videoFilter,setVideoFilter]=useState('all');
   const[tours,setTours]=useState([]);const[tourId,setTourId]=useState('');
+  const[mode,setMode]=useState('prospect');   // 'prospect' | 'website'
 
   const uploadLogo=async(file)=>{
     if(!file)return;
@@ -190,12 +191,17 @@ function SendBoardModal({onClose,onSent,onGoToTours}){
   };
 
   const send=async()=>{
-    if(!name||!email||!prospect)return alert('Fill in prospect name, email, and company.');
+    if(mode==='website'){
+      if(!prospect)return alert('Give this demo a name first.');
+    } else if(!name||!email||!prospect){
+      return alert('Fill in prospect name, email, and company.');
+    }
+    if(selVids.length===0)return alert('Pick at least one video.');
     setLoading(true);
     const selectedVids=videos.filter(v=>selVids.includes(v.id));
     const data=await api('/boards',{
       method:'POST',
-      body:JSON.stringify({title:demoTitle||`${prospect} Demo`,prospectOrg:prospect,prospectColor:color,prospectLogoUrl:logoUrl||undefined,videoIds:selVids,demoPackage:selectedVids.map(v=>v.title).join(', '),recipientName:name,recipientEmail:email,recipientRole:role,personalizedIntro:intro,resources,introVideoUrl:introVideoUrl||undefined,expiresAt:expiresAt||undefined,tourId:tourId||null}),
+      body:JSON.stringify({title:demoTitle||`${prospect} Demo`,prospectOrg:prospect,prospectColor:color,prospectLogoUrl:logoUrl||undefined,videoIds:selVids,demoPackage:selectedVids.map(v=>v.title).join(', '),recipientName:mode==='website'?'':name,recipientEmail:mode==='website'?'':email,recipientRole:mode==='website'?'':role,personalizedIntro:mode==='website'?'':intro,resources,introVideoUrl:introVideoUrl||undefined,expiresAt:expiresAt||undefined,tourId:tourId||null,publicEmbed:mode==='website'}),
     });
     setLoading(false);
     if(data?.board){
@@ -215,12 +221,33 @@ function SendBoardModal({onClose,onSent,onGoToTours}){
     <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.85)',zIndex:50,display:'flex',alignItems:'center',justifyContent:'center',padding:20}}>
       <div style={{background:C.surf,border:`1px solid ${C.border}`,borderRadius:18,width:'100%',maxWidth:560,maxHeight:'90vh',overflowY:'auto',padding:28,position:'relative'}}>
         <button onClick={onClose} style={{position:'absolute',top:16,right:16,background:'none',border:'none',color:C.muted,cursor:'pointer',fontSize:19}}>✕</button>
-        <div style={{fontSize:17,fontWeight:800,marginBottom:4}}>Send a DemoBoard</div>
-        <div style={{color:C.muted,fontSize:12,marginBottom:20}}>Prospect picks ✅⭐🛑 for each video — greens autoplay, yellows prompt, reds removed.</div>
+        <div style={{fontSize:17,fontWeight:800,marginBottom:4}}>
+          {mode==='website'?'New website demo':'Send a DemoBoard'}
+        </div>
+        <div style={{color:C.muted,fontSize:12,marginBottom:14}}>
+          {mode==='website'
+            ? 'Anyone can watch this one. You get an embed code to paste into your site.'
+            : 'Prospect picks ✅⭐🛑 for each video — greens autoplay, yellows prompt, reds removed.'}
+        </div>
+        {/* A website demo has no recipient and sends no email, so asking for a
+            prospect's address would mean inventing one and mailing it. */}
+        <div style={{display:'flex',gap:7,marginBottom:16}}>
+          {[['prospect','📧 Send to a prospect'],['website','🌐 Put on my website']].map(([m,lbl])=>(
+            <button key={m} onClick={()=>setMode(m)} style={{flex:1,padding:'9px 10px',borderRadius:9,
+              fontSize:11.5,cursor:'pointer',fontWeight:mode===m?700:500,
+              border:`1px solid ${mode===m?C.accent:C.border}`,
+              background:mode===m?`${C.accent}1a`:'none',
+              color:mode===m?C.accent:C.muted}}>{lbl}</button>
+          ))}
+        </div>
         <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:11,marginBottom:14}}>
-          {[['Prospect Name *',name,setName,'text'],['Work Email *',email,setEmail,'email'],['Title / Role',role,setRole,'text'],['Company *',prospect,setProspect,'text']].map(([lbl,val,fn,type])=>(
-            <div key={lbl}><label style={{fontSize:11,color:C.muted,display:'block',marginBottom:5}}>{lbl}</label>
-            <input type={type} value={val} onChange={e=>fn(e.target.value)} style={{width:'100%',background:C.card,border:`1px solid ${C.border}`,borderRadius:8,padding:'9px 12px',color:C.text,fontSize:12,outline:'none'}}/></div>
+          {(mode==='website'
+            ? [['Name this demo *',prospect,setProspect,'text']]
+            : [['Prospect Name *',name,setName,'text'],['Work Email *',email,setEmail,'email'],['Title / Role',role,setRole,'text'],['Company *',prospect,setProspect,'text']]
+          ).map(([lbl,val,fn,type])=>(
+            <div key={lbl} style={mode==='website'?{gridColumn:'1 / -1'}:undefined}>
+              <label style={{fontSize:11,color:C.muted,display:'block',marginBottom:5}}>{lbl}</label>
+            <input type={type} value={val} onChange={e=>fn(e.target.value)} placeholder={mode==='website'?'e.g. Product overview':undefined} style={{width:'100%',background:C.card,border:`1px solid ${C.border}`,borderRadius:8,padding:'9px 12px',color:C.text,fontSize:12,outline:'none'}}/></div>
           ))}
         </div>
         <div style={{marginBottom:14}}>
@@ -303,6 +330,7 @@ function SendBoardModal({onClose,onSent,onGoToTours}){
           )}
         </div>
 
+        {mode!=='website'&&(<>
         {/* INTRO VIDEO */}
         <div style={{marginBottom:14}}>
           <label style={{fontSize:11,color:C.muted,display:'block',marginBottom:7}}>🎥 Intro Video (optional — plays first for prospect)</label>
@@ -398,6 +426,8 @@ function SendBoardModal({onClose,onSent,onGoToTours}){
           )}
         </div>
 
+        </>)}
+
         {/* RESOURCES */}
         <div style={{marginBottom:14}}>
           <label style={{fontSize:11,color:C.muted,display:'block',marginBottom:7}}>📎 Resources & Links (optional)</label>
@@ -474,7 +504,7 @@ function SendBoardModal({onClose,onSent,onGoToTours}){
           <div style={{fontSize:10,color:C.muted,marginTop:4}}>After this date the prospect will see an "expired" message.</div>
         </div>
         <Btn color={C.accent} onClick={send} disabled={loading||!name||!email||!prospect} style={{width:'100%',padding:'13px 0',fontSize:13}}>
-          {loading?'⟳ Creating Board…':'🚀 Send DemoBoard'}
+          {loading?'⟳ Creating…':mode==='website'?'🌐 Create & get embed code':'🚀 Send DemoBoard'}
         </Btn>
       </div>
     </div>
@@ -5052,7 +5082,7 @@ function Dashboard(){
   if(loading)return <div style={{height:'100vh',display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:16}}><Spinner/><div style={{color:C.muted,fontSize:13}}>Loading DemoFlow…</div></div>;
 
   // Grouped, and the panels that duplicated Deals (Deal Rooms, Hub) are gone.
-  const BUILD_STAMP='2026-12-05.09:30';
+  const BUILD_STAMP='2026-12-05.11:20';
   const NAV=[
     {group:'Sell'},
     {id:'boards',icon:'⊞',label:'DemoBoards'},
@@ -5460,7 +5490,7 @@ function Dashboard(){
       {editBoard&&<EditBoardModal boardId={editBoard} toast={toast} onClose={()=>setEditBoard(null)} onSaved={ub=>{setBoards(prev=>prev.map(b=>b.id===ub.id?{...b,...ub}:b));}}/>}
         {embedBoard&&<EmbedBoardModal boardId={embedBoard} onClose={()=>setEmbedBoard(null)} toast={toast}
           onChange={(id,en)=>setBoards(bs=>bs.map(x=>x.id===id?{...x,public_embed:en}:x))}/>}
-        {sendModal&&<SendBoardModal onClose={()=>setSendModal(false)} onGoToTours={()=>{setSendModal(false);setTab('tours');}} onSent={b=>{setBoards(prev=>[b,...prev]);toast('🚀 DemoBoard created');}}/>}
+        {sendModal&&<SendBoardModal onClose={()=>setSendModal(false)} onGoToTours={()=>{setSendModal(false);setTab('tours');}} onSent={b=>{setBoards(prev=>[b,...prev]);if(b&&b.public_embed){toast('🌐 Website demo created');setEmbedBoard(b.id);}else{toast('🚀 DemoBoard created');}}}/>}
       {createRoom&&<CreateRoomModal onClose={()=>setCreateRoom(false)} onCreated={r=>{setRooms(prev=>[r,...prev]);toast('🏛 Deal Room created! Copy the champion link to share.');}}/>}
       {modal&&<BoardModal boardId={modal} toast={toast} onClose={()=>setModal(null)}/>}
       {roomModal&&<RoomDetail roomId={roomModal} onClose={()=>setRoomModal(null)} toast={toast}/>}
