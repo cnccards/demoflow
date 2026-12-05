@@ -129,7 +129,7 @@ app.get('/login', (req, res) => {
 });
 // Printed on boot and served at /api/version, so "is the new build actually
 // live?" is a question with an answer rather than a guess.
-const BUILD_STAMP = '2026-12-05.10:40';
+const BUILD_STAMP = '2026-12-05.13:05';
 const BOOT_AT = new Date().toISOString();
 app.get('/api/version', (req, res) => res.json({ build: BUILD_STAMP, startedAt: BOOT_AT }));
 
@@ -335,7 +335,20 @@ app.get('/api/boards', requireAuth, async (req, res) => {
       LEFT JOIN board_summary bs ON bs.id = b.id
       LEFT JOIN LATERAL (SELECT name, email FROM recipients WHERE board_id = b.id LIMIT 1) r ON true
       WHERE b.org_id = ${req.user.orgId}
+        -- Website visitors each get their own board. Listing them here would
+        -- bury the real boards after a hundred visits, so they are counted on
+        -- the published demo they came from instead.
+        AND b.template_id IS NULL
       ORDER BY COALESCE(bs.last_activity_at, b.created_at) DESC`;
+
+    // How many people have been through each published website demo.
+    const visitorCounts = await sql`
+      SELECT template_id::text AS tid, COUNT(*)::int AS n
+      FROM boards WHERE org_id::text = ${String(req.user.orgId)} AND template_id IS NOT NULL
+      GROUP BY template_id`.catch(() => []);
+    const byTemplate = {};
+    for (const r of visitorCounts) byTemplate[r.tid] = r.n;
+    for (const b of boards) b.website_visitors = byTemplate[String(b.id)] || 0;
 
     // Attach each board's best engagement score + stakeholder count.
     await ensureViewerTables().catch(() => {});
@@ -507,6 +520,12 @@ async function ensureBoardTables() {
   // Where a view came from, so a website view is distinguishable from a view
   // of a demo link sent to a named prospect.
   await sql`ALTER TABLE watch_events ADD COLUMN IF NOT EXISTS source TEXT`.catch(() => {});
+  await sql`ALTER TABLE board_viewers ADD COLUMN IF NOT EXISTS company TEXT`.catch(() => {});
+  // A website visitor gets their own board, cut from the published one. This
+  // records which published demo it came from, so the copies can be grouped
+  // and kept out of the main board list.
+  await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS template_id UUID`.catch(() => {});
+  await sql`CREATE INDEX IF NOT EXISTS boards_template_idx ON boards (template_id)`.catch(() => {});
   // board_videos is stored as TEXT on both id columns on purpose. The videos and
   // boards tables predate this file and their id columns are not guaranteed to be
   // UUID — a UUID link table silently rejects every insert when they aren't.
@@ -537,7 +556,7 @@ async function ensureBoardTables() {
 }
 
 app.post('/api/boards', requireAuth, async (req, res) => {
-  const { title, prospectOrg, prospectColor, videoIds, demoPackage, recipientName, recipientEmail, recipientRole, personalizedIntro, resources, introVideoUrl, expiresAt, prospectLogoUrl, tourId } = req.body;
+  const { title, prospectOrg, prospectColor, videoIds, demoPackage, recipientName, recipientEmail, recipientRole, personalizedIntro, resources, introVideoUrl, expiresAt, prospectLogoUrl, tourId, publicEmbed } = req.body;
   if (!title || !prospectOrg) return res.status(400).json({ error: 'title and prospectOrg required' });
 
   const [org] = await sql`SELECT * FROM organizations WHERE id = ${req.user.orgId}`;
@@ -586,6 +605,15 @@ app.post('/api/boards', requireAuth, async (req, res) => {
 
     let recipient = null;
     let emailResult = null;
+    // A website demo is published at creation: there is no recipient to email,
+    // and the point of making it is the embed code.
+    if (publicEmbed === true) {
+      await sql`UPDATE boards SET public_embed = TRUE
+                WHERE id::text = ${String(boardId)} AND org_id::text = ${String(req.user.orgId)}`
+        .catch(e => console.error('publish on create failed:', e.message));
+      board.public_embed = true;
+    }
+
     if (recipientEmail) {
       const [rec] = await sql`
         INSERT INTO recipients (board_id, name, email, role)
@@ -1225,6 +1253,33 @@ app.delete('/api/videos/:id', requireAuth, async (req, res) => {
 // SHARE — public board viewer
 // ═══════════════════════════════════════════════════════════════════════════════
 
+// Every /api/share/:token route belongs to one prospect's board. A published
+// website demo is a template whose token is printed in the iframe on a public
+// page, so it must not reach any of them: visitors act on the private board cut
+// for them at the gate, never on the template. Registered before the routes
+// below so it guards all of them rather than each needing its own check.
+const _templateTokens = new Map();   // token -> {isTemplate, at}
+app.use('/api/share/:token', async (req, res, next) => {
+  const token = req.params.token;
+  if (!token) return next();
+  const hit = _templateTokens.get(token);
+  const now = Date.now();
+  if (hit && now - hit.at < 60_000) {
+    return hit.isTemplate ? res.status(404).json({ error: 'Demo not found' }) : next();
+  }
+  try {
+    const [b] = await sql`SELECT public_embed FROM boards WHERE share_token = ${token}`;
+    const isTemplate = !!(b && b.public_embed === true);
+    _templateTokens.set(token, { isTemplate, at: now });
+    if (_templateTokens.size > 5000) _templateTokens.clear();
+    if (isTemplate) return res.status(404).json({ error: 'Demo not found' });
+  } catch (err) {
+    // A lookup failure must not take the demo down for a real prospect.
+    console.error('share token guard failed:', err.message);
+  }
+  next();
+});
+
 app.get('/api/share/:token', async (req, res) => {
   try {
     // The share page is often the first thing hit after a deploy, so run the
@@ -1239,6 +1294,7 @@ app.get('/api/share/:token', async (req, res) => {
       LEFT JOIN organizations o ON o.id::text = b.org_id::text
       WHERE b.share_token = ${req.params.token}
     `;
+
     if (!board) return res.status(404).json({ error: 'Demo not found' });
 
     // No ORDER BY on a board_videos column: the table's shape varies by age and
@@ -1612,6 +1668,95 @@ app.get('/api/public/demo/:token', async (req, res) => {
   } catch (err) {
     console.error('public demo error:', err);
     res.status(500).json({ error: 'Could not load this demo' });
+  }
+});
+
+// The gate on a website demo. A visitor identifies themselves before watching,
+// which is the whole point: the customer gets a named lead and per-person
+// Demolytics rather than an anonymous view count. The board's domain lock is
+// not applied — that exists to keep a private prospect board inside one
+// company, and this page is deliberately open to the public.
+app.post('/api/public/demo/:token/enter', contactLimit, async (req, res) => {
+  const { viewerKey, name, email, role, company } = req.body || {};
+  if (!viewerKey) return res.status(400).json({ error: 'viewerKey required' });
+  if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(email))) {
+    return res.status(400).json({ error: 'A valid email is required' });
+  }
+  if (!String(name || '').trim()) return res.status(400).json({ error: 'Your name is required' });
+  try {
+    const [board] = await sql`
+      SELECT id, org_id, title, public_embed FROM boards WHERE share_token = ${req.params.token}`
+      .catch(() => []);
+    if (!board || board.public_embed !== true) return res.status(404).json({ error: 'Not available' });
+
+    await ensureViewerTables();
+    const clean = {
+      name: String(name).trim().slice(0, 120),
+      email: String(email).toLowerCase().trim().slice(0, 160),
+      role: String(role || '').trim().slice(0, 120),
+      company: String(company || '').trim().slice(0, 120),
+    };
+
+    // Every visitor gets their own board, cut from the published one. Sharing
+    // one board would put each visitor's ratings, questions and identity
+    // alongside everyone else's, and the published token is printed in the
+    // iframe on the customer's own page for anyone to copy. A private board
+    // per person makes cross-visitor exposure impossible by construction.
+    const childId = uuidv4();
+    const childToken = crypto.randomBytes(12).toString('hex');
+    const [child] = await sql`
+      INSERT INTO boards (id, org_id, created_by, title, demo_package, prospect_org,
+                          prospect_color, prospect_logo_url, resources, share_token,
+                          tour_id, deal_id, booking_url, template_id, public_embed)
+      SELECT ${childId}, b.org_id, b.created_by,
+             ${clean.company ? clean.company + ' \u2014 ' + board.title : board.title},
+             b.demo_package, ${clean.company || board.prospect_org},
+             b.prospect_color, b.prospect_logo_url, b.resources, ${childToken},
+             b.tour_id, b.deal_id, b.booking_url, b.id, FALSE
+      FROM boards b WHERE b.id = ${String(board.id)}
+      RETURNING *`;
+    if (!child) return res.status(500).json({ error: 'Could not start the demo' });
+
+    await sql`
+      INSERT INTO board_videos (board_id, video_id, sort_order)
+      SELECT ${childId}, bv.video_id, bv.sort_order
+      FROM board_videos bv WHERE bv.board_id::text = ${String(board.id)}`
+      .catch(e => console.error('child board videos:', e.message));
+
+    await sql`
+      INSERT INTO recipients (board_id, name, email, role)
+      VALUES (${childId}, ${clean.name}, ${clean.email}, ${clean.role})`.catch(() => {});
+
+    // The viewer belongs to their own board, so nobody else is ever on it.
+    const viewer = await resolveViewer(childId, {
+      viewerKey: String(viewerKey), name: clean.name, email: clean.email, role: clean.role,
+    });
+    if (viewer) {
+      await sql`UPDATE board_viewers SET company = COALESCE(${clean.company || null}, company),
+                  source = COALESCE(source, 'website')
+                WHERE id = ${viewer.id}`.catch(() => {});
+    }
+
+    await ensureLeadTable();
+    await sql`
+      INSERT INTO tour_leads (name, email, company, source, board_id, org_id)
+      VALUES (${clean.name}, ${clean.email}, ${clean.company}, 'website_demo',
+              ${childId}, ${String(board.org_id)})
+      ON CONFLICT DO NOTHING`.catch(e => console.error('website lead insert:', e.message));
+
+    await logActivity({
+      orgId: board.org_id, boardId: childId, kind: 'website_lead',
+      title: `${clean.name} opened your website demo`,
+      body: [clean.role, clean.company].filter(Boolean).join(' · ') || clean.email,
+      payload: { email: clean.email, company: clean.company, role: clean.role },
+    }).catch(() => {});
+
+    // The embed switches to this token: from here the visitor only ever reads
+    // and writes their own board.
+    res.json({ ok: true, token: childToken, viewerId: viewer ? viewer.id : null, name: clean.name });
+  } catch (err) {
+    console.error('website demo enter failed:', err);
+    res.status(500).json({ error: 'Could not start the demo' });
   }
 });
 
