@@ -16,7 +16,50 @@ const path = require('path');
 const crypto = require('crypto');
 
 const app = express();
+// Behind Render's proxy, req.ip is the proxy without this, so every visitor
+// would share one rate-limit bucket.
+app.set('trust proxy', 1);
 const PORT = process.env.PORT || 3000;
+
+// ── Rate limiting ───────────────────────────────────────────────────────────
+// Deliberately dependency-free and in-process: the service runs with
+// WEB_CONCURRENCY=1, so one map is the whole picture. If it is ever scaled to
+// several instances these become per-instance limits and should move to the
+// database or a shared cache.
+const _buckets = new Map();
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, b] of _buckets) if (b.reset < now) _buckets.delete(k);
+}, 60_000).unref?.();
+
+function rateLimit({ max, windowMs, keyOn = 'ip', message = 'Too many requests. Please wait a moment.' }) {
+  return (req, res, next) => {
+    const extra = keyOn === 'ip+body-email'
+      ? ':' + String(req.body?.email || '').toLowerCase().slice(0, 80)
+      : '';
+    const key = `${req.method} ${req.route?.path || req.path}:${req.ip}${extra}`;
+    const now = Date.now();
+    let b = _buckets.get(key);
+    if (!b || b.reset < now) { b = { n: 0, reset: now + windowMs }; _buckets.set(key, b); }
+    b.n += 1;
+    if (b.n > max) {
+      const secs = Math.max(1, Math.ceil((b.reset - now) / 1000));
+      res.set('Retry-After', String(secs));
+      return res.status(429).json({ error: message, retryAfter: secs });
+    }
+    next();
+  };
+}
+
+// Password guessing: slow enough to stop a script, loose enough for a person
+// who genuinely cannot remember which address they signed up with.
+const loginLimit  = rateLimit({ max: 10, windowMs: 15 * 60_000, keyOn: 'ip+body-email',
+  message: 'Too many sign-in attempts. Please wait a few minutes and try again.' });
+// Anything a stranger on the internet can POST without signing in.
+const publicLimit = rateLimit({ max: 30, windowMs: 60_000 });
+// Endpoints that send email or create records on our side.
+const contactLimit = rateLimit({ max: 6, windowMs: 10 * 60_000,
+  message: 'That has been sent. Please wait a few minutes before sending another.' });
 
 // ── DB ────────────────────────────────────────────────────────────────────────────
 const sql = neon(process.env.DATABASE_URL);
@@ -86,7 +129,7 @@ app.get('/login', (req, res) => {
 });
 // Printed on boot and served at /api/version, so "is the new build actually
 // live?" is a question with an answer rather than a guess.
-const BUILD_STAMP = '2026-12-05.09:30';
+const BUILD_STAMP = '2026-12-05.10:40';
 const BOOT_AT = new Date().toISOString();
 app.get('/api/version', (req, res) => res.json({ build: BUILD_STAMP, startedAt: BOOT_AT }));
 
@@ -199,7 +242,7 @@ function boardEmailHtml({ recipientName, prospectOrg, shareUrl }) {
 
 app.post('/api/auth/signup', (req, res) => handleSignup(req, res));
 
-app.post('/api/auth/login', async (req, res) => {
+app.post('/api/auth/login', loginLimit, async (req, res) => {
   const { email, password } = req.body;
   if (!email || !password) return res.status(400).json({ error: 'email and password required' });
 
@@ -235,7 +278,7 @@ app.post('/api/auth/login', async (req, res) => {
   }
 });
 
-app.post('/api/auth/reset-password', async (req, res) => {
+app.post('/api/auth/reset-password', contactLimit, async (req, res) => {
   const { email } = req.body;
   if (!email) return res.status(400).json({ error: 'email required' });
   res.json({ message: 'If that email exists, a reset link has been sent.' });
@@ -786,43 +829,29 @@ app.get('/api/boards/:id', requireAuth, async (req, res) => {
 });
 
 // ── DIAGNOSTIC: what does the database actually look like? ───────────────────
+// Diagnose a board whose videos are not showing. The previous version took any
+// board id with no ownership check and also returned the database schema and
+// global row counts to any signed-in user; both are gone, and it now answers
+// only for a board belonging to the caller's organization.
 app.get('/api/debug/board-videos/:id', requireAuth, async (req, res) => {
-  const out = { boardId: req.params.id };
   try {
-    out.board_videos_columns = await sql`
-      SELECT column_name, data_type FROM information_schema.columns
-      WHERE table_name = 'board_videos' ORDER BY ordinal_position`;
-    out.videos_id_type = await sql`
-      SELECT column_name, data_type FROM information_schema.columns
-      WHERE table_name = 'videos' AND column_name = 'id'`;
+    if (!(await ownsBoard(req.user.orgId, req.params.id))) return res.status(404).json(DENY);
+    const out = { boardId: req.params.id };
     out.rows_for_this_board = await sql`
-      SELECT * FROM board_videos WHERE board_id::text = ${String(req.params.id)}`;
-    out.total_board_videos_rows = (await sql`SELECT COUNT(*)::int AS c FROM board_videos`)[0].c;
-    out.videos_in_library = (await sql`
-      SELECT COUNT(*)::int AS c FROM videos WHERE org_id = ${req.user.orgId}`)[0].c;
+      SELECT board_id, video_id, sort_order FROM board_videos
+      WHERE board_id::text = ${String(req.params.id)}`.catch(() => []);
+    out.videos_in_your_library = (await sql`
+      SELECT COUNT(*)::int AS c FROM videos WHERE org_id::text = ${String(req.user.orgId)}`
+      .catch(() => [{ c: 0 }]))[0].c;
     out.joined_videos = await sql`
       SELECT v.id, v.title FROM videos v
       JOIN board_videos bv ON bv.video_id::text = v.id::text
-      WHERE bv.board_id::text = ${String(req.params.id)}`;
-
-    // Try a real insert-and-rollback so the actual error surfaces.
-    const [sample] = await sql`SELECT id FROM videos WHERE org_id = ${req.user.orgId} LIMIT 1`;
-    if (sample) {
-      const probeErr = await linkBoardVideo(req.params.id, sample.id, 999);
-      out.test_insert = probeErr ? { ok: false, error: probeErr } : { ok: true };
-      if (!probeErr) {
-        await sql`DELETE FROM board_videos WHERE board_id = ${req.params.id} AND video_id::text = ${String(sample.id)} AND sort_order = 999`
-          .catch(async () => {
-            await sql`DELETE FROM board_videos WHERE board_id = ${req.params.id} AND video_id::text = ${String(sample.id)}`.catch(() => {});
-          });
-      }
-    } else {
-      out.test_insert = { ok: false, error: 'No videos in the library to test with' };
-    }
+      WHERE bv.board_id::text = ${String(req.params.id)}
+        AND v.org_id::text = ${String(req.user.orgId)}
+      ORDER BY bv.sort_order`.catch(() => []);
     res.json(out);
   } catch (err) {
-    out.fatal = err.message || String(err);
-    res.status(500).json(out);
+    res.status(500).json({ error: 'Diagnostic failed' });
   }
 });
 
@@ -1588,7 +1617,7 @@ app.get('/api/public/demo/:token', async (req, res) => {
 
 // A visitor who leaves an address on a public page is a lead, not a gated
 // prospect, so the board's domain lock does not apply here.
-app.post('/api/public/demo/:token/lead', async (req, res) => {
+app.post('/api/public/demo/:token/lead', contactLimit, async (req, res) => {
   const { name, email, company } = req.body || {};
   if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(email))) {
     return res.status(400).json({ error: 'A valid email is required' });
@@ -1664,7 +1693,7 @@ app.patch('/api/boards/:id/embed', requireAuth, async (req, res) => {
   }
 });
 
-app.post('/api/tour-leads', async (req, res) => {
+app.post('/api/tour-leads', contactLimit, async (req, res) => {
   const { name, email, company, source } = req.body;
   if (!email) return res.status(400).json({ error: 'email required' });
   try {
@@ -2379,7 +2408,14 @@ app.post('/api/tours/:id/steps/:stepId/ai-describe', requireAuth, async (req, re
 });
 
 app.get('/api/tours/:id/embed', requireAuth, async (req, res) => {
-  const base = process.env.APP_URL || 'https://demoflow.onrender.com';
+  // Only hand out a snippet for a tour this organization owns, and use the
+  // request host rather than a hardcoded fallback domain.
+  const [tour] = await sql`
+    SELECT id FROM tours
+    WHERE id::text = ${String(req.params.id)} AND org_id::text = ${String(req.user.orgId)}`
+    .catch(() => []);
+  if (!tour) return res.status(404).json(DENY);
+  const base = shareBase(req);
   res.json({
     snippet: `<iframe src="${base}/embed/tour/${req.params.id}" width="100%" height="620" style="border:0;border-radius:12px" loading="lazy"></iframe>`,
     url: `${base}/embed/tour/${req.params.id}`,
@@ -2809,7 +2845,7 @@ async function boardWatchByViewer(boardId) {
 }
 
 // ── IDENTIFY: who is watching (the welcome step) ──────────────────────────────
-app.post('/api/share/:token/identify', async (req, res) => {
+app.post('/api/share/:token/identify', publicLimit, async (req, res) => {
   try {
     const { viewerKey, fwd, name, email, role, claimViewerId } = req.body || {};
     if (!viewerKey) return res.status(400).json({ error: 'viewerKey required' });
@@ -2912,7 +2948,7 @@ app.post('/api/share/:token/ratings', async (req, res) => {
 });
 
 // ── FORWARD (internal sharing) ──
-app.post('/api/share/:token/forward', async (req, res) => {
+app.post('/api/share/:token/forward', contactLimit, async (req, res) => {
   // Validate before answering. The old version replied "ok" immediately, so a
   // rejected or failed forward still looked like a success to the sender.
   const { email, role, note, videoIds, fromName, fromEmail } = req.body || {};
@@ -3073,7 +3109,7 @@ app.get('/api/share/:token/qa', async (req, res) => {
   }
 });
 
-app.post('/api/share/:token/qa', async (req, res) => {
+app.post('/api/share/:token/qa', publicLimit, async (req, res) => {
   const { question, askerName, askerEmail, viewerKey } = req.body;
   if (!question) return res.status(400).json({ error: 'question required' });
   try {
@@ -3157,19 +3193,34 @@ app.post('/api/boards/:id/qa/:qid/answer', requireAuth, async (req, res) => {
 // MUTUAL ACTION PLAN (MAP)
 // ═══════════════════════════════════════════════════════════════════════════════
 
-app.get('/api/boards/:id/map', async (req, res) => {
-  try {
-    if (!(await ownsBoard(req.user.orgId, req.params.id))) return res.status(404).json(DENY);
+async function ensureBoardMapTable() {
+  return runOnce('ensureBoardMapTable', async () => {
     await sql`CREATE TABLE IF NOT EXISTS board_map (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       board_id UUID NOT NULL, title TEXT NOT NULL,
       owner TEXT DEFAULT 'both', due_date DATE,
       done BOOLEAN DEFAULT false, sort_order INT DEFAULT 0,
       created_at TIMESTAMPTZ DEFAULT NOW()
-    )`;
-    const items = await sql`SELECT * FROM board_map WHERE board_id = ${req.params.id} ORDER BY sort_order ASC, created_at ASC`;
+    )`.catch(() => {});
+    await sql`CREATE INDEX IF NOT EXISTS board_map_board_idx ON board_map (board_id)`.catch(() => {});
+  });
+}
+
+// This route had no requireAuth but read req.user.orgId, so req.user was
+// undefined, the handler threw, and the catch returned an empty list every
+// time. Items could be added and never appeared.
+app.get('/api/boards/:id/map', requireAuth, async (req, res) => {
+  try {
+    if (!(await ownsBoard(req.user.orgId, req.params.id))) return res.status(404).json(DENY);
+    await ensureBoardMapTable();
+    const items = await sql`
+      SELECT * FROM board_map WHERE board_id::text = ${String(req.params.id)}
+      ORDER BY sort_order ASC, created_at ASC`;
     res.json(items);
-  } catch (err) { res.json([]); }
+  } catch (err) {
+    console.error('board map read failed:', err);
+    res.json([]);
+  }
 });
 
 app.post('/api/boards/:id/map', requireAuth, async (req, res) => {
@@ -3226,7 +3277,7 @@ app.patch('/api/boards/:id/expiry', requireAuth, async (req, res) => {
 // PRICING REQUEST — prospect requests pricing at end of key video
 // ═══════════════════════════════════════════════════════════════════════════════
 
-app.post('/api/share/:token/pricing-request', async (req, res) => {
+app.post('/api/share/:token/pricing-request', contactLimit, async (req, res) => {
   const { askerName, askerEmail, message } = req.body;
   res.json({ ok: true });
   try {
@@ -3261,7 +3312,7 @@ app.post('/api/share/:token/pricing-request', async (req, res) => {
 // DEMO REQUEST PAGE — self-serve, auto-creates and sends a board
 // ═══════════════════════════════════════════════════════════════════════════════
 
-app.post('/api/demo-request', async (req, res) => {
+app.post('/api/demo-request', contactLimit, async (req, res) => {
   const { name, email, company, role, message } = req.body;
   if (!email) return res.status(400).json({ error: 'email required' });
   try {
@@ -4937,6 +4988,9 @@ app.get('/api/share/:token/case', async (req, res) => {
     }
     const c = await buildCase(deal, ids);
     if (!deal) c.title = board.title || 'Business case';
+    // deals.amount is the rep's internal forecast. The buyer-facing page never
+    // displayed it, but it was sitting in the JSON of a page we hand to buyers.
+    delete c.amount;
     res.json(c);
   } catch (err) {
     console.error('share case error:', err);
@@ -4983,7 +5037,14 @@ app.get('/api/docs', requireAuth, async (req, res) => {
   try {
     await ensureDocTables();
     const docs = await sql`SELECT * FROM trust_docs WHERE org_id = ${req.user.orgId} ORDER BY category, sort_order, created_at`;
-    const requests = await sql`SELECT * FROM doc_requests ORDER BY created_at DESC LIMIT 50`.catch(() => []);
+    // doc_requests has no org_id of its own, so scope it through the board it
+    // belongs to. Read unscoped this returned every org's prospect names and
+    // email addresses to whoever opened the Trust Pack tab.
+    const requests = await sql`
+      SELECT r.* FROM doc_requests r
+      JOIN boards b ON b.id::text = r.board_id::text
+      WHERE b.org_id::text = ${String(req.user.orgId)}
+      ORDER BY r.created_at DESC LIMIT 50`.catch(() => []);
     res.json({ docs, categories: DOC_CATEGORIES, requests });
   } catch (err) {
     res.status(500).json({ error: 'Failed to load documents: ' + (err.message || String(err)) });
@@ -5073,7 +5134,7 @@ app.post('/api/share/:token/docs/:docId/open', async (req, res) => {
   }
 });
 
-app.post('/api/share/:token/docs/request', async (req, res) => {
+app.post('/api/share/:token/docs/request', contactLimit, async (req, res) => {
   const { body, name, email } = req.body || {};
   if (!body || !String(body).trim()) return res.status(400).json({ error: 'Tell us what you need' });
   try {
